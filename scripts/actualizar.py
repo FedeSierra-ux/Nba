@@ -7,10 +7,11 @@ Fuentes (todas públicas y sin clave):
 
 Uso:
   python3 scripts/actualizar.py [--fecha AAAA-MM-DD] [--salida docs/data]
+  python3 scripts/actualizar.py --cache DIR --salida /tmp/salida     # depuración: copia local de las respuestas
 
 Solo usa la librería estándar de Python (>= 3.9).
 """
-import argparse, datetime as dt, hashlib, json, math, os, statistics as st, sys, time, urllib.parse, urllib.request
+import argparse, datetime as dt, hashlib, json, math, os, statistics as st, sys, threading, time, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from zoneinfo import ZoneInfo
 
@@ -56,31 +57,57 @@ ESPN_A_TRI = {'NY': 'NYK', 'SA': 'SAS', 'GS': 'GSW', 'NO': 'NOP', 'UTAH': 'UTA',
 
 
 # --------------------------------------------------------------------------- red
-# Copia cruda de las respuestas (opcional): --guardar-crudo DIR guarda cada respuesta; --repetir DIR vuelve a
-# calcular todo desde esa copia sin consultar a nadie (sirve para probar cambios del modelo sin cargar a LudoProps).
+# Copia local de las respuestas (opcional, apagada por defecto; el workflow no la usa):
+#   --cache DIR (o la variable NBA_CACHE=DIR): si la respuesta de una URL ya está en DIR se lee de ahí, sin consultar;
+#                si no, se consulta y se guarda. Sirve para depurar sin cargar el servidor de LudoProps (es gratuito).
+#   --guardar-crudo DIR: consulta todo y guarda cada respuesta en DIR.
+#   --repetir DIR: recalcula todo desde DIR sin consultar a nadie (falla si falta alguna respuesta).
+# Los archivos son <sha1 de la URL>.json, así que los tres modos comparten carpeta. Nunca se suben al repositorio.
 CRUDO = {"modo": None, "dir": None}
+CONSULTAS = {"red": 0, "cache": 0}      # consultas reales y respuestas leídas de la copia local (se informan al final)
+_CANDADO = threading.Lock()
+
+
+def _contar(clave):
+    with _CANDADO:
+        CONSULTAS[clave] += 1
+
+
+def en_copia(url):
+    """True si la respuesta de `url` sale de la copia local (no hace falta esperar entre consultas)."""
+    return CRUDO["modo"] == "repetir" or (CRUDO["modo"] == "cache" and os.path.exists(_ruta_crudo(url)))
 
 
 def _ruta_crudo(url):
     return os.path.join(CRUDO["dir"], hashlib.sha1(url.encode("utf-8")).hexdigest() + ".json")
 
 
+def _leer_crudo(url):
+    with open(_ruta_crudo(url), encoding="utf-8") as fh:
+        datos = json.load(fh)
+    _contar("cache")
+    return datos
+
+
 def pedir(url, intentos=3, espera=2.0, timeout=60):
     if CRUDO["modo"] == "repetir":
-        ruta = _ruta_crudo(url)
-        if not os.path.exists(ruta):
+        if not os.path.exists(_ruta_crudo(url)):
             raise RuntimeError(f"No hay copia cruda de {url}")
-        with open(ruta, encoding="utf-8") as fh:
-            return json.load(fh)
+        return _leer_crudo(url)
+    if CRUDO["modo"] == "cache" and os.path.exists(_ruta_crudo(url)):
+        return _leer_crudo(url)
     ultimo = None
     for i in range(intentos):
         try:
+            _contar("red")
             req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 datos = json.load(r)
-            if CRUDO["modo"] == "guardar":
-                with open(_ruta_crudo(url), "w", encoding="utf-8") as fh:
+            if CRUDO["modo"] in ("guardar", "cache"):
+                tmp = _ruta_crudo(url) + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as fh:
                     json.dump(datos, fh, ensure_ascii=False)
+                os.replace(tmp, _ruta_crudo(url))      # atómico: una corrida cortada no deja archivos a medias
             return datos
         except Exception as e:  # noqa: BLE001
             ultimo = e
@@ -595,12 +622,14 @@ def r3(x):
     return None if x is None else round(x, 3)
 
 
-def paso(k, L, cu, filas, principal, com, temporada_completa=True):
+def paso(k, L, cu, filas, principal, com, temporada_completa=True, pi_max=None):
     """Evalúa 'más de L' para un jugador y mercado. cu = cuota de Betano; filas = [(valor, min, temporada)].
       pp = proyección paramétrica (incluye blowout, back-to-back y compañeros ausentes), desplazada a la línea L
       pi = probabilidad implícita de Betano sin margen (1/cu / sobreprecio de la línea principal)
       pe = acierto ponderado por recencia y temporada, con la cuota como prior de K_PRIOR partidos
-      p  = min(P_MAX, 0,55·pe + 0,45·pp)"""
+      p  = min(P_MAX, 0,55·pe + 0,45·pp)
+    pi_max: pi de la línea anterior (más baja) de la escalera. Si Betano publica una escalera desordenada (una línea
+    más alta que paga menos), pi se recorta a ese valor para que pi, pe y p nunca suban al subir la línea."""
     rojo, fl_com, graves = com
     p0 = p_mas(L, k["mu"], k["sd"])
     pp = min(P_MAX_MODELO, sig(logit(p0) + k["d_modelo"]))
@@ -611,6 +640,8 @@ def paso(k, L, cu, filas, principal, com, temporada_completa=True):
         pi = sig(logit(p0) + k["d_mkt"])
     else:
         pi = None
+    if pi is not None and pi_max is not None:
+        pi = min(pi, pi_max)
     sw_hit, sw = acierto_ponderado(filas, L)
     pe = posterior(sw_hit, sw, pi if pi is not None else pp)
     # Siempre hay un riesgo que las estadísticas no ven (lesión en el partido, faltas, minutos de basura): ninguna línea es 100 % segura.
@@ -665,7 +696,7 @@ def paso(k, L, cu, filas, principal, com, temporada_completa=True):
     out = {"L": L, "cu": cu, "p": r3(p), "ju": round(1 / max(p, .01), 2), "c": color, "r10": r3(r10), "rt": r3(rt),
            "pi": r3(pi), "pe": r3(pe), "pp": r3(pp),
            "edge": r3(p - pi) if pi is not None else None, "ev": r3(p * cu - 1) if cu else None,
-           "h": h, "n": n}
+           "h": h, "n": n, "_pi": pi}
     if fl:
         out["fl"] = fl
     return out
@@ -691,8 +722,6 @@ def construir_grupo(f, e, ladder, tg=None):
     casa = f.get("casa")
     if not casa or not casa.get("mas"):
         return None
-    if tg is None and ladder and ladder.get("tg"):
-        tg = ladder["tg"]
     rojo, fl_com, graves = banderas_comunes(k)
     extra = []
     if not k["completo"]:
@@ -701,18 +730,20 @@ def construir_grupo(f, e, ladder, tg=None):
     betano[f["linea"]] = casa["mas"]
     if tg:
         filas, completa = filas_de_tg(tg), True
-        temp = [r[0] for r in tg if r[7] == 1]
+        temp = [r[0] for r in tg if r[7] == 1]       # valores de esta temporada (la página los lista)
     else:
         filas, completa = filas_desde_tablero(f)
-        temp = ladder.get("temp") if ladder else None
+        temp = None
     com = (rojo, fl_com, graves)
-    pasos, principal = [], None
+    pasos, principal, pi_prev = [], None, None
     for L in sorted(betano):
         if L <= 0:
             continue
         if L != f["linea"] and betano[L] < CUOTA_MIN:
             continue
-        s = paso(k, L, betano[L], filas, L == f["linea"], com, completa)
+        s = paso(k, L, betano[L], filas, L == f["linea"], com, completa, pi_prev)
+        if s["pi"] is not None:
+            pi_prev = s["_pi"]
         if L == f["linea"]:
             principal = s
         if betano[L] >= CUOTA_MIN:
@@ -729,11 +760,12 @@ def construir_grupo(f, e, ladder, tg=None):
         rec = max(pasos, key=lambda s: s["p"])["L"]
     g = {k2: e[k2] for k2 in ("id", "j", "eq", "riv", "loc", "gid", "pos", "m", "mn", "per", "mu", "sd", "pt", "p10", "n",
                                 "ult", "min", "min_ult", "rol", "est", "cruce", "dvp", "aj", "mod") if k2 in e}
-    hn = principal["n"]             # las cantidades de partidos no dependen de la línea: van una vez por grupo («hn»)
     for x in pasos + [principal]:
-        x.pop("n", None)
-    g.update({"L": f["linea"], "temp": temp, "fl": rojo + fl_com + extra, "rec": rec, "mejor": mejores(pasos, rec),
-              "hn": hn, "pasos": pasos, "cu_mas": casa["mas"], "cu_menos": casa["menos"]})
+        x.pop("_pi", None)
+    g.update({"L": f["linea"], "fl": rojo + fl_com + extra, "rec": rec, "mejor": mejores(pasos, rec),
+              "pasos": pasos, "cu_mas": casa["mas"], "cu_menos": casa["menos"]})
+    if temp:
+        g["temp"] = temp
     if tg:
         g["tg"] = tg
     if not casa.get("menos"):
@@ -755,9 +787,10 @@ def bajar_escaleras(filas, mercados, avisos, hilos=2, pausa=0.2, presupuesto_s=6
     def uno(par):
         if time.monotonic() > limite:
             raise TimeoutError("sin tiempo: se usa solo la línea principal")
-        if CRUDO["modo"] != "repetir":
+        url = f"{LUDO}ficha?id={par[0]}&prop={par[1]}&rango=50"
+        if not en_copia(url):
             time.sleep(pausa)
-        d = pedir(f"{LUDO}ficha?id={par[0]}&prop={par[1]}&rango=50", intentos=2, espera=1.5, timeout=20)
+        d = pedir(url, intentos=2, espera=1.5, timeout=20)
         betano = {float(x["linea"]): float(x["cuota"]) for x in d.get("betano_esc") or []}
         return {"betano": betano, "grafico": d.get("grafico") or []}
 
@@ -783,35 +816,31 @@ def logs_por_jugador(escaleras, anio):
 
 
 # --------------------------------------------------------------------------- publicación (hoy.json)
-LOG_COLS = ["fecha", "rival", "min", "local", "margen", "b2b", "temporada", "pts", "reb", "ast"]
-SIN_PUBLICAR = ("tg", "temp", "aj", "min_ult", "dvp", "sd", "cu_mas", "cu_menos")
+# Claves internas que no se publican en hoy.json: ni la página (docs/*.js) ni los scripts las leen de ahí.
+# La foto del historial se arma con los grupos completos y sí conserva sd, cu_mas y cu_menos.
+#   aj (texto del ajuste por compañeros), min_ult (minutos de los últimos 10), dvp (puesto del rival),
+#   sd (desvío del modelo), cu_mas / cu_menos (las cuotas ya están en pasos[].cu y en menos.cu).
+SIN_PUBLICAR = ("aj", "min_ult", "dvp", "sd", "cu_mas", "cu_menos")
+# Claves que la página lee de cada grupo y de cada paso: si falta alguna, la página pierde una parte
+# (prueba de regresión en tests/test_datos.py: la corrida del 2/12 dejó a los grupos sin «tg» ni «temp»).
+CLAVES_UI_GRUPO = ("id", "j", "eq", "riv", "loc", "gid", "pos", "m", "mn", "per", "L", "mu", "pt", "p10", "n", "ult",
+                   "min", "rol", "est", "mod", "fl", "rec", "pasos")
+CLAVES_UI_PASO = ("L", "cu", "p", "c", "ju", "r10", "rt")
 
 
-def para_publicar(grupos, logs):
-    """Achica hoy.json sin perder información que use alguien:
-      * el registro de partidos va una vez por jugador en «logs» (id -> filas LOG_COLS) en lugar de repetirse en
-        cada mercado; el «tg» de un grupo se reconstruye sumando las columnas de su mercado (ver README);
-      * no se publican claves que no lee la página ni los scripts (SIN_PUBLICAR): «temp» sale de logs
-        (temporada = 1), «aj», «min_ult», «dvp», «sd», «cu_mas» y «cu_menos» (la cuota está en pasos y en menos).
-    Devuelve (grupos, logs) para publicar; los grupos originales no se tocan (la foto del historial los usa)."""
-    pub, ids = [], set()
-    for g in grupos:
-        if g.get("tg"):
-            ids.add(g["id"])
-        pub.append({k: v for k, v in g.items() if k not in SIN_PUBLICAR})
-    filas = {}
-    for jid in sorted(ids):
-        log = logs.get(jid, ([], None))[0]
-        filas[str(jid)] = [[r["fecha"], r["rival"], int(r["min"]) if r["min"] == int(r["min"]) else r["min"], r["local"],
-                            r["margen"], r["b2b"], r["temporada"], r["pts"], r["reb"], r["ast"]] for r in log]
-    return pub, filas
+def para_publicar(grupos):
+    """Grupos tal como van en hoy.json: sin las claves de SIN_PUBLICAR. Los grupos originales no se tocan
+    (la foto del historial los usa). «tg» y «temp» SÍ se publican dentro de cada grupo: la página los lee
+    (g.tg para el panel «Contexto» de puntos, rebotes y asistencias; g.temp para la lista de la temporada)."""
+    return [{k: v for k, v in g.items() if k not in SIN_PUBLICAR} for g in grupos]
 
 
 # --------------------------------------------------------------------------- foto del día (historial)
 def foto_del_dia(fecha, generado_en, partidos, grupos, previa=None):
     """Foto liviana del día para medir la calibración contra los resultados (scripts/resultados.py).
       lineas   : línea principal de cada jugador (con nombre «j» y equipo «eq» para mostrar días pasados)-mercado (con «pk», la probabilidad de la casa sin margen, lado «más»)
-      escalera : todas las líneas de la escalera {id, gid, m, per, L, cu, p, pi, c} (pi = probabilidad de Betano sin margen)
+      escalera : todas las líneas de la escalera {id, gid, m, per, L, cu, p, pi, pe, pp, c} (pi = probabilidad de Betano
+                 sin margen; pe y pp = las dos partes de p, para poder calibrar la mezcla con los resultados)
       sugeridas: la escribe scripts/foto_sugeridas.js; acá solo se conserva.
     Solo partidos que no empezaron (estado 1): después del inicio las líneas ya no son pre-partido.
     Se combina con la foto anterior del mismo día (por jugador + mercado + período) para no perder
@@ -830,7 +859,8 @@ def foto_del_dia(fecha, generado_en, partidos, grupos, previa=None):
                            "p": principal["p"], "pk": principal.get("pi", principal.get("pk")), "c": principal["c"]})
         for s in g["pasos"]:
             escalera.append({"id": g["id"], "gid": g["gid"], "m": g["m"], "per": g["per"],
-                             "L": s["L"], "cu": s["cu"], "p": s["p"], "pi": s.get("pi"), "c": s["c"]})
+                             "L": s["L"], "cu": s["cu"], "p": s["p"], "pi": s.get("pi"), "pe": s.get("pe"),
+                             "pp": s.get("pp"), "c": s["c"]})
 
     def combinar(nuevos, viejos):
         claves = {(x["id"], x["m"], x.get("per")) for x in nuevos}
@@ -855,6 +885,9 @@ def main():
     ap.add_argument("--hilos", type=int, default=2, help="Consultas simultáneas a LudoProps (se recomienda 1-2).")
     ap.add_argument("--guardar-crudo", metavar="DIR", help="Guarda cada respuesta cruda en DIR (para repetir la corrida sin red).")
     ap.add_argument("--repetir", metavar="DIR", help="Recalcula desde una copia hecha con --guardar-crudo, sin consultar a nadie.")
+    ap.add_argument("--cache", metavar="DIR", default=os.environ.get("NBA_CACHE") or None,
+                    help="Copia local para depurar (también NBA_CACHE=DIR): lee de DIR lo que ya está y guarda lo nuevo. "
+                         "Apagada por defecto; no usar en el workflow.")
     a = ap.parse_args()
     meta = {}
     if a.repetir:
@@ -864,6 +897,9 @@ def main():
     elif a.guardar_crudo:
         os.makedirs(a.guardar_crudo, exist_ok=True)
         CRUDO.update(modo="guardar", dir=a.guardar_crudo)
+    elif a.cache:
+        os.makedirs(a.cache, exist_ok=True)
+        CRUDO.update(modo="cache", dir=a.cache)
     fecha = a.fecha or meta.get("fecha") or dt.datetime.now(ZoneInfo("America/New_York")).date().isoformat()
     inicio = meta.get("generado_en") or dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     if CRUDO["modo"] == "guardar":
@@ -905,7 +941,9 @@ def main():
     orden = {'verde': 0, 'amarillo': 1, 'rojo': 2}
     def color_rec(g):
         return next((x["c"] for x in g["pasos"] if x["L"] == g["rec"]), "rojo")
-    grupos.sort(key=lambda g: orden[color_rec(g)])
+    # por color; dentro de cada color, por partido y jugador (los mercados de un jugador quedan juntos y su «tg»,
+    # casi igual entre mercados, se comprime mucho mejor con gzip)
+    grupos.sort(key=lambda g: (orden[color_rec(g)], g["gid"], g["id"]))
 
     partidos = []
     for p in tab["partidos"]:
@@ -930,8 +968,7 @@ def main():
         "temporada": {"actual": f"{anio}-{(anio + 1) % 100:02d}", "inicio": f"{anio}-10-01", "anterior_desde": f"{anio - 1}-10-01"},
         "partidos": partidos,
     }
-    salida["grupos"], salida["logs"] = para_publicar(grupos, logs)
-    salida["logs_cols"] = LOG_COLS
+    salida["grupos"] = para_publicar(grupos)
     if CRUDO["modo"] == "guardar":
         with open(os.path.join(a.guardar_crudo, "_meta.json"), "w", encoding="utf-8") as fh:
             json.dump({"fecha": fecha, "generado_en": salida["generado_en"]}, fh)
@@ -954,7 +991,8 @@ def main():
     cuenta = {c: sum(1 for x in grupos if color_rec(x) == c) for c in orden}
     n_pasos = sum(len(g["pasos"]) for g in grupos)
     print(f"{fecha}: {len(partidos)} partidos, {len(grupos)} jugador-mercado ({n_pasos} líneas) {cuenta}, "
-          f"{len(escaleras)} escaleras reales, {len(txt)/1e6:.1f} MB, avisos: {len(avisos)}")
+          f"{len(escaleras)} escaleras reales, {len(txt)/1e6:.2f} MB, avisos: {len(avisos)}, "
+          f"consultas reales: {CONSULTAS['red']}" + (f" (copia local: {CONSULTAS['cache']})" if CRUDO["modo"] else ""))
     for av in avisos:
         print("  aviso:", av, file=sys.stderr)
 

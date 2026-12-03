@@ -158,19 +158,19 @@ class Escalera(unittest.TestCase):
         g = act.construir_grupo(f, act.evaluar(f, CTX), {"betano": {20.5: 1.5}}, tg_de_valores([25] * 10))
         self.assertAlmostEqual(g["pasos"][0]["pi"], (1 / 1.5) / 1.05, delta=0.001)
 
-    def test_tasas_por_ventana_y_cantidades_por_grupo(self):
+    def test_tasas_y_cantidades_por_ventana_en_cada_paso(self):
         g = self.grupo()
         s = next(x for x in g["pasos"] if x["L"] == 25.5)
         self.assertEqual(set(s["h"]), {"l5", "l10", "l20", "t", "u50"})
-        self.assertEqual(g["hn"], {"l5": 5, "l10": 10, "l20": 12, "t": 12, "u50": 12})
-        self.assertNotIn("n", s)
+        for x in g["pasos"]:
+            self.assertEqual(x["n"], {"l5": 5, "l10": 10, "l20": 12, "t": 12, "u50": 12})
         self.assertEqual(s["h"]["u50"], round(sum(1 for v in [24, 26, 25, 27, 23, 25, 26, 24, 28, 22, 25, 26] if v > 25.5) / 12, 3))
         self.assertEqual(s["r10"], s["h"]["l10"])
         self.assertEqual(s["rt"], s["h"]["t"])
 
     def test_temporada_pasada_no_cuenta_como_temporada(self):
         g = self.grupo(temporada=0)
-        self.assertEqual(g["hn"]["t"], 0)
+        self.assertTrue(all(s["n"]["t"] == 0 for s in g["pasos"]))
         self.assertTrue(all(s["h"]["t"] is None and s["rt"] is None for s in g["pasos"]))
 
     def test_verde_exige_ultimos_10_y_temporada(self):
@@ -192,9 +192,28 @@ class Escalera(unittest.TestCase):
         f = fila()
         g = act.construir_grupo(f, act.evaluar(f, CTX), self.LADDER)
         principal = next(s for s in g["pasos"] if s["L"] == 20.5)
-        self.assertEqual(g["hn"]["l10"], 10)
+        self.assertEqual(principal["n"]["l10"], 10)
+        self.assertEqual(principal["n"]["l20"], 10)       # el tablero de la prueba no trae ult20: solo hay 10
         self.assertEqual(principal["rt"], 0.85)           # la tasa de temporada del tablero, solo en la principal
         self.assertNotIn("tg", g)
+
+    def test_escalera_desordenada_no_sube_la_probabilidad(self):
+        # Betano a veces publica una línea más alta que paga menos (17.5 a 1.60 y 18.5 a 1.55): pi no puede subir
+        ladder = {"betano": {17.5: 1.60, 18.5: 1.55, 20.5: 1.50, 22.5: 1.95}}
+        f = fila()
+        g = act.construir_grupo(f, act.evaluar(f, CTX), ladder, tg_de_valores([19, 21, 18, 23, 17, 20, 19, 18, 22, 16] * 2))
+        for clave in ("pi", "pe", "p"):
+            xs = [s[clave] for s in g["pasos"]]
+            self.assertEqual(xs, sorted(xs, reverse=True), clave)
+        self.assertNotIn("_pi", g["pasos"][0])
+
+    def test_cero_minutos_no_cuentan_en_tasas_ni_pesos(self):
+        con_cero = tg_de_valores([25] * 10) + [[0, 0, 1, None, 0, "2026-11-30", "BBB", 1]]
+        f = fila()
+        g = act.construir_grupo(f, act.evaluar(f, CTX), self.LADDER, con_cero)
+        s = next(x for x in g["pasos"] if x["L"] == 20.5)
+        self.assertEqual(s["n"]["u50"], 10)
+        self.assertEqual(s["h"]["l5"], 1.0)                # el partido de 0 minutos no es un «no llegó»
 
     def test_menos_complementa_la_principal(self):
         g = self.grupo()
@@ -230,17 +249,16 @@ class Mejores(unittest.TestCase):
 
 
 class Publicacion(unittest.TestCase):
-    def test_logs_por_jugador_y_claves_fuera(self):
+    def test_tg_y_temp_viajan_en_el_grupo_y_las_internas_no(self):
         f = fila()
-        g = act.construir_grupo(f, act.evaluar(f, CTX), None, tg_de_valores([25] * 3))
-        log = act.log_jugador([{"fecha": "2026-11-01", "rival": "BBB", "local": 1, "tipo": "Regular Season",
-                                "marcador": [100, 95], "min": 30.0, "valor": 25, "pts": 25, "reb": 4, "ast": 6}], 2026)
-        pub, logs = act.para_publicar([g], {1: (log, "pts")})
-        self.assertEqual(logs, {"1": [["2026-11-01", "BBB", 30, 1, 5, 0, 1, 25, 4, 6]]})
+        tg = tg_de_valores([25, 22, 30]) + [[18, 30, 0, -4, 1, "2025-12-01", "CCC", 0]]
+        g = act.construir_grupo(f, act.evaluar(f, CTX), None, tg)
+        pub = act.para_publicar([g])[0]
+        self.assertEqual(pub["tg"], tg)
+        self.assertEqual(pub["temp"], [25, 22, 30])          # solo esta temporada
         for k in act.SIN_PUBLICAR:
-            self.assertNotIn(k, pub[0])
-        self.assertIn("tg", g)                         # el grupo original queda intacto (lo usa la foto)
-        self.assertIn("cu_mas", g)
+            self.assertNotIn(k, pub)
+        self.assertIn("cu_mas", g)                           # el grupo original queda intacto (lo usa la foto)
 
 
 if __name__ == "__main__":
