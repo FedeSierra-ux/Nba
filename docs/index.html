@@ -4,10 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>NBA Semáforo</title>
-<meta name="description" content="Líneas «más de» de jugadores NBA con todas las escaleras de cuotas, semáforo de riesgo, spread, blowout y armador de combinadas.">
-<meta name="theme-color" content="#0e1116">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23f0a640'/%3E%3Cpath d='M2 16h28M16 2v28M6 6c6 5 6 15 0 20M26 6c-6 5-6 15 0 20' stroke='%230e1116' stroke-width='2' fill='none'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="estilos.css?v=0.6.1">
+<meta name="description" content="Líneas «más de» de jugadores NBA al estilo props.cash: línea de Betano, tasas de acierto de toda la temporada por jugador, mejores líneas, semáforo de riesgo y armador de combinadas.">
+<meta name="theme-color" content="#0a0c0f">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%2333e08a'/%3E%3Cpath d='M2 16h28M16 2v28M6 6c6 5 6 15 0 20M26 6c-6 5-6 15 0 20' stroke='%230a0c0f' stroke-width='2' fill='none'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<!-- Barlow + Barlow Condensed (números grandes). No bloquea el primer pintado: se aplica cuando llega; sin red, quedan las fuentes del sistema -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&amp;family=Barlow:wght@400;500;600;700&amp;display=swap" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="estilos.css?v=0.7.0">
 <script>/* el JSON empieza a bajar ya, en paralelo con el CSS y los scripts. «no-cache» revalida con ETag (304 si no cambió) y nunca muestra datos viejos */
 window.__hoy = fetch('data/hoy.json', { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
 window.__hoy.catch(function () {});</script>
@@ -70,7 +74,7 @@ window.__hoy.catch(function () {});</script>
         <h2 id="h-lineas" tabindex="-1">Líneas «más de»</h2>
         <span class="contador" id="contador" aria-live="polite"></span>
       </div>
-      <p class="ayuda">Solo líneas con <b>cuota de Betano de 1,30 o más</b>. Cada jugador muestra la <b>línea más alta</b> que cumple la probabilidad mínima; tocá la fila o <b>«N líneas ▾»</b> para ver su escalera completa.</p>
+      <p class="ayuda">Cuota de Betano ≥ 1,30. Cada fila es la <b>línea más alta</b> que cumple la probabilidad mínima; <b>tocá la fila</b> para ver al jugador: todas sus líneas, partido a partido y tasas de acierto.</p>
 
       <div class="filtros filtros-base" role="group" aria-label="Partido y probabilidad">
         <label class="campo">Partido
@@ -79,8 +83,8 @@ window.__hoy.catch(function () {});</script>
         <label class="campo">Probabilidad mínima
           <select id="f-prob" autocomplete="off">
             <option value="rec">Recomendada (semáforo)</option>
-            <option value="0.55">55%</option><option value="0.60">60%</option><option value="0.65">65%</option>
-            <option value="0.70" selected>70%</option><option value="0.75">75%</option><option value="0.80">80%</option>
+            <option value="0.55">55%</option><option value="0.60" selected>60%</option><option value="0.65">65%</option>
+            <option value="0.70">70%</option><option value="0.75">75%</option><option value="0.80">80%</option>
             <option value="0.85">85%</option><option value="0.90">90%</option>
           </select>
         </label>
@@ -104,35 +108,49 @@ window.__hoy.catch(function () {});</script>
         <input id="f-q" type="search" placeholder="Buscar jugador o equipo" aria-label="Buscar jugador o equipo" autocomplete="off">
       </div>
 
-      <details class="mas-filtros" id="mas-filtros">
-        <summary>Más filtros <span class="mut" id="mas-filtros-n">(orden, mercado exacto…)</span></summary>
-        <div class="filtros">
-          <select id="f-mercado" aria-label="Mercado exacto" autocomplete="off"><option value="">Cualquier mercado</option></select>
-          <select id="f-orden" aria-label="Ordenar por" autocomplete="off">
-            <option value="cuota">Mayor cuota</option>
-            <option value="p">Mayor probabilidad</option>
-            <option value="sem">Semáforo y probabilidad</option>
-            <option value="ev">Mayor ventaja vs. cuota</option>
-            <option value="min">Más minutos</option>
+
+      <div class="lista-barra">
+        <details class="mas-filtros" id="mas-filtros">
+          <summary>Más filtros <span class="mut" id="mas-filtros-n"></span></summary>
+          <div class="filtros">
+            <select id="f-mercado" aria-label="Mercado exacto" autocomplete="off"><option value="">Cualquier mercado</option></select>
+          </div>
+          <div class="filtros checks">
+            <label class="check"><input type="checkbox" id="f-completo" autocomplete="off"> Solo modelo completo</label>
+            <label class="check"><input type="checkbox" id="f-menos" autocomplete="off"> Mostrar también «menos de» en la página del jugador</label>
+          </div>
+        </details>
+        <label class="orden">Ordenar por
+          <select id="f-orden" autocomplete="off">
+            <option value="edge" selected>Ventaja</option>
+            <option value="p">Modelo</option>
+            <option value="hit">Acierto</option>
+            <option value="cuota">Cuota</option>
+            <option value="min">Minutos</option>
           </select>
-        </div>
-        <div class="filtros checks">
-          <label class="check"><input type="checkbox" id="f-completo" autocomplete="off"> Solo modelo completo</label>
-          <label class="check"><input type="checkbox" id="f-menos" autocomplete="off"> Mostrar también «menos» en el desplegable</label>
-        </div>
-      </details>
+        </label>
+      </div>
 
       <div class="tabla">
         <div class="cab-tabla">
-          <span aria-hidden="true">Jugador</span><span aria-hidden="true">Últimos 10</span><span aria-hidden="true" class="cab-num">Modelo</span>
-          <span class="cab-sel"><span class="cab-sel-txt" aria-hidden="true"><span id="f-acierto-txt">Últ. 10</span> ▾</span>
-            <select id="f-acierto" autocomplete="off" aria-label="Última columna: acierto de la línea">
-              <option value="r10">Últimos 10 partidos</option><option value="rt">Temporada</option>
+          <span class="cab-jug" aria-hidden="true">Jugador</span><span class="cab-barras" aria-hidden="true">Últimos 10</span>
+          <span class="cab-sel"><span class="cab-sel-txt" aria-hidden="true"><span id="f-acierto-txt">L10</span> ▾</span>
+            <select id="f-acierto" autocomplete="off" aria-label="Columna de acierto: qué partidos mirar">
+              <option value="l5">Acierto: últimos 5</option><option value="l10">Acierto: últimos 10</option><option value="l20">Acierto: últimos 20</option>
+              <option value="t">Acierto: temporada</option><option value="u50">Acierto: últimos 50</option>
             </select></span>
+          <button type="button" class="cab-orden cab-num" data-orden="p" aria-pressed="false"><span class="sr-only">Ordenar por </span>Modelo</button>
+          <button type="button" class="cab-orden cab-num" data-orden="edge" aria-pressed="true"><span class="sr-only">Ordenar por </span><span class="solo-ancho">Ventaja</span><span class="solo-angosto" aria-hidden="true">Vent.</span></button>
+          <span class="cab-acc" aria-hidden="true"></span>
         </div>
         <div id="lineas" class="lineas"></div>
       </div>
       <button type="button" class="mas-btn" id="ver-mas" hidden>Ver más jugadores</button>
+    </section>
+
+    <!-- Vista: página de un jugador (#/jugador/ID?m=mercado&L=línea): se arma al abrirla (jugador.js) -->
+    <section class="vista vista-jugador" id="vista-jugador" data-vista="jugador" aria-labelledby="h-jugador" hidden>
+      <div id="jugador" class="jugador"><h2 id="h-jugador" tabindex="-1">Jugador</h2></div>
     </section>
 
     <!-- Vista: Combinadas sugeridas -->
@@ -233,14 +251,15 @@ window.__hoy.catch(function () {});</script>
     </div>
   </aside>
 </main>
-<footer class="pie">NBA Semáforo v0.6.1 · <a href="#/metodo">Cómo se calcula</a> · Análisis estadístico, no garantiza resultados. Apostá con responsabilidad.</footer>
+<footer class="pie">NBA Semáforo v0.7.0 · <a href="#/metodo">Cómo se calcula</a> · Análisis estadístico, no garantiza resultados. Apostá con responsabilidad.</footer>
 <div class="sr-only" id="anuncio" aria-live="polite"></div>
-<script src="correlacion.js?v=0.6.1"></script>
-<script src="sugeridas.js?v=0.6.1"></script>
-<script src="calificar.js?v=0.6.1"></script>
-<script src="resultados.js?v=0.6.1"></script>
-<script src="apuestas.js?v=0.6.1"></script>
-<script src="vivo.js?v=0.6.1"></script>
-<script src="app.js?v=0.6.1"></script>
+<script src="correlacion.js?v=0.7.0"></script>
+<script src="sugeridas.js?v=0.7.0"></script>
+<script src="calificar.js?v=0.7.0"></script>
+<script src="resultados.js?v=0.7.0"></script>
+<script src="apuestas.js?v=0.7.0"></script>
+<script src="vivo.js?v=0.7.0"></script>
+<script src="jugador.js?v=0.7.0"></script>
+<script src="app.js?v=0.7.0"></script>
 </body>
 </html>

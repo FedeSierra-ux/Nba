@@ -1,0 +1,380 @@
+/* NBA Semáforo — página del jugador (#/jugador/<id>?m=<mercado>&L=<línea>), al estilo de props.cash.
+   Cabecera (foto, partido, spread, paliza, lesión, rol y minutos) · pestañas de mercado · selector de línea de Betano ·
+   gráfico partido a partido (tg: L5 / L10 / L20 / Temporada / Últ. 50) · tasas de acierto · «Acierto vs. cuota» ·
+   todas las líneas · contexto (splits) · alertas y lesiones.
+   Se pinta a pedido (solo cuando se abre) y por partes: cambiar la línea vuelve a pintar el cuerpo, no la cabecera ni las pestañas.
+   Las funciones puras (tasas por ventana, ventana del gráfico, insignias…) están en NbaUtil (app.js) y se prueban en Node. */
+(function (root) {
+  'use strict';
+  if (typeof document === 'undefined') return;
+  var A = null, U = null;
+  // estado: grupo y línea elegidos, ventana del gráfico, contexto (t | u50), barra tocada
+  var E = { id: null, gs: [], g: null, L: null, vent: null, ctx: 't', barra: null };
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var CORTO = { pts: 'Puntos', reb: 'Rebotes', ast: 'Asistencias', pra: 'P+R+A', pr: 'P+R', pa: 'P+A', ra: 'R+A', fg3m: 'Triples', fg3a: 'Triples int.',
+    fgm: 'Tiros de campo', fga: 'Tiros de campo int.', fg2m: 'Dobles', fg2a: 'Dobles int.', ftm: 'Libres', fta: 'Libres int.', stl: 'Robos', blk: 'Tapas',
+    tov: 'Pérdidas', pf: 'Faltas' };
+  var SLOT_MIN = 17, GAP = 3;           // ancho mínimo por barra y separación (px): si no entran, el gráfico se desplaza de costado
+  var nfDin = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
+
+  function init(app) {
+    A = app; U = app.U;
+    var c = $('#jugador'); if (!c) return;
+    c.addEventListener('click', clic);
+    c.addEventListener('change', function (e) {
+      if (e.target.id === 'j-menos') {
+        A.S.menos = e.target.checked;
+        var f = $('#f-menos'); if (f) { f.checked = A.S.menos; f.dispatchEvent(new Event('change')); }   // mismo estado que «Más filtros»
+        else refrescar();
+      }
+    });
+  }
+
+  // ------------------------------------------------------------------ abrir / refrescar
+  /* r = {id, m, per, L}. Devuelve 'nuevo' si se pintó otro jugador (la vista vuelve arriba). */
+  function abrir(r) {
+    var cont = $('#jugador'); if (!cont || !A || !r) return '';
+    var gs = A.S.porJugador.get(r.id);
+    if (!gs || !gs.length) { E.id = null; E.g = null; sinDatos(cont, r); return 'nuevo'; }
+    var g = gs.find(function (x) { return x.m === r.m && (x.per || '') === (r.per || ''); }) || gs[0];
+    var L = U.lineaInicial(g, r.L), nuevo = E.id !== r.id;
+    if (!nuevo && E.g === g && E.L === L && cont.querySelector('#j-linea')) { refrescar(); return ''; }   // mismo jugador, mercado y línea (Atrás)
+    var otroMercado = E.g !== g;
+    E.id = r.id; E.gs = gs; E.g = g; E.L = L; E.barra = null;
+    if (nuevo || otroMercado) E.vent = null;
+    if (nuevo) { E.ctx = 't'; cont.innerHTML = cabecera(g) + pestanas() + '<div id="j-mercado"></div>'; }
+    else marcarPestana();
+    pintarMercado();
+    sincronizarUrl();
+    A.titulo(g.j);
+    return nuevo ? 'nuevo' : '';
+  }
+  /* Repinta el cuerpo (botones «+ Agregar», «menos») sin perder el desplazamiento del gráfico ni el foco. */
+  function refrescar() {
+    if (!E.g || A.S.vista !== 'jugador') return;
+    var g = A.S.porClave.get(U.gkey(E.g));
+    if (g && g !== E.g) { E.g = g; E.gs = A.S.porJugador.get(E.id) || E.gs; }
+    pintarLinea(true);
+  }
+
+  function sinDatos(cont, r) {
+    A.titulo('Jugador');
+    cont.innerHTML = '<a class="volver" href="#/lineas" data-volver><span aria-hidden="true">‹</span> Volver</a>' +
+      '<div class="seccion-cab"><h2 id="h-jugador" tabindex="-1">Jugador sin líneas hoy</h2></div>' +
+      '<div class="vacio">' + A.esc(A.nombreDe(r.id).j) + ' no tiene líneas de Betano en los datos del ' + A.esc(A.diaMes(A.S.data.fecha)) +
+      ' (no juega, no tiene cuota o las líneas pagan menos de ' + A.fC(U.CUOTA_MIN) + '). <a href="#/lineas">Ver todas las líneas ›</a></div>';
+  }
+
+  /* La dirección refleja mercado y línea elegidos (sin crear entradas en el historial). */
+  function sincronizarUrl() {
+    var g = E.g, h = U.hrefJugador(g.id, g.m, g.per, E.L);
+    A.S.hashJugador = h; A.S.jugador = { id: g.id, m: g.m, per: g.per || '', L: E.L };
+    if (location.hash !== h) history.replaceState(null, '', h);
+  }
+
+  // ------------------------------------------------------------------ cabecera y pestañas
+  function cabecera(g) {
+    var p = A.partidoDe(g.gid) || {}, est = A.estadoDe(g.gid), chips = [];
+    var sp = p.spread == null || !isFinite(+p.spread) ? null : +p.spread;
+    if (sp != null) {
+      var txt = sp === 0 ? 'Pick\'em' : !p.fav ? 'Spread ' + A.fL(Math.abs(sp)) : (p.fav === g.eq ? g.eq + ' −' : g.eq + ' +') + A.fL(Math.abs(sp));
+      chips.push('<span class="tag" title="' + A.esc(p.fav ? 'Favorito: ' + p.fav + ' por ' + A.fL(Math.abs(sp)) : 'Spread') + '">Spread ' + A.esc(txt.replace(/^Spread /, '')) + '</span>');
+    }
+    var pb = p.p_blowout == null || !isFinite(+p.p_blowout) ? null : +p.p_blowout;
+    if (pb != null) chips.push('<span class="tag ' + (pb >= 0.45 ? 'alerta' : pb >= 0.38 ? 'medio' : 'ok') + '" title="Probabilidad de que el margen final supere 14 puntos">Paliza ' + Math.round(pb * 100) + '%</span>');
+    if (g.est) chips.push('<span class="tag ' + (g.est === 'Probable' ? 'medio' : 'alerta') + '">' + A.esc(g.est) + '</span>');
+    var d = p.descanso && p.descanso[g.eq];
+    if (d && d.b2b) chips.push('<span class="tag alerta">Back-to-back</span>'); else if (d && d.tres_en_cuatro) chips.push('<span class="tag medio">3 en 4 días</span>');
+    if (g.rol) chips.push('<span class="tag">' + A.esc(g.rol.charAt(0).toUpperCase() + g.rol.slice(1)) + '</span>');
+    if (g.min) chips.push('<span class="tag">' + Math.round(g.min) + ' min proyectados</span>');
+    var rec = p.records && p.records[g.eq] ? ' <span class="mut">(' + A.esc(p.records[g.eq]) + ')</span>' : '';
+    var partido = (g.loc ? 'vs ' : '@ ') + A.esc(g.riv) + (p.utc ? ' · ' + A.esc(A.hora(p.utc)) + ' ART' : '');
+    return '<a class="volver" href="' + A.esc(A.hrefVista(A.S.origenJugador === 'jugador' ? 'lineas' : A.S.origenJugador || 'lineas')) + '" data-volver><span aria-hidden="true">‹</span> Volver</a>' +
+      '<header class="jcab">' + A.foto(g, 72) +
+        '<div class="jcab-txt"><h2 id="h-jugador" tabindex="-1">' + A.esc(g.j) + '</h2>' +
+          '<p class="jcab-eq"><b>' + A.esc(g.eq) + '</b>' + rec + (g.pos ? ' · ' + A.esc(g.pos) : '') + '</p>' +
+          '<p class="jcab-partido">' + A.badgeEstado(est) + 'Próximo: <b>' + partido + '</b></p></div>' +
+        '<div class="jcab-chips">' + chips.join('') + '</div>' +
+      '</header>';
+  }
+  function pestanas() {
+    return '<div class="jtabs" role="group" aria-label="Mercados de ' + A.esc(E.g.j) + '">' + E.gs.map(function (x) {
+      return '<button type="button" class="jtab" data-mk="' + A.esc(U.gkey(x)) + '" aria-pressed="' + (x === E.g) + '">' + A.esc(CORTO[x.m] || x.mn) + (x.per ? ' ' + A.esc(x.per) : '') +
+        ' <small>' + A.fL(x.L) + '</small></button>';
+    }).join('') + '</div>';
+  }
+  function marcarPestana() {
+    document.querySelectorAll('#jugador .jtab').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.mk === U.gkey(E.g) ? 'true' : 'false'); });
+    var b = $('#jugador .jtab[aria-pressed="true"]'); if (b && b.scrollIntoView) { var t = b.parentNode; t.scrollLeft = Math.max(0, b.offsetLeft - t.clientWidth / 2 + b.offsetWidth / 2); }
+  }
+
+  // ------------------------------------------------------------------ mercado: selector de línea + cuerpo
+  function pintarMercado() {
+    var cont = $('#j-mercado'); if (!cont) return;
+    var g = E.g, pasos = g.pasos.slice().sort(function (a, b) { return a.L - b.L; });
+    cont.innerHTML = '<section class="jsec jsec-lineas" aria-labelledby="h-j-lin"><div class="jsec-cab"><h3 id="h-j-lin">Línea de Betano</h3>' +
+      '<span class="mut">' + pasos.length + (pasos.length === 1 ? ' línea «más de»' : ' líneas «más de»') + ' · cuota ≥ ' + A.fC(U.CUOTA_MIN) + '</span></div>' +
+      '<div class="lchips" role="group" aria-label="Elegí la línea">' + pasos.map(function (s) { return chip(g, s); }).join('') + '</div></section>' +
+      '<div id="j-linea"></div>';
+    var sel = $('#jugador .lchip[aria-pressed="true"]');
+    if (sel) { var t = sel.parentNode; t.scrollLeft = Math.max(0, sel.offsetLeft - t.clientWidth / 2 + sel.offsetWidth / 2); }
+    pintarLinea(false);
+  }
+  function chip(g, s) {
+    var c = A.color(s.c), ins = U.insignias(g, s.L), principal = s.L === g.L;
+    var nombre = 'Más de ' + A.fL(s.L) + ' a ' + A.fC(s.cu) + ', semáforo ' + c + (principal ? ', línea principal de Betano' : '') + ins.map(function (x) { return ', ' + U.INSIGNIA[x]; }).join('');
+    return '<button type="button" class="lchip c-' + c + '" data-l="' + s.L + '" aria-pressed="' + (s.L === E.L) + '" aria-label="' + A.esc(nombre) + '">' +
+      (principal ? '<span class="lchip-casa">Betano</span>' : '<span class="lchip-casa lchip-vacia" aria-hidden="true">·</span>') +
+      '<b class="lchip-l">+' + A.fL(s.L) + '</b><span class="lchip-cu">' + A.fC(s.cu) + '</span>' +
+      (ins.length ? '<span class="lchip-ins">' + ins.map(function (x) { return '<span class="ins ins-' + x + '">' + U.INSIGNIA[x] + '</span>'; }).join('') + '</span>' : '') + '</button>';
+  }
+  function elegirLinea(L) {
+    if (!E.g.pasos.some(function (s) { return s.L === L; }) || L === E.L) return;
+    E.L = L; E.barra = null;
+    document.querySelectorAll('#jugador .lchip').forEach(function (b) { b.setAttribute('aria-pressed', +b.dataset.l === L ? 'true' : 'false'); });
+    pintarLinea(true);
+    sincronizarUrl();
+    A.anunciar('Línea: más de ' + A.fL(L) + ' ' + A.lectura(E.g) + '.');
+  }
+  var pasoDe = function (g, L) { return g.pasos.find(function (s) { return s.L === L; }); };
+  var conTg = function (g) { return U.filasTg(g.tg).length > 0; };
+  /* Tasas de acierto de la línea: del registro (tg) si lo hay; si no, las que publica el script en el paso. */
+  var tasas = function (g, s) { return conTg(g) ? U.aciertos(g.tg, s.L) : U.aciertosPaso(s); };
+
+  /* Cuerpo de la línea elegida. conservar = mantener el desplazamiento del gráfico y de la tabla y el foco. */
+  function pintarLinea(conservar) {
+    var cont = $('#j-linea'); if (!cont) return;
+    var g = E.g, s = pasoDe(g, E.L); if (!s) return;
+    var foco = null, sc = $('#jugador .graf-scroll'), alFinal = true, izq = 0, tx = $('#jugador .jtabla-x'), txIzq = tx ? tx.scrollLeft : 0;
+    if (conservar) {
+      var f = document.activeElement; if (f && cont.contains(f) && f.dataset.f) foco = f.dataset.f;
+      if (sc) { izq = sc.scrollLeft; alFinal = sc.scrollLeft + sc.clientWidth >= sc.scrollWidth - 4; }
+    }
+    cont.innerHTML = resumen(g, s) + '<section class="jsec" aria-labelledby="h-j-graf" id="j-graf">' + grafico(g, s) + '</section>' + aciertosHtml(g, s) + panelCuota(g, s) +
+      tablaLineas(g) + contexto(g, s) + alertas(g, s);
+    var sc2 = $('#jugador .graf-scroll');
+    if (sc2) sc2.scrollLeft = conservar && !alFinal ? izq : sc2.scrollWidth;   // lo más reciente a la vista
+    var tx2 = $('#jugador .jtabla-x'); if (tx2 && conservar) tx2.scrollLeft = txIzq;
+    if (foco) { var el = cont.querySelector('[data-f="' + CSS.escape(foco) + '"]'); if (el) A.enfocar(el); }
+  }
+
+  /* Línea elegida: «Más de 17,5 puntos», cuota, Modelo, Ventaja y el botón para sumarla. */
+  function resumen(g, s) {
+    var t = A.legDe(g), activo = !!t && t.L === s.L && t.lado === 'mas', est = A.estadoDe(g.gid), c = A.color(s.c);
+    var bloq = !!est && !activo;
+    var txt = activo ? '✓ En tu combinada' : bloq ? 'Partido empezado' : '+ Agregar a la combinada';
+    return '<section class="jsel c-' + c + '" aria-label="Línea elegida">' +
+      '<div class="jsel-txt"><p class="jsel-l">Más de <b>' + A.fL(s.L) + '</b> ' + A.esc(A.lectura(g)) + (g.per ? ' (' + A.esc(g.per) + ')' : '') + '</p>' +
+        '<p class="jsel-meta">' + A.pillCuota(s.cu, true) + A.insignias(g, s.L) + '<span class="sem-txt"><span class="dot ' + c + '" aria-hidden="true"></span>' + c + '</span></p></div>' +
+      '<div class="jsel-nums"><div class="big big-p"><b>' + A.fP(s.p) + '</b><small>Modelo</small></div>' +
+        '<div class="big ' + A.claseSigno(s.edge) + '"><b>' + U.fEdge(s.edge) + '</b><small>Ventaja</small></div></div>' +
+      '<button type="button" class="btn primario jsel-add' + (activo ? ' en-ticket' : '') + '" data-add="mas" data-l="' + s.L + '" data-f="add-sel" aria-pressed="' + activo + '"' + (bloq ? ' disabled' : '') + '>' + txt + '</button>' +
+      '</section>';
+  }
+
+  // ------------------------------------------------------------------ gráfico partido a partido
+  /* Filas del gráfico: del registro tg o, sin registro, de los últimos 10 (sin fecha ni rival). */
+  function filasGrafico(g) {
+    if (conTg(g)) return U.filasTg(g.tg);
+    var ult = A.lista(g.ult).filter(function (v) { return typeof v === 'number' && isFinite(v); }), n = typeof g.n === 'number' ? g.n : ult.length;
+    return ult.map(function (v, i) { return [v, null, null, null, null, null, null, i >= ult.length - n ? 1 : 0]; });
+  }
+  function ventanasDisponibles(g) { return conTg(g) ? U.VENTANAS.map(function (v) { return v.id; }) : ['l5', 'l10']; }
+  function grafico(g, s) {
+    var tg = conTg(g), disp = ventanasDisponibles(g);
+    var v = E.vent && disp.indexOf(E.vent) >= 0 ? E.vent : tg ? U.ventanaGrafico(g.tg) : 'l10';
+    E.vent = v;
+    var todas = filasGrafico(g), filas = tg ? U.filasVentana(g.tg, v) : todas.slice(Math.max(0, todas.length - (v === 'l5' ? 5 : 10)));
+    var L = s.L, n = filas.length, lect = A.lectura(g);
+    var botones = '<div class="seg-v" role="group" aria-label="Partidos del gráfico">' + disp.map(function (id) {
+      var vv = U.VENTANAS.find(function (x) { return x.id === id; }), cnt = tg ? U.filasVentana(g.tg, id).length : Math.min(todas.length, id === 'l5' ? 5 : 10);
+      return '<button type="button" data-vent="' + id + '" data-f="vent-' + id + '" aria-pressed="' + (id === v) + '"' + (cnt ? '' : ' disabled') + ' aria-label="' + vv.largo + ' (' + cnt + ' partidos)">' + vv.corto + '</button>';
+    }).join('') + '</div>';
+    var cab = '<div class="jsec-cab"><h3 id="h-j-graf">Partido a partido</h3>' + botones + '</div>';
+    if (!n) return cab + '<p class="nota">Sin partidos en esta ventana.</p>';
+    var vals = filas.map(function (r) { return r[0]; }), k = vals.filter(function (x) { return x > L; }).length;
+    var mx = Math.max.apply(null, vals.concat([L * 1.2, 1]));
+    // ancho útil del gráfico: el de la página menos el relleno de la tarjeta (12 px en el celular, 16 en escritorio) y los bordes
+    var pad = window.innerWidth <= 640 ? 12 : 16, W = Math.max(200, (($('#jugador') || {}).clientWidth || 360) - 2 * pad - 2);
+    var cabe = n * (SLOT_MIN + GAP) - GAP <= W, slot = cabe ? (W + GAP) / n - GAP : SLOT_MIN;
+    var cada = U.pasoRotulos(slot, 34), prom = vals.reduce(function (a, x) { return a + x; }, 0) / n;
+    var hayPrev = filas.some(function (r) { return r[7] === 0; });
+    var barras = filas.map(function (r, i) {
+      var ok = r[0] > L, h = Math.max(1.5, r[0] / mx * 100), sep = i > 0 && r[7] === 1 && filas[i - 1][7] === 0;
+      return '<div class="gb ' + (ok ? 'ok' : 'no') + (r[7] === 0 ? ' prev' : '') + (sep ? ' sep' : '') + (E.barra === i ? ' sel' : '') + '" data-i="' + i + '">' +
+        '<i style="height:' + h.toFixed(1) + '%"><span class="gb-v">' + A.fL(r[0]) + '</span></i></div>';
+    }).join('');
+    var rotulos = filas.map(function (r, i) {
+      var ver = (n - 1 - i) % cada === 0;
+      var riv = r[6] ? (r[2] === 0 ? '@' : '') + r[6] : '', fecha = r[5] ? A.diaMes(r[5]) : (tg ? '' : '−' + (n - i));
+      return '<span class="gx' + (ver ? '' : ' gx-oculto') + '"' + (ver ? '' : ' aria-hidden="true"') + '>' + (riv ? '<b>' + A.esc(riv) + '</b>' : '') + '<small>' + A.esc(fecha) + '</small></span>';
+    }).join('');
+    var ancho = cabe ? '100%' : (n * (SLOT_MIN + GAP) - GAP) + 'px', cols = cabe ? 'repeat(' + n + ', minmax(0, 1fr))' : 'repeat(' + n + ', ' + SLOT_MIN + 'px)';
+    var yL = Math.min(100, L / mx * 100);
+    var desc = 'Gráfico de barras: ' + n + ' partidos (' + U.VENTANAS.find(function (x) { return x.id === v; }).largo.toLowerCase() + ', del más viejo al más nuevo). Superó ' + A.fL(L) + ' en ' + k + ' de ' + n +
+      '. Valores: ' + filas.map(function (r) { return (r[5] ? A.diaMes(r[5]) + ' ' : '') + (r[6] ? (r[2] === 0 ? '@' : 'vs ') + r[6] + ' ' : '') + A.fL(r[0]); }).join('; ') + '.';
+    return cab +
+      '<p class="graf-res"><b class="' + (k / n >= 0.5 ? 'pos' : 'neg') + '">' + k + '/' + n + '</b> superó ' + A.fL(L) + ' (' + A.fP(k / n) + ') · promedio <b>' + A.fL(Math.round(prom * 10) / 10) + '</b>' +
+        (tg ? '' : ' <span class="mut">· sin detalle por partido en este mercado: solo los últimos 10</span>') + '</p>' +
+      '<div class="graf-det" aria-live="polite">' + detalleBarra(filas, L, lect) + '</div>' +
+      '<div class="graf-scroll" tabindex="0" role="region" aria-label="Gráfico partido a partido (se desplaza de costado)">' +
+        '<div class="graf" style="width:' + ancho + '">' +
+          '<div class="graf-area" role="img" aria-label="' + A.esc(desc) + '" style="grid-template-columns:' + cols + '">' + barras +
+            '<div class="graf-l" style="bottom:' + yL.toFixed(1) + '%"><span>' + A.fL(L) + '</span></div></div>' +
+          '<div class="graf-x" aria-hidden="true" style="grid-template-columns:' + cols + '">' + rotulos + '</div>' +
+        '</div></div>' +
+      '<p class="graf-ley"><span class="ley ley-ok"></span>Superó <span class="ley ley-no"></span>No superó' + (hayPrev ? ' <span class="ley ley-prev"></span>Temporada pasada' : '') +
+        ' <span class="ley ley-l"></span>Línea ' + A.fL(L) + '</p>';
+  }
+  /* Texto de la barra tocada (o la ayuda si no hay ninguna). */
+  function detalleBarra(filas, L, lect) {
+    var r = E.barra != null ? filas[E.barra] : null;
+    if (!r) return '<span class="mut">Tocá una barra para ver el partido.</span>';
+    var m = typeof r[3] === 'number' ? (r[3] > 0 ? 'ganó por ' + r[3] : r[3] < 0 ? 'perdió por ' + Math.abs(r[3]) : 'empate') : '';
+    return (r[5] ? '<b>' + A.esc(A.diaMes(r[5])) + '</b> · ' : '') + (r[6] ? (r[2] === 0 ? '@ ' : 'vs ') + A.esc(r[6]) + ' · ' : '') +
+      '<b class="' + (r[0] > L ? 'pos' : 'neg') + '">' + A.fL(r[0]) + ' ' + A.esc(lect) + '</b>' + (r[1] != null ? ' · ' + Math.round(r[1]) + ' min' : '') + (m ? ' · ' + m : '') +
+      (r[4] === 1 ? ' · back-to-back' : '') + (r[7] === 0 ? ' · temporada pasada' : '') + ' — ' + (r[0] > L ? 'superó' : 'no superó') + ' ' + A.fL(L);
+  }
+
+  // ------------------------------------------------------------------ tasas de acierto, «Acierto vs. cuota»
+  function aciertosHtml(g, s) {
+    var a = tasas(g, s);
+    return '<section class="jsec jsec-hits" aria-labelledby="h-j-hit"><div class="jsec-cab"><h3 id="h-j-hit">Acierto de más de ' + A.fL(s.L) + '</h3></div>' +
+      '<ul class="hits">' + U.VENTANAS.map(function (v) {
+        var x = a[v.id];
+        return '<li class="hitc hit-' + U.nivelAcierto(x.p) + '" data-vent="' + v.id + '"><span class="hitc-v">' + v.corto + '</span><b>' + (x.p == null ? '—' : A.fP(x.p)) + '</b><small>' + (x.n ? x.k + '/' + x.n : 'sin PJ') + '</small>' +
+          '<span class="sr-only"> ' + v.largo + '</span></li>';
+      }).join('') + '</ul></section>';
+  }
+  function panelCuota(g, s) {
+    var mz = ((A.S.data.modelo || {}).acierto || {}), we = typeof mz.mezcla_empirico === 'number' ? mz.mezcla_empirico : 0.55, pmax = typeof mz.p_max === 'number' ? mz.p_max : 0.96;
+    var fila = function (cls, nombre, p, txt, marca) {
+      var w = typeof p === 'number' ? Math.max(0, Math.min(100, p * 100)) : 0;
+      return '<div class="pc-fila ' + cls + '"><div class="pc-cab"><span>' + nombre + '</span><b>' + A.fP(p) + '</b></div>' +
+        '<div class="pc-barra" aria-hidden="true"><i style="width:' + w.toFixed(1) + '%"></i>' + (marca != null ? '<em style="left:' + (marca * 100).toFixed(1) + '%"></em>' : '') + '</div>' +
+        '<p class="pc-txt">' + txt + '</p></div>';
+    };
+    var pi = s.pi, ev = s.ev, edge = s.edge, cien = typeof ev === 'number' ? 100 * (1 + ev) : null;
+    var edTxt = typeof edge !== 'number' ? '' : Math.abs(edge) < 0.0005 ? 'El modelo y Betano ven esta línea igual de probable.' :
+      'El modelo ve esta línea ' + U.fEdge(Math.abs(edge)).replace('+', '') + ' puntos ' + (edge > 0 ? 'más' : 'menos') + ' probable que Betano' + (edge > 0 ? ': hay valor si el modelo tiene razón.' : '.');
+    return '<section class="jsec pc" aria-labelledby="h-j-pc"><div class="jsec-cab"><h3 id="h-j-pc">Acierto vs. cuota</h3><span class="mut">Más de ' + A.fL(s.L) + ' @' + A.fC(s.cu) + '</span></div>' +
+      fila('pc-casa', 'Betano (sin margen)', pi, 'Betano paga ' + A.fC(s.cu) + '. Sin su margen, eso dice que pasa ' + A.fP(pi) + ' de las veces.', null) +
+      fila('pc-emp', 'Acierto ponderado', s.pe, 'Cuántas veces superó ' + A.fL(s.L) + ' en sus últimos partidos, con más peso a los recientes (con pocos partidos pesa más la cuota).', pi) +
+      fila('pc-pro', 'Proyección', s.pp, 'Lo que espera el modelo para hoy por minutos, rol, rival, riesgo de paliza y back-to-back.', pi) +
+      fila('pc-mod c-' + A.color(s.c), 'Modelo', s.p, 'La probabilidad final: ' + Math.round(we * 100) + '% acierto ponderado + ' + Math.round((1 - we) * 100) + '% proyección (máximo ' + A.fP(pmax) + ').', pi) +
+      '<div class="pc-res"><div class="big ' + A.claseSigno(edge) + '"><b>' + U.fEdge(edge) + '</b><small>Ventaja (puntos)</small></div>' +
+        '<div class="big ' + A.claseSigno(ev) + '"><b>' + U.fEv(ev) + '</b><small>Valor esperado</small></div></div>' +
+      '<p class="pc-txt">' + A.esc(edTxt) + (cien != null ? ' Por cada $100 a ' + A.fC(s.cu) + ', el modelo espera recuperar $' + nfDin.format(cien) + '.' : '') +
+        ' <span class="pc-marca" aria-hidden="true"></span> marca la probabilidad de Betano.</p></section>';
+  }
+
+  // ------------------------------------------------------------------ todas las líneas
+  function tablaLineas(g) {
+    var t = A.legDe(g), bloq = !!A.estadoDe(g.gid), pasos = g.pasos.slice().sort(function (a, b) { return a.L - b.L; });
+    var celda = function (x) { return '<td><span class="hitt hit-' + U.nivelAcierto(x.p) + '">' + (x.p == null ? '—' : A.fP(x.p)) + '</span></td>'; };
+    var filas = pasos.map(function (s) {
+      var a = tasas(g, s), activo = !!t && t.L === s.L && t.lado === 'mas', c = A.color(s.c);
+      return '<tr class="c-' + c + (s.L === E.L ? ' sel' : '') + '" data-fila-l="' + s.L + '">' +
+        '<th scope="row"><button type="button" class="jt-l" data-sel-l="' + s.L + '" data-f="sel-' + s.L + '" aria-pressed="' + (s.L === E.L) + '">Más de ' + A.fL(s.L) + '</button>' +
+          '<span class="sr-only"> · semáforo ' + c + '</span>' + (s.L === g.L ? '<span class="ins ins-casa">Betano</span>' : '') + A.insignias(g, s.L) + '</th>' +
+        '<td class="jt-cu">' + A.fC(s.cu) + '</td>' + celda(a.l5) + celda(a.l10) + celda(a.l20) + celda(a.t) +
+        '<td class="jt-p">' + A.fP(s.p) + '</td><td class="jt-e ' + A.claseSigno(s.edge) + '">' + U.fEdge(s.edge) + '</td>' +
+        '<td class="jt-add">' + A.botonMas(s.L, activo, bloq && !activo, true, g.j + ' ' + A.lectura(g)).replace('class="add', 'data-f="add-' + s.L + '" class="add') + '</td></tr>';
+    }).join('');
+    var menos = '';
+    if (A.S.menos && g.menos) {
+      var m = g.menos, am = !!t && t.lado === 'menos', mc = A.color(m.c);
+      menos = '<tr class="c-' + mc + ' jt-menos"><th scope="row"><span class="jt-l jt-l-txt">Menos de ' + A.fL(m.L) + '</span><span class="sr-only"> · semáforo ' + mc + '</span></th>' +
+        '<td class="jt-cu">' + A.fC(m.cu) + '</td><td>—</td><td>—</td><td>—</td><td>—</td><td class="jt-p">' + A.fP(m.p) + '</td><td>—</td>' +
+        '<td class="jt-add"><button type="button" class="add add-esc' + (am ? ' en-ticket' : '') + '" data-add="menos" data-l="' + g.L + '" data-f="add-menos" aria-pressed="' + am + '"' + (bloq && !am ? ' disabled' : '') +
+        ' aria-label="' + (am ? 'Quitar' : 'Agregar') + ' menos de ' + A.fL(g.L) + '">' + (am ? '✓' : bloq ? '—' : '+') + '</button></td></tr>';
+    }
+    return '<section class="jsec jsec-tabla" aria-labelledby="h-j-tab"><div class="jsec-cab"><h3 id="h-j-tab">Todas las líneas</h3>' +
+      (g.menos ? '<label class="check check-chico"><input type="checkbox" id="j-menos"' + (A.S.menos ? ' checked' : '') + '> Ver «menos de»</label>' : '') + '</div>' +
+      '<div class="tabla-x jtabla-x"><table class="jtabla"><thead><tr><th scope="col">Línea</th><th scope="col">Betano</th><th scope="col">L5</th><th scope="col">L10</th><th scope="col">L20</th>' +
+      '<th scope="col">Temp</th><th scope="col">Modelo</th><th scope="col"><abbr title="Ventaja: modelo − Betano, en puntos">Vent.</abbr></th><th scope="col"><span class="sr-only">Agregar</span></th></tr></thead>' +
+      '<tbody>' + filas + menos + '</tbody></table></div>' +
+      '<p class="nota">Tocá una línea para verla en el gráfico. «+» la suma a tu combinada (reemplaza otra línea de ' + A.esc(g.j) + ' en este mercado).</p></section>';
+  }
+
+  // ------------------------------------------------------------------ contexto (splits), promedios, alertas y lesiones
+  function contexto(g, s) {
+    var tg = U.filasTg(g.tg);
+    var resumen = function (vals, titulo) {
+      var r = U.resumenValores(vals);
+      if (!r.n) return '';
+      return '<div class="jstats" aria-label="' + A.esc(titulo) + '"><div><b>' + A.fL(Math.round(r.prom * 10) / 10) + '</b><small>Promedio</small></div><div><b>' + A.fL(r.med) + '</b><small>Mediana</small></div>' +
+        '<div><b>' + A.fL(r.max) + '</b><small>Máximo</small></div><div><b>' + r.n + '</b><small>Partidos</small></div>' +
+        (g.p10 != null ? '<div><b>' + A.fL(g.p10) + '</b><small>Prom. últ. 10</small></div>' : '') + (g.mu != null ? '<div><b>' + A.fL(g.mu) + '</b><small>Proyección hoy</small></div>' : '') + '</div>';
+    };
+    if (!tg.length) {
+      return '<section class="jsec jsec-ctx" aria-labelledby="h-j-ctx"><div class="jsec-cab"><h3 id="h-j-ctx">Promedios</h3><span class="mut">últimos 10</span></div>' +
+        resumen(A.lista(g.ult), 'Últimos 10') + '<p class="nota">Este mercado no trae el registro partido a partido: no hay contexto por situación.</p></section>';
+    }
+    var temp = tg.filter(function (r) { return r[7] === 1; }), ctx = E.ctx === 'u50' || !temp.length ? 'u50' : 't';
+    var filasCtx = ctx === 't' ? temp : tg, sp = U.splits(filasCtx, s.L), hoy = U.contextoHoy(g, A.partidoDe(g.gid)), L = A.fL(s.L);
+    var filas = sp.filas.map(function (f) {
+      var chica = f.n < 5, aplica = !!hoy[f.id];
+      var nombre = f.id === 'todos' ? (ctx === 't' ? 'Toda la temporada' : 'Últimos ' + tg.length) : f.nombre;
+      if (f.id === 'minutos' && sp.mediana != null) nombre += ' (≥ ' + Math.round(0.85 * sp.mediana) + ' min)';
+      return '<tr class="ctx-' + f.id + (aplica ? ' hoy' : '') + (chica ? ' chica' : '') + '"><th scope="row">' + A.esc(nombre) +
+        (aplica ? ' <span class="hoy-tag">hoy</span>' : '') + (chica ? ' <small class="ctx-chica">muestra chica</small>' : '') + '</th>' +
+        '<td class="ctx-n"><b>' + f.n + '</b></td><td>' + (f.prom == null ? '—' : A.fL(Math.round(f.prom * 10) / 10)) + '</td>' +
+        '<td>' + (f.n ? '<b>' + A.fP(f.sup) + '</b> <small>' + f.k + '/' + f.n + '</small>' : '—') + '</td></tr>';
+    }).join('');
+    return '<section class="jsec jsec-ctx contexto" aria-labelledby="h-j-ctx"><div class="jsec-cab"><h3 id="h-j-ctx">Contexto</h3>' +
+      '<div class="seg-v" role="group" aria-label="Partidos del contexto">' +
+        '<button type="button" data-ctx="t" data-f="ctx-t" aria-pressed="' + (ctx === 't') + '"' + (temp.length ? '' : ' disabled') + '>Temporada</button>' +
+        '<button type="button" data-ctx="u50" data-f="ctx-u50" aria-pressed="' + (ctx === 'u50') + '">Últ. 50</button></div></div>' +
+      resumen(temp.length ? temp.map(function (r) { return r[0]; }) : tg.map(function (r) { return r[0]; }), temp.length ? 'Temporada' : 'Últimos partidos') +
+      '<p class="ctx-tit">' + (ctx === 't' ? 'Esta temporada' : 'Últimos ' + tg.length + ' partidos (incluye la temporada pasada)') + ' con la línea <b>' + L + '</b></p>' +
+      '<div class="tabla-x"><table><thead><tr><th scope="col">Situación</th><th scope="col"><abbr title="Partidos jugados">PJ</abbr></th><th scope="col">Prom.</th><th scope="col">Superó ' + L + '</th></tr></thead><tbody>' + filas + '</tbody></table></div>' +
+      '<p class="nota">Es contexto, no una predicción: con pocos partidos (PJ) el porcentaje cambia mucho por azar. «Hoy» marca las situaciones de este partido.</p></section>';
+  }
+  function alertas(g, s) {
+    var tags = A.etiquetasHtml(g, s), p = A.partidoDe(g.gid);
+    return '<section class="jsec jsec-al" aria-labelledby="h-j-al"><div class="jsec-cab"><h3 id="h-j-al">Alertas y lesiones</h3></div>' +
+      (tags ? '<div class="jtags">' + tags + '</div>' : '<p class="nota">Sin alertas para esta línea.</p>') +
+      (p ? A.lesiones(p) : '') + '</section>';
+  }
+
+  // ------------------------------------------------------------------ eventos
+  function clic(e) {
+    var t = e.target;
+    var v = t.closest('[data-volver]');
+    if (v) { if (A.S.saltos > 0) { e.preventDefault(); history.back(); } return; }
+    if (!E.g) return;
+    var mk = t.closest('[data-mk]');
+    if (mk) {
+      var g = E.gs.find(function (x) { return U.gkey(x) === mk.dataset.mk; });
+      if (g && g !== E.g) { E.g = g; E.L = U.lineaInicial(g, null); E.vent = null; E.barra = null; marcarPestana(); pintarMercado(); sincronizarUrl(); A.anunciar('Mercado: ' + (g.mn || g.m) + '.'); }
+      return;
+    }
+    var ch = t.closest('.lchip[data-l]'); if (ch) { elegirLinea(+ch.dataset.l); return; }
+    var add = t.closest('.add, .jsel-add');
+    if (add) { if (!add.disabled) A.alternar(E.g, +add.dataset.l, add.dataset.add); return; }
+    var sl = t.closest('[data-sel-l]'); if (sl) { elegirLinea(+sl.dataset.selL); return; }
+    var fila = t.closest('tr[data-fila-l]'); if (fila && !t.closest('button, a, input, label')) { elegirLinea(+fila.dataset.filaL); return; }
+    var vb = t.closest('button[data-vent]');
+    if (vb) { E.vent = vb.dataset.vent; E.barra = null; repintarGrafico(true); return; }
+    var cx = t.closest('button[data-ctx]');
+    if (cx) { E.ctx = cx.dataset.ctx; var sc = $('#jugador .contexto'); if (sc) { var tmp = document.createElement('div'); tmp.innerHTML = contexto(E.g, pasoDe(E.g, E.L)); sc.replaceWith(tmp.firstChild); A.enfocar($('#jugador [data-f="ctx-' + E.ctx + '"]')); } return; }
+    var b = t.closest('.gb[data-i]');
+    if (b) {
+      E.barra = +b.dataset.i === E.barra ? null : +b.dataset.i;
+      document.querySelectorAll('#jugador .gb').forEach(function (x) { x.classList.toggle('sel', +x.dataset.i === E.barra); });
+      var s = pasoDe(E.g, E.L), d = $('#jugador .graf-det'), todas = filasGrafico(E.g);
+      var filas = conTg(E.g) ? U.filasVentana(E.g.tg, E.vent) : todas.slice(Math.max(0, todas.length - (E.vent === 'l5' ? 5 : 10)));
+      if (d) d.innerHTML = detalleBarra(filas, s.L, A.lectura(E.g));
+    }
+  }
+  /* Solo el gráfico (cambio de ventana): lo más reciente queda a la vista. */
+  function repintarGrafico(enfocar) {
+    var sec = $('#j-graf'); if (!sec) return;
+    sec.innerHTML = grafico(E.g, pasoDe(E.g, E.L));
+    var sc = $('#jugador .graf-scroll'); if (sc) sc.scrollLeft = sc.scrollWidth;
+    if (enfocar) A.enfocar($('#jugador [data-vent="' + E.vent + '"]'));
+  }
+
+  root.NbaJugador = { init: init, abrir: abrir, refrescar: refrescar };
+})(typeof window !== 'undefined' ? window : globalThis);
