@@ -2,7 +2,37 @@
 
 Página que toma las líneas de jugadores NBA del día, las cruza con spread, riesgo de blowout, back-to-back y lesiones, y les pone un **semáforo de riesgo**. Permite armar combinadas pata por pata viendo la cuota y la probabilidad en vivo.
 
-**Versión 0.6.1**
+**Versión 0.7.0**
+
+## Novedades de la 0.7.0: la página, al estilo props.cash
+
+- **Tema oscuro** (fondo casi negro, verde para lo que suma, rojo para lo que no llega, ámbar para el amarillo del semáforo) con números grandes en Barlow Condensed; sin red se usan las fuentes del sistema.
+- **Lista de Líneas** (`#/lineas`): una fila por jugador y mercado con **Jugador** (foto, equipo, rival, la línea «Más de X», la píldora «Betano 1,85» y las insignias **Más segura** / **Mejor valor**), **Últimos 10** (barras verdes si superó la línea y rojas si no, línea punteada; los de la temporada pasada, apagados), **acierto** de la ventana elegida en la cabecera «L10 ▾» (L5, L10, L20, Temp o Últ. 50, con «x/n» debajo; se recuerda en el navegador), **Modelo** (probabilidad, con el color del semáforo) y **Ventaja**. Se ordena por Ventaja (por defecto), Modelo, Acierto, Cuota o Minutos, desde el selector o tocando los encabezados «Modelo» y «Vent.». Tocar la fila (o el nombre) abre la página del jugador; «+» la suma a la combinada.
+- **Ventaja** = Modelo − probabilidad de Betano sin margen, en puntos («+5,5» = el modelo la ve 5,5 puntos más probable que la casa). En la página del jugador también se ve el **valor esperado** (Modelo × cuota − 1).
+- **Honestidad de la lista:**
+  - La lista arranca en el chip **Principales** (puntos, rebotes, asistencias y combos P+R+A, P+R, P+A, R+A). Son los mercados que más se apuestan y los únicos con registro de toda la temporada y los últimos 50 partidos (`tg`). «Todos», cada mercado por separado y «Otros» siguen a un toque.
+  - Los demás mercados (triples, libres, tiros, faltas, robos, tapas, pérdidas…) solo traen sus últimos ~20 partidos: sus tasas y su ventaja son más ruidosas y se marcan **«Historial corto»** (con la explicación para el lector de pantalla y al pasar el mouse). Ordenando por ventaja, sin este filtro, arriba quedaban faltas y libres con +20 puntos.
+  - Una ventaja de **más de 15 puntos** lleva **«revisá»** en ámbar (y en la página del jugador, el aviso completo): casi siempre es ruido de pocos partidos, una lesión o una cuota mal cargada.
+- **Página del jugador** (`#/jugador/<id>?m=<mercado>&L=<línea>`; la dirección se puede compartir y «Volver» regresa a la lista con su scroll):
+  - **Cabecera**: foto (o iniciales si no carga), nombre, equipo con récord, posición, próximo partido con hora, spread, riesgo de paliza, lesión, back-to-back / 3 en 4, rol y minutos proyectados.
+  - **Pestañas de mercado**: puntos, rebotes, asistencias y combos primero; después el resto.
+  - **Líneas de Betano** como píldoras («+21,5 · 1,90») con el color del semáforo arriba y las marcas **Betano** (la principal), **Más segura**, **Mejor valor** y **Recomendada**. Elegir otra línea recolorea el gráfico y las tasas sin recargar.
+  - **Partido a partido**: barras de cada partido con su valor, verdes si superó la línea elegida y rojas si no, la línea punteada, rival y fecha abajo (se muestran salteados cuando no entran), y los partidos de la temporada pasada rayados y apagados. Ventanas L5, L10, L20, **Temporada** (solo los de esta temporada) y **Últ. 50**. En el celular el gráfico se desliza de costado dentro de su recuadro y arranca mostrando lo más reciente. Tocar una barra muestra el partido (minutos, margen, back-to-back).
+  - **Acierto de la línea**: L5, L10, L20, Temp y Últ. 50 con «x/n».
+  - **Acierto vs. cuota**: Betano sin margen, acierto ponderado, proyección y Modelo, en barras con la marca de Betano, más la ventaja y el valor esperado explicados en castellano («por cada $100 a 1,90, el modelo espera recuperar $…»).
+  - **Todas las líneas**: tabla con cuota, L5, L10, L20, Temp, Modelo y Ventaja, y «+» para sumar cada una (opcional: el «menos de» de la principal).
+  - **Contexto**: promedio, mediana, máximo y los splits (local, visitante, paliza, parejo, back-to-back, minutos normales) de la **Temporada** o de los **Últimos 50**, con las situaciones de hoy resaltadas.
+  - **Alertas y lesiones** del jugador y del partido.
+  - Mercados sin registro (`tg`): el gráfico muestra los últimos 10 sin fecha ni rival, las tasas salen de lo que publica el script y la página lo avisa («Historial corto»).
+- **Rendimiento** (390×844, CPU 4× más lenta, servidor local): primeras filas de Líneas ≈ 0,74 s desde la navegación (el JSON de 3,8 MB llega a los ≈ 0,2 s), abrir un jugador ≈ 0,14 s y cambiar de mercado ≈ 0,05 s. Solo se pinta la sección visible, las filas fuera de pantalla no se dibujan (`content-visibility`) y la lista se pagina de a 30.
+
+## Novedades en datos y modelo de la 0.7.0
+
+- **Probabilidad por tasas de acierto, como props.cash.** Cada línea de la escalera mezcla lo que hizo el jugador en sus últimos 50 partidos (ponderados por antigüedad y temporada, con la cuota de Betano como punto de partida) con la proyección de siempre (minutos, blowout, back-to-back, compañeros ausentes). Ver «Cómo funciona el semáforo».
+- **Registro de hasta 50 partidos** (`tg`) en cada grupo de puntos, rebotes, asistencias, PRA, PR, PA y RA: esta temporada y la anterior, solo temporada regular, con fecha, rival, minutos, local, margen, back-to-back y temporada. Sale de las mismas consultas de siempre (la ficha ahora se pide con `rango=50` en vez de `rango=temp`), y de la ficha de puntos salen también los registros de PRA, PR, PA y RA sin consultas extra.
+- **Tasas de acierto por ventana** en cada línea: últimos 5, 10 y 20, esta temporada y los 50 partidos (`h`), con la cantidad de partidos de cada ventana (`n`).
+- **Mejores líneas** por jugador y mercado (`mejor`): la más segura, la de más valor esperado y la recomendada.
+- **Ventaja y valor esperado** por línea: `edge` = probabilidad − probabilidad de Betano sin margen; `ev` = probabilidad × cuota − 1.
 
 ## Novedades de la 0.6.1
 
@@ -22,11 +52,11 @@ Página que toma las líneas de jugadores NBA del día, las cruza con spread, ri
 
 ## Qué trae
 
-- **Cinco secciones**: **Partidos** (inicio), **Líneas**, **Sugeridas**, **Combinada** y **Más**. En el celular se cambian con la barra de pestañas de abajo; en escritorio las pestañas van arriba y «Mi combinada» queda siempre a la derecha. Cada sección tiene su dirección (`#/partidos`, `#/lineas?partido=…`, `#/sugeridas`, `#/combinada`, `#/mas`, `#/resultados`, `#/apuestas`, `#/metodo`), así que el botón «Atrás» y los marcadores funcionan, y cada sección conserva su scroll.
+- **Cinco secciones**: **Partidos** (inicio), **Líneas**, **Sugeridas**, **Combinada** y **Más**. En el celular se cambian con la barra de pestañas de abajo; en escritorio las pestañas van arriba y «Mi combinada» queda siempre a la derecha. Cada sección tiene su dirección (`#/partidos`, `#/lineas?partido=…`, `#/jugador/<id>?m=…&L=…`, `#/sugeridas`, `#/combinada`, `#/mas`, `#/resultados`, `#/apuestas`, `#/metodo`), así que el botón «Atrás» y los marcadores funcionan, y cada sección conserva su scroll.
 - **Partidos del día**: spread, total, moneyline, probabilidad de blowout (medidor con zonas fijas), back-to-back / 3 en 4 y lesiones. «Ver líneas ›» abre las líneas de ese partido. Los partidos que ya empezaron dicen **En juego** o **Final**: sus líneas no se pueden sumar y no entran en las sugeridas.
-- **Solo líneas con cuota de Betano de 1,30 o más**, en una tabla tipo LudoProps: foto y jugador con la cuota de Betano, gráfico de los últimos 10 con la línea punteada, probabilidad del modelo y tasa de acierto (últimos 10 o temporada, a elección). Hoy son ≈850 jugador-mercado y ≈2.400 líneas. Para cada jugador se muestra la **línea más alta que cumple la probabilidad mínima** que elijas (55 % a 90 %, o la recomendada por el semáforo) y un desplegable con **todas las líneas de Betano** (+4,5, +5,5…) con cuota, probabilidad, tasas de acierto y semáforo.
-- **Solo «más de» por defecto.** Los «menos» se pueden ver, solo para la línea principal, desde el desplegable.
-- **Semáforo** 🟢🟡🔴 por línea, con filtros por partido, tipo de mercado (puntos, rebotes, asistencias, combos, otros), probabilidad mínima, semáforo y búsqueda (sin importar tildes); mercado exacto, orden, «solo modelo completo» y «menos» están en «Más filtros». El % de probabilidad lleva el color del semáforo de su línea, y el color también se anuncia como texto para lectores de pantalla.
+- **Solo líneas con cuota de Betano de 1,30 o más**, en una tabla tipo LudoProps: foto y jugador con la cuota de Betano, gráfico de los últimos 10 con la línea punteada, tasa de acierto (L5, L10, L20, temporada o últimos 50, a elección), probabilidad del modelo y ventaja. Según el día son entre ≈850 y ≈2.400 jugador-mercado (depende de cuántos partidos hay y de cuántos mercados publica Betano: el 2/12/2026, con 11 partidos y 19 mercados, fueron 2.358 con ≈4.400 líneas). Para cada jugador se muestra la **línea más alta que cumple la probabilidad mínima** que elijas (55 % a 90 %, o la recomendada por el semáforo) y, en la página del jugador, **todas las líneas de Betano** (+4,5, +5,5…) con cuota, probabilidad, tasas de acierto, ventaja y semáforo.
+- **Solo «más de» por defecto.** Los «menos» se pueden ver, solo para la línea principal, en la tabla «Todas las líneas» de la página del jugador («Ver «menos de»» o «Más filtros»).
+- **Semáforo** 🟢🟡🔴 por línea, con filtros por partido, tipo de mercado (principales —el de arranque—, todos, puntos, rebotes, asistencias, combos, otros), probabilidad mínima, semáforo y búsqueda (sin importar tildes); mercado exacto, orden, «solo modelo completo» y «menos» están en «Más filtros». El % de probabilidad lleva el color del semáforo de su línea, y el color también se anuncia como texto para lectores de pantalla.
 - **Armador de combinadas**: sumá patas desde cualquier línea de la escalera (elegir otra línea del mismo jugador y mercado reemplaza la anterior), editá la cuota de cada una (por ejemplo, con la de Stake; se escribe con coma: «1,85»), mirá cuota total, probabilidad con correlación, ventaja estimada y el semáforo. Guarda combinadas en el navegador. Al llegar datos nuevos, las patas se **actualizan** (probabilidad, color y cuota de Betano, salvo la cuota que editaste a mano) y se avisa si alguna línea ya no está. Una combinada guardada otro día se rearma con los datos de hoy.
 - **Combinadas sugeridas del día** (solo «más de», con cuota de al menos 1,30 en cada pata y modelo completo): 🟢 **Segura** (3 y 4 patas, cuota ≥ 1,99; solo líneas verdes de ≥ 72 %, una pata por partido), 🟡 **Intermedia** (4 y 5 patas, cuota ≥ 5; verdes y amarillas de ≥ 60 %) y 🟣 **Soñadora** (7 patas, cuota ≥ 20; de ≥ 50 %). Cada una muestra cuota y probabilidad («1 de N»), y se carga con un botón en el armador para editarla. Se resuelven como una mochila: maximizar la probabilidad conjunta sujeta a la cuota mínima (relajación de Lagrange + mejora local, `docs/sugeridas.js`).
 
@@ -38,11 +68,11 @@ Página que toma las líneas de jugadores NBA del día, las cruza con spread, ri
 | Spread, total, moneyline, calendario (back-to-back), lesiones por partido | ESPN (`site.api.espn.com`, DraftKings) | no |
 | Estadísticas en vivo de la combinada (desde el navegador) | ESPN (`site.api.espn.com/…/summary?event=`) | no |
 
-La escalera de cuotas de Betano se baja para **puntos, rebotes y asistencias** (≈ 1 consulta por jugador y mercado, unas 330 por corrida, cerca de 3 minutos). En los demás mercados se muestra solo la línea principal. Para bajar más mercados: `--mercados pts,reb,ast,pra,pr,pa,ra` (o `todos`).
+La escalera de cuotas de Betano se baja para **puntos, rebotes y asistencias** (≈ 1 consulta por jugador y mercado, unas 330 a 420 por corrida, 3 a 5 minutos). La misma consulta (`ficha?…&rango=50`) trae los últimos 50 partidos del jugador con puntos, rebotes y asistencias de cada uno, así que el registro de partidos y los de los combos no suman consultas. En los demás mercados se muestra solo la línea principal. Para bajar más mercados: `--mercados pts,reb,ast,pra,pr,pa,ra` (o `todos`).
 
 ### Por qué hay jugadores o líneas sin cuota de Betano
 
-- **Mercados que Betano no ofrece:** tiros intentados o convertidos, pérdidas, faltas, rebotes ofensivos y defensivos, dobles y primer cuarto. No se muestran.
+- **Mercados que Betano no ofrece** (o no siempre): primer cuarto, rebotes ofensivos y defensivos y, algunos días, tiros, pérdidas, faltas y dobles. Sin cuota no se muestran.
 - **Jugadores con pocos minutos:** Betano publica props sobre todo para titulares y rotación fija (≈ 28 min de promedio). Los que no tienen cuota juegan ≈ 21 min. En puntos hay 118 de 153 jugadores con cuota.
 - **Líneas muy bajas:** Betano publica unas 6 líneas por jugador alrededor de la principal. Una línea muy segura (por ejemplo +2,5 rebotes cuando el promedio es 6) suele no estar porque pagaría menos de ~1,15, y las que Betano publica por debajo de **1,30** no se muestran (no aportan a una combinada).
 
@@ -57,6 +87,13 @@ node scripts/foto_sugeridas.js         # guarda las combinadas sugeridas pre-par
 python3 -m http.server -d docs 8000    # abrir http://localhost:8000
 ```
 
+Para probar cambios del modelo sin cargar a LudoProps (es un servidor gratuito de un amigo) ni a ESPN, usá una **copia local** de las respuestas (apagada por defecto; el workflow no la usa y la carpeta nunca se sube):
+
+- `python3 scripts/actualizar.py --cache /tmp/cache_ludo --salida /tmp/salida` (o `NBA_CACHE=/tmp/cache_ludo`): lo que ya está en la carpeta se lee de ahí y lo que falta se consulta y se guarda. La segunda corrida no hace ninguna consulta.
+- `--guardar-crudo DIR` consulta todo y lo guarda; `--repetir DIR` recalcula desde esa copia sin red, con la fecha y la hora de la corrida original (falla si falta una respuesta).
+
+Los tres modos usan la misma carpeta (un archivo `<sha1 de la URL>.json` por respuesta) y al final la corrida dice cuántas consultas reales hizo. Ojo: con la copia, el tablero y las cuotas son los de cuando se guardaron; usar `--salida` fuera de `docs/data` para no publicar datos viejos.
+
 Solo usa la librería estándar de Python 3.9+. No hay dependencias que instalar.
 
 El workflow `.github/workflows/actualizar.yml` regenera los datos varias veces por día (incluyendo después del reporte oficial de lesiones de las 17:00 ET) y los publica en el repositorio. Para ver la página en línea, activá GitHub Pages sobre la carpeta `/docs` de la rama principal.
@@ -65,10 +102,26 @@ El workflow `.github/workflows/actualizar.yml` regenera los datos varias veces p
 
 | Archivo | Qué guarda |
 |---|---|
-| `hoy.json` | Partidos (`partidos[]`, con `espn`: id del partido en ESPN) y jugador-mercado (`grupos[]`) con su escalera de líneas (`pasos[]`, solo cuotas ≥ 1,30; `rec` es la línea recomendada). `id` es el id de jugador de la NBA (sirve para la foto) y `n`, los partidos jugados esta temporada (en «Últimos 10» los anteriores son de la temporada pasada). En puntos, rebotes y asistencias cada grupo trae `temp` (valores de la temporada) y `tg`: un partido por fila, del más viejo al más nuevo, `[valor, minutos, local (1/0), margen, b2b (1/0)]`; margen = puntos del equipo − puntos del rival; b2b = 1 si jugó el día anterior. |
-| `historial/<fecha>.json` | Foto pre-partido del día (solo partidos que no empezaron; las corridas tardías no pisan lo anterior): `lineas` (línea principal, con `p` del modelo y `pk` de la casa sin margen), `escalera` (todas las líneas `{id, gid, m, per, L, cu, p, c}`) y `sugeridas` (las combinadas del día, la primera foto pre-partido gana). |
+| `hoy.json` | Partidos (`partidos[]`, con `espn`: id del partido en ESPN) y jugador-mercado (`grupos[]`) con su escalera de líneas (`pasos[]`, solo cuotas ≥ 1,30) y su registro de partidos (`tg`). Detalle abajo. |
+| `historial/<fecha>.json` | Foto pre-partido del día (solo partidos que no empezaron; las corridas tardías no pisan lo anterior): `lineas` (línea principal, con `p` del modelo y `pk` de la casa sin margen), `escalera` (todas las líneas `{id, gid, m, per, L, cu, p, pi, pe, pp, c}`; `pi`, `pe` y `pp` desde la 0.7, para poder calibrar la mezcla) y `sugeridas` (las combinadas del día, la primera foto pre-partido gana). |
 | `resultados/<fecha>.json` | Box score de los días terminados: `partidos` (estado y marcador) y `jugadores` (minutos y estadísticas; 0 minutos = no jugó). `completo` es falso hasta que terminan todos los partidos; se reintenta (últimos 7 días). |
 | `calibracion.json` | Acierto esperado vs. observado por color y por tramo de probabilidad (líneas principales y escalera), Brier del modelo vs. la casa, ROI de apuesta plana por color y récord de las combinadas sugeridas por nivel. |
+
+#### `hoy.json` en detalle
+
+- Arriba: `fecha`, `generado_en`, `ludo_version`, `reporte_lesiones`, `avisos`, `modelo` (parámetros, incluido `acierto`: vida media, peso de la temporada pasada, `k_prior`, mezcla, techo y cuota mínima), `temporada` (`{"actual": "2026-27", "inicio": "2026-10-01", "anterior_desde": "2025-10-01"}`), `partidos` y `grupos`.
+- **Grupo** (`grupos[]`, uno por jugador y mercado con cuota de Betano; ordenados por color de la línea recomendada y, dentro del color, por partido y jugador): `id` (id NBA, sirve para la foto), `j`, `eq`, `riv`, `loc`, `gid`, `pos`, `m`, `mn`, `per`, `L` (línea principal), `mu` (proyección), `pt` y `p10` (promedios de temporada y últimos 10), `n` (partidos jugados esta temporada según el tablero), `ult` (últimos 10 valores), `min`, `rol`, `est`, `cruce`, `mod`, `fl`, `rec` (línea recomendada), `mejor`, `pasos`, `menos` (la línea principal «menos de», si Betano la ofrece) y, en puntos, rebotes, asistencias, PRA, PR, PA y RA sin período, `tg` y `temp`.
+  - `tg`: un partido por fila, del más viejo al más nuevo, hasta 50: `[valor, minutos, local (1/0), margen, b2b (1/0), "AAAA-MM-DD", rival, temporada (1 esta / 0 la anterior)]`. Las cinco primeras columnas son las de siempre (la página las usa para el panel «Contexto»). `margen` = puntos del equipo − puntos del rival; `b2b` = 1 si el jugador jugó el día anterior. En los combos `valor` es la suma (PRA = pts + reb + ast, PR = pts + reb, PA = pts + ast, RA = reb + ast) y el resto de las columnas es igual que en puntos.
+    - Solo **temporada regular**: los partidos de pretemporada, play-in, playoffs y la final de la NBA Cup se descartan (`tipo` de la ficha distinto de «Regular Season»; sin `tipo`, por el prefijo del id de partido). Como la ficha `rango=50` trae los últimos 50 partidos de cualquier tipo, después de sacar los playoffs pueden quedar menos de 50.
+    - Solo esta temporada (desde el 1 de octubre de su primer año) y la anterior; las más viejas no entran.
+    - Solo partidos jugados: los de 0 minutos (o sin minutos) no entran, ni en `tg` ni en las tasas.
+    - Ya avanzada la temporada (más de 50 partidos), «esta temporada» en las tasas son los partidos de esta temporada que están entre esos 50.
+  - `temp`: los valores de esta temporada (las filas de `tg` con temporada = 1). Se mantiene porque la página lo muestra.
+  - `mejor` = `{"segura": línea de mayor probabilidad con cuota ≥ 1,30, "valor": línea de mayor valor esperado entre las de probabilidad ≥ 55 % y valor esperado positivo (o null), "rec": la recomendada}`.
+- **Paso** (`pasos[]`, solo cuotas ≥ 1,30, de la línea más baja a la más alta): `L`, `cu` (cuota de Betano), `p` (probabilidad final), `c` (semáforo), `ju` (1/p), `r10` y `rt` (acierto en los últimos 10 y en la temporada; `rt` es null con menos de 6 partidos en la temporada), `pi` (probabilidad de Betano sin margen), `pe` (acierto ponderado con la cuota como punto de partida), `pp` (proyección), `edge` (p − pi), `ev` (p × cu − 1), `h` (acierto por ventana: `l5`, `l10`, `l20`, `t`, `u50`; null si no hay partidos), `n` (partidos de cada ventana, mismas claves) y `fl` (avisos de esa línea, si hay).
+- Sin registro de la ficha (mercados sin escalera, o si la ficha falló), las tasas salen de los últimos 20 valores del tablero (`ult20`); `h.t` se conoce solo si esos 20 cubren toda la temporada (si no, en la línea principal se usa el acierto de temporada del tablero).
+- **Claves que no se publican** (nadie las lee en `hoy.json`): `aj`, `min_ult`, `dvp`, `sd`, `cu_mas` y `cu_menos` (las cuotas están en `pasos` y en `menos`); y en cada paso `pm` y `pk` pasaron a llamarse `pp` y `pi`. La foto del historial conserva `sd`, `cu_mas`, `cu_menos` y `pk`.
+- Tamaño: con `tg` en cada grupo, un día de 11 partidos pesa unos 3,8 MB (≈ 0,5 MB comprimido con gzip, que es lo que viaja: GitHub Pages lo sirve comprimido).
 
 **Cómo se califica** (todas las líneas son «más de»): gana si el valor supera la línea (con líneas x,5 no hay empate; con una línea entera el empate se anula). Si el jugador no jugó (0 minutos o no figura en el box score), la pata se **anula**, no se pierde. Combos: PRA = puntos + rebotes + asistencias; PR, PA y RA igual. Una **combinada** pierde si pierde una pata; una pata anulada cuenta como ganada a cuota 1,00 (se paga con las demás, como hacen las casas) y si se anulan todas se devuelve la apuesta. Las patas de partidos suspendidos o sin terminar y las de un período (1er cuarto) no se califican. El ROI es de apuesta plana (1 unidad por línea) a la cuota de Betano; las anuladas no cuentan.
 
@@ -95,22 +148,25 @@ PORT=8776 NODE_PATH=$(npm root -g) node tests/e2e.js     # SHOTS=carpeta guarda 
 | `nba_semaforo_ticket_v2`, `nba_semaforo_guardadas_v2` | La combinada actual y las guardadas. |
 | `nba_semaforo_apuestas_v1` | Mis apuestas (se validan al leer; exportalas para no perderlas al borrar los datos del navegador). |
 | `nba_semaforo_nombres_v1` | Nombres de jugadores por id: el historial y los resultados solo guardan ids, y no todos los jugadores juegan hoy. |
-| `nba_semaforo_acierto_v1` | La última columna de Líneas: acierto en los últimos 10 (`"r10"`) o en la temporada (`"rt"`). |
+| `nba_semaforo_acierto_v1` | La ventana de la columna de acierto de Líneas: `"l5"`, `"l10"`, `"l20"`, `"t"` (temporada) o `"u50"` (los `"r10"` / `"rt"` de la 0.6 se leen como `"l10"` / `"t"`). |
 
 ## Cómo funciona el semáforo
 
-1. **Probabilidad del modelo**: promedio de la estimación del sitio (proyección con minutos y rol) y una propia (proyección ± variabilidad de los últimos 10 partidos; binomial negativa para cifras bajas).
+1. **Proyección** (`pp`): promedio de la estimación del sitio (proyección con minutos y rol) y una propia (proyección ± variabilidad de los últimos 10 partidos; binomial negativa para cifras bajas).
 2. **Ajustes de contexto** sobre los minutos proyectados:
    - *Blowout*: spread → probabilidad de que el margen final supere 14,5 puntos (margen ~ Normal(spread, 12)). Se resta la parte por encima de la probabilidad típica (27 %), porque los promedios de temporada ya incluyen paliza.
    - *Back-to-back*: −2 min a titulares en la segunda noche; −1 min en el tercer partido en 4 días.
-3. **Contraste con la casa**: la probabilidad final es el promedio entre el modelo y la probabilidad de Betano sin margen (se quita el margen con el sobreprecio de la línea principal). Elegir siempre el lado donde el modelo más discrepa sobreestima la probabilidad; la mezcla lo corrige.
-4. **Escalera**: el modelo de cada línea de Betano usa la misma distribución que la línea principal, desplazada con su corrección. Las tasas de acierto se calculan sobre los últimos 10 partidos y, en puntos/rebotes/asistencias, sobre todos los partidos de la temporada.
-5. **Colores** (para cada línea de la escalera):
-   - 🟢 probabilidad ≥ 60 %, promedios de temporada / últimos 10 / proyección por encima de la línea (≥ 4 %), tasas de acierto a favor y ninguna en contra, ≥ 26 minutos proyectados, minutos estables, sin lesión, sin riesgo alto de blowout ni back-to-back (salvo que la línea tenga ≥ 75 % de probabilidad), y el modelo no supera a la casa por más de 20 puntos.
+3. **Escalera**: la proyección de cada línea de Betano usa la misma distribución que la línea principal, desplazada con su corrección.
+4. **Tasas de acierto (como props.cash)**: para cada línea L se mira en cuántos de sus partidos el jugador hizo **más de L**, en los últimos 5, 10 y 20, en la temporada y en los 50 del registro (`h`). Los partidos de 0 minutos no cuentan.
+5. **Acierto ponderado con la cuota como punto de partida** (`pe`): no todos los partidos pesan igual. Un partido pesa 0,5^(antigüedad / 15): el último pesa 1, el de hace 15 partidos la mitad y el de hace 30 un cuarto. Los de la temporada pasada pesan además 0,6. La probabilidad de Betano sin margen (`pi` = (1 / cuota) / sobreprecio de la línea principal; 1,05 si falta la cuota del «menos») entra como 6 partidos «virtuales»: `pe = (Σ peso × acierto + 6 × pi) / (Σ peso + 6)`. Con pocos partidos manda la casa; con muchos, el historial. Si Betano publica una escalera desordenada (una línea más alta que paga menos), `pi` se recorta al de la línea anterior para que la probabilidad nunca suba al subir la línea.
+6. **Probabilidad final**: `p = 0,55 × pe + 0,45 × pp`, con techo de 96 %. Así la probabilidad combina lo que hizo el jugador, lo que espera la casa y el contexto de hoy (paliza, back-to-back, compañeros ausentes), que el historial no ve. `edge` = p − pi (cuánto ve el modelo por encima de la casa) y `ev` = p × cuota − 1 (ganancia esperada por unidad apostada).
+7. **Mejores líneas** (`mejor`): la **segura** es la de mayor probabilidad entre las que pagan al menos 1,30; la de **valor**, la de mayor `ev` entre las de probabilidad ≥ 55 % y `ev` positivo (puede no haber); la **recomendada** es la más alta de mejor color.
+8. **Colores** (para cada línea de la escalera):
+   - 🟢 probabilidad ≥ 60 %, promedios de temporada / últimos 10 / proyección por encima de la línea (≥ 4 %), tasas de acierto a favor y ninguna en contra (además, acierto ≥ 60 % en los últimos 10 y, si la temporada tiene 6 partidos o más, ≥ 60 % en la temporada), ≥ 26 minutos proyectados, minutos estables, sin lesión, sin riesgo alto de blowout ni back-to-back (salvo que la línea tenga ≥ 75 % de probabilidad), y el modelo no supera a la casa por más de 20 puntos.
    - Ninguna línea supera 96 %: siempre queda un riesgo que las estadísticas no ven (lesión durante el partido, faltas, minutos de basura).
    - 🟡 probabilidad ≥ 55 % con casi todo a favor pero con alguna alerta.
    - 🔴 el resto; automático si es *Questionable/Doubtful*, "no sugerir" del sitio o pocos minutos.
-6. **Combinadas**: la probabilidad conjunta usa una cópula gaussiana. Como partidos distintos son independientes, se calcula por partido: dos patas del mismo partido con la normal bivariada exacta (algoritmo de Genz) y tres o más con Monte Carlo de semilla fija (`docs/correlacion.js`). Patas del mismo jugador se correlacionan según las estadísticas que comparten; las del mismo partido, levemente; entre partidos distintos se asumen independientes.
+9. **Combinadas**: la probabilidad conjunta usa una cópula gaussiana. Como partidos distintos son independientes, se calcula por partido: dos patas del mismo partido con la normal bivariada exacta (algoritmo de Genz) y tres o más con Monte Carlo de semilla fija (`docs/correlacion.js`). Patas del mismo jugador se correlacionan según las estadísticas que comparten; las del mismo partido, levemente; entre partidos distintos se asumen independientes.
 
 ## Límites
 

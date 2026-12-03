@@ -215,3 +215,127 @@ test('armarCombinada: explica por qué no se puede (pocas líneas o cuota inalca
   assert.deepStrictEqual(ok.legs.map((l) => l.g.id).sort(), [1, 2]);
   assert.strictEqual(U.armarCombinada(grupos, Object.assign({}, op, { n: 2, T: 1.8, porJuego: 1, excluidos: { 1: true } }), Sug).error, 'pocas');
 });
+
+// ---------------------------------------------------------------- v0.7: tasas de acierto por ventana, gráfico, insignias y orden
+// [valor, min, local, margen, b2b, fecha, rival, temporada] del más viejo al más nuevo: 4 de la temporada pasada + 12 de esta
+const TG7 = [];
+for (let i = 0; i < 16; i++) TG7.push([10 + (i % 5) * 3, 30, i % 2, 5, 0, '2026-11-' + String(i + 1).padStart(2, '0'), 'AAA', i < 4 ? 0 : 1]);
+test('ventanas: L5/L10/L20 toman los últimos N, Temp solo esta temporada y Últ. 50 todo el registro', () => {
+  assert.deepStrictEqual(U.VENTANAS.map((v) => v.id), ['l5', 'l10', 'l20', 't', 'u50']);
+  assert.deepStrictEqual(U.filasVentana(TG7, 'l5'), TG7.slice(11));
+  assert.strictEqual(U.filasVentana(TG7, 'l10').length, 10);
+  assert.strictEqual(U.filasVentana(TG7, 'l20').length, 16, 'con menos de 20 partidos, todos');
+  assert.ok(U.filasVentana(TG7, 't').every((r) => r[7] === 1)); assert.strictEqual(U.filasVentana(TG7, 't').length, 12);
+  assert.strictEqual(U.filasVentana(TG7, 'u50').length, 16);
+  assert.deepStrictEqual(U.filasVentana([null, 'x', [null, 1], [5, 30, 1, 0, 0, 'f', 'R', 1]], 'u50'), [[5, 30, 1, 0, 0, 'f', 'R', 1]]);
+  assert.deepStrictEqual(U.filasVentana(undefined, 'l10'), []);
+});
+test('aciertos: superar = valor > línea, con k/n por ventana y null sin partidos', () => {
+  const a = U.aciertos(TG7, 15.5);                       // valores 10,13,16,19,22 en ciclo
+  const cuenta = (rs) => rs.filter((r) => r[0] > 15.5).length;
+  for (const v of ['l5', 'l10', 'l20', 't', 'u50']) {
+    const rs = U.filasVentana(TG7, v);
+    assert.deepStrictEqual([a[v].k, a[v].n], [cuenta(rs), rs.length], v);
+    assert.strictEqual(a[v].p, cuenta(rs) / rs.length);
+  }
+  assert.strictEqual(U.aciertos(TG7, 16).l5.k, U.filasVentana(TG7, 'l5').filter((r) => r[0] > 16).length, 'igual a la línea no supera');
+  const vacio = U.aciertos([], 10.5);
+  assert.deepStrictEqual(vacio.t, { k: 0, n: 0, p: null });
+  // sin registro: lo que publica el script en el paso
+  const p = U.aciertosPaso({ h: { l5: 0.4, l10: 0.6, l20: null, t: 0.647, u50: 0.656 }, n: { l5: 5, l10: 10, l20: 20, t: 17, u50: 32 } });
+  assert.deepStrictEqual(p.l5, { k: 2, n: 5, p: 0.4 }); assert.deepStrictEqual(p.t, { k: 11, n: 17, p: 0.647 });
+  assert.deepStrictEqual(p.l20, { k: 0, n: 0, p: null });
+  assert.deepStrictEqual(U.aciertosPaso(null).l10, { k: 0, n: 0, p: null });
+});
+test('ventanaGrafico: Temporada con 10 partidos o más de esta temporada; si no, Últ. 20', () => {
+  assert.strictEqual(U.ventanaGrafico(TG7), 't');
+  assert.strictEqual(U.ventanaGrafico(TG7.map((r, i) => (i < 7 ? r.slice(0, 7).concat([0]) : r))), 'l20');   // 9 de esta temporada
+  assert.strictEqual(U.ventanaGrafico([]), 'l20');
+});
+test('nivelAcierto: ≥ 70 alto, 55–70 medio, 45–55 neutro, < 45 bajo', () => {
+  assert.deepStrictEqual([0.7, 0.69, 0.55, 0.5, 0.45, 0.44, 0, null].map(U.nivelAcierto), ['alto', 'medio', 'medio', 'neutro', 'neutro', 'bajo', 'bajo', 'nulo']);
+});
+test('insignias: más segura, mejor valor y recomendada según g.mejor', () => {
+  const g = { mejor: { segura: 8.5, valor: 10.5, rec: 8.5 } };
+  assert.deepStrictEqual(U.insignias(g, 8.5), ['segura', 'rec']);
+  assert.deepStrictEqual(U.insignias(g, 10.5), ['valor']);
+  assert.deepStrictEqual(U.insignias(g, 9.5), []);
+  assert.deepStrictEqual(U.insignias({ mejor: { segura: 3.5, valor: null, rec: 4.5 } }, 3.5), ['segura']);
+  assert.deepStrictEqual(U.insignias({}, 3.5), []);
+  assert.strictEqual(U.INSIGNIA.valor, 'Mejor valor');
+});
+test('ventaja y valor esperado con signo en formato es-AR', () => {
+  assert.strictEqual(U.fEdge(0.032), '+3,2'); assert.strictEqual(U.fEdge(-0.012), '−1,2'); assert.strictEqual(U.fEdge(0.0004), '0,0'); assert.strictEqual(U.fEdge(null), '—');
+  assert.strictEqual(U.fEv(0.12), '+12%'); assert.strictEqual(U.fEv(-0.093), '−9%'); assert.strictEqual(U.fEv(undefined), '—');
+});
+test('ordenarLista: por ventaja (default), modelo, acierto de la ventana, cuota y minutos; sin tocar la entrada', () => {
+  const it = (j, edge, p, cu, min, h) => ({ g: { j, min }, s: { edge, p, cu, h: { l5: h[0], l10: h[1] }, n: { l5: 5, l10: 10 } } });
+  const l = [it('A', -0.05, 0.7, 1.4, 30, [0.6, 0.5]), it('B', 0.10, 0.5, 2.1, 20, [0.8, 0.4]), it('C', 0.02, 0.6, 1.7, 36, [0.2, 0.9]), it('D', null, 0.4, 2.5, 10, [null, null])];
+  const copia = l.slice();
+  const nombres = (o, v) => U.ordenarLista(l, o, v).map((x) => x.g.j).join('');
+  assert.strictEqual(nombres('edge'), 'BCAD');
+  assert.strictEqual(nombres('xx'), 'BCAD', 'orden desconocido = ventaja');
+  assert.strictEqual(nombres('p'), 'ACBD');
+  assert.strictEqual(nombres('hit', 'l5'), 'BACD');
+  assert.strictEqual(nombres('hit', 'l10'), 'CABD');
+  assert.strictEqual(nombres('hit', 'r10'), 'CABD', 'la ventana vieja «r10» se lee como L10');
+  assert.strictEqual(nombres('cuota'), 'DBCA');
+  assert.strictEqual(nombres('min'), 'CABD');
+  assert.deepStrictEqual(l, copia);
+  // empate de ventaja: manda el modelo
+  assert.deepStrictEqual(U.ordenarLista([it('X', 0.01, 0.5, 2, 1, [0, 0]), it('Y', 0.01, 0.6, 2, 1, [0, 0])], 'edge').map((x) => x.g.j), ['Y', 'X']);
+});
+test('leerVentana migra la columna de la 0.6 («r10» / «rt») y descarta basura', () => {
+  assert.deepStrictEqual(['l5', 'u50', 'r10', 'rt', 'xx', null].map(U.leerVentana), ['l5', 'u50', 'l10', 't', 'l10', 'l10']);
+});
+test('página del jugador: dirección, lectura de la ruta, línea inicial y orden de mercados', () => {
+  assert.strictEqual(U.hrefJugador(1629660, 'pts', null, 17.5), '#/jugador/1629660?m=pts&L=17.5');
+  assert.strictEqual(U.hrefJugador(7, 'pts', '1Q', null), '#/jugador/7?m=pts&per=1Q');
+  assert.deepStrictEqual(U.leerRutaJugador('1629660?m=pts&L=17.5'), { id: 1629660, m: 'pts', per: '', L: 17.5 });
+  assert.deepStrictEqual(U.leerRutaJugador('7'), { id: 7, m: '', per: '', L: null });
+  assert.strictEqual(U.leerRutaJugador('abc?m=pts'), null);
+  assert.strictEqual(U.leerRutaJugador('7?L=x').L, null);
+  const g = grupo({ L: 12.5, rec: 10.5 });
+  assert.strictEqual(U.lineaInicial(g, 10.5), 10.5, 'la de la dirección');
+  assert.strictEqual(U.lineaInicial(g, 99), 12.5, 'si no existe: la principal de Betano');
+  assert.strictEqual(U.lineaInicial(grupo({ L: 30.5 }), null), 10.5, 'sin principal en la escalera: la recomendada');
+  const gs = ['fg3m', 'ast', 'pra', 'pts', 'blk', 'reb'].map((m) => ({ m, mn: { fg3m: 'Triples convertidos', blk: 'Tapas' }[m] || m }));
+  assert.deepStrictEqual(U.ordenarMercados(gs).map((x) => x.m), ['pts', 'reb', 'ast', 'pra', 'blk', 'fg3m']);
+});
+test('resumenValores y rótulos del gráfico', () => {
+  assert.deepStrictEqual(U.resumenValores([10, 20, 30, 41]), { n: 4, prom: 25.25, med: 25, max: 41 });
+  assert.deepStrictEqual(U.resumenValores([]), { n: 0, prom: null, med: null, max: null });
+  assert.strictEqual(U.pasoRotulos(40, 30), 1); assert.strictEqual(U.pasoRotulos(17, 34), 2); assert.strictEqual(U.pasoRotulos(10, 34), 4);
+});
+test('datos reales: las tasas calculadas del registro (tg) coinciden con las que publica el script (h, n)',
+  { skip: process.env.SKIP_DATOS_REALES === '1' || !fs.existsSync(path.join(__dirname, '../docs/data/hoy.json')) }, () => {
+  const d = JSON.parse(fs.readFileSync(path.join(__dirname, '../docs/data/hoy.json'), 'utf8'));
+  let n = 0;
+  d.grupos.filter((g) => Array.isArray(g.tg) && g.tg.length).forEach((g) => g.pasos.forEach((s) => {
+    const a = U.aciertos(g.tg, s.L);
+    for (const v of ['l5', 'l10', 'l20', 't', 'u50']) {
+      assert.strictEqual(a[v].n, s.n[v], `${g.j} ${g.m} ${s.L} ${v} n`);
+      if (a[v].p == null) assert.strictEqual(s.h[v], null); else assert.ok(Math.abs(a[v].p - s.h[v]) < 0.0006, `${g.j} ${g.m} ${s.L} ${v}`);
+    }
+    n++;
+  }));
+  assert.ok(n > 0);
+  // ninguna clave retirada del contrato
+  d.grupos.forEach((g) => { ['aj', 'min_ult', 'dvp', 'sd', 'cu_mas', 'cu_menos'].forEach((k) => assert.ok(!(k in g), k)); g.pasos.forEach((s) => assert.ok(!('pm' in s) && !('pk' in s))); });
+});
+test('honestidad: historial corto (sin tg), partidos del paso y ventaja muy alta (> 15 puntos)', () => {
+  assert.strictEqual(U.historialCompleto({ tg: [[10, 30, 1, 5, 0, '2026-11-01', 'BOS', 1]] }), true);
+  assert.strictEqual(U.historialCompleto({ m: 'pf' }), false);
+  assert.strictEqual(U.historialCompleto({ tg: [] }), false);
+  assert.strictEqual(U.historialCompleto(null), false);
+  assert.strictEqual(U.partidosPaso({ n: { l5: 5, l10: 10, l20: 20, t: 13, u50: 20 } }), 20);
+  assert.strictEqual(U.partidosPaso({ n: { l5: 5, l10: 8, l20: 8, t: 8, u50: 8 } }), 8);
+  assert.strictEqual(U.partidosPaso({}), 0);
+  assert.strictEqual(U.VENTAJA_ALTA, 0.15);
+  assert.strictEqual(U.ventajaAlta(0.234), true);
+  assert.strictEqual(U.ventajaAlta(0.15), false, 'el límite no cuenta');
+  assert.strictEqual(U.ventajaAlta(0.151), true);
+  assert.strictEqual(U.ventajaAlta(-0.3), false, 'solo las positivas');
+  assert.strictEqual(U.ventajaAlta(null), false);
+  assert.strictEqual(U.ventajaAlta('0.3'), false, 'solo números');
+});

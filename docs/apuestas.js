@@ -152,7 +152,7 @@
       var hizo = r === 'anulada' ? (x.v != null ? 'hizo ' + A.fL(x.v) + ' · empate, anulada' : 'no jugó · anulada') : x.v != null ? 'hizo ' + A.fL(x.v) :
         l.per ? 'sin calificar (período)' : res === undefined ? '…' : 'pendiente';
       return '<li class="res-pata ' + (r || 'pendiente') + '"><span class="res-ico ' + (r || 'pendiente') + '" aria-hidden="true">' + ico + '</span><span class="sr-only">' + (ETQ[r] || 'Pendiente') + ': </span>' +
-        '<span class="res-pata-txt"><b>' + A.esc(l.j) + '</b> <small>' + A.esc(l.eq) + '</small> · ' + A.esc(A.LADO[l.lado] || 'Más de') + ' ' + A.fL(l.L) + ' ' + A.esc(A.lectura(l)) + (l.per ? ' (' + A.esc(l.per) + ')' : '') + '</span>' +
+        '<span class="res-pata-txt">' + A.lnkJug(l.id, l.m, l.per, l.lado === 'mas' ? l.L : null, l.j) + ' <small>' + A.esc(l.eq) + '</small> · ' + A.esc(A.LADO[l.lado] || 'Más de') + ' ' + A.fL(l.L) + ' ' + A.esc(A.lectura(l)) + (l.per ? ' (' + A.esc(l.per) + ')' : '') + '</span>' +
         '<span class="res-hizo">' + A.esc(hizo) + '</span></li>';
     }).join('');
     var cobro = c.cobro == null ? 'Cobrarías ' + din(a.monto * a.cuota) + ' si gana' : est === 'ganada' ? 'Cobró ' + din(c.cobro) + ' (' + dinS(c.cobro - a.monto) + ')' :

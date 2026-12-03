@@ -210,7 +210,7 @@
   function pata(x, res, gidDe, nombres) {
     var l = { id: x.id, gid: x.gid || gidDe[x.id], m: x.m, per: x.per, L: x.L, lado: 'mas' };
     var c = C.calificarPata(l, res), n = A.nombreDe(x.id, x.j ? x : nombres[x.id]);
-    return { c: c, html: '<li class="res-pata ' + (c.r || 'pendiente') + '">' + icono(c.r) + '<span class="res-pata-txt"><b>' + A.esc(n.j) + '</b>' + (n.eq ? ' <small>' + A.esc(n.eq) + '</small>' : '') +
+    return { c: c, html: '<li class="res-pata ' + (c.r || 'pendiente') + '">' + icono(c.r) + '<span class="res-pata-txt">' + A.lnkJug(x.id, x.m, x.per, x.L, n.j) + (n.eq ? ' <small>' + A.esc(n.eq) + '</small>' : '') +
       ' · Más de ' + A.fL(x.L) + ' ' + A.esc(A.lectura({ m: x.m, mn: x.mn })) + '</span><span class="res-hizo">' + A.esc(hizo(c, c.r)) + '</span></li>' };
   }
   function pintarDia() {

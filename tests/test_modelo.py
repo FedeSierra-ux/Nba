@@ -194,7 +194,7 @@ class Regresiones(unittest.TestCase):
         self.assertLessEqual(abs(e["_k"]["d_modelo"]), 1.0)
         g = act.construir_grupo(f, e, {"betano": {20.5: 1.9, 35.5: 9.0}, "temp": None})
         p205 = next(s for s in g["pasos"] if s["L"] == 20.5)
-        self.assertLess(p205["pm"], 0.8)   # sin acotar daba 0,968 para una línea por encima de la media
+        self.assertLess(p205["pp"], 0.8)   # sin acotar daba 0,968 para una línea por encima de la media
 
 
 if __name__ == "__main__":
