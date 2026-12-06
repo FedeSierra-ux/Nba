@@ -82,7 +82,8 @@ La escalera de cuotas de Betano se baja para **puntos, rebotes y asistencias** (
 
 ```bash
 python3 scripts/resultados.py          # califica los días anteriores y recalcula docs/data/calibracion.json
-python3 scripts/actualizar.py          # baja los datos de hoy (≈3 min) y escribe docs/data/hoy.json
+python3 scripts/actualizar.py          # corrida COMPLETA: baja los datos de hoy (≈3 min) y escribe docs/data/hoy.json
+python3 scripts/actualizar.py --liviano   # corrida LIVIANA (≈17 consultas, segundos): refresca lo que cambia rápido; ver más abajo
 node scripts/foto_sugeridas.js         # guarda las combinadas sugeridas pre-partido en el historial del día
 python3 -m http.server -d docs 8000    # abrir http://localhost:8000
 ```
@@ -96,20 +97,82 @@ Los tres modos usan la misma carpeta (un archivo `<sha1 de la URL>.json` por res
 
 Solo usa la librería estándar de Python 3.9+. No hay dependencias que instalar.
 
-El workflow `.github/workflows/actualizar.yml` regenera los datos varias veces por día (incluyendo después del reporte oficial de lesiones de las 17:00 ET) y los publica en el repositorio. Para ver la página en línea, activá GitHub Pages sobre la carpeta `/docs` de la rama principal.
+El workflow `.github/workflows/actualizar.yml` regenera los datos cada 30 minutos (dos velocidades, ver abajo) y los publica. Para ver la página en línea, activá GitHub Pages (con la carpeta `/docs` de la rama principal, o con «GitHub Actions», que es lo recomendado: ver «Publicación y cambio de Pages»).
+
+### Actualización de datos: dos velocidades
+
+Los datos se refrescan **cada 30 minutos**, pero no todo cuesta lo mismo. La mayor parte de las consultas (≈ 410 de ≈ 430) son las fichas de LudoProps, una por jugador y mercado, que traen la escalera de cuotas de Betano y los últimos 50 partidos. Eso cambia poco en media hora, así que se baja cada 3 horas.
+
+| | **Liviana** (`--liviano`) | **Completa** |
+|---|---|---|
+| Cuándo | cada 30 min (`0,30 * * * *`) | cada 3 h (minuto 15: 00:15, 03:15, … 21:15 UTC) y a mano |
+| Baja | versión y tablero de LudoProps (líneas principales y cuotas de Betano de la línea principal, promedios, minutos y estado de lesión de cada jugador) y, de ESPN, spread, total, moneyline, lesiones, últimos 5 y estado de los partidos | todo lo de la liviana + la ficha de cada jugador y mercado (escalera de Betano y últimos 50 partidos) |
+| Consultas | ≈ 17 (con 11 partidos; con 7 fueron 13) | ≈ 430 |
+| Recalcula | todas las probabilidades y semáforos con los datos frescos | ídem |
+| Historial (`historial/`) | **no lo toca** | lo escribe (solo partidos que no empezaron) |
+| `resultados.py`, `foto_sugeridas.js` | no | sí |
+
+**Cómo arma los grupos la liviana.** Toma como *base* el `hoy.json` publicado (`--base`, por defecto `https://fedesierra-ux.github.io/Nba/data/hoy.json`; una ruta local también sirve, para probar: `--base docs/data/hoy.json`) y, para cada jugador, mercado y período que están en la base, reconstruye la entrada de la escalera con sus `pasos` (`{línea: cuota}`) y reutiliza su `tg` y `temp`. Con eso corre la misma `construir_grupo` que una completa, así que el resultado tiene la misma estructura (sin cambios en el tablero ni en ESPN, es idéntico: hay una prueba que lo verifica). Reglas:
+
+- **La línea principal y su cuota son siempre las de ahora**: la cuota fresca del tablero pisa a la de la escalera en esa misma línea.
+- **Las demás líneas de la escalera conservan la cuota de la última corrida completa**, aunque ya no sea la línea principal (si la principal se movió, la línea vieja queda como un paso más de la escalera). Se prefirió no inventar cuotas ni descartar líneas; el encabezado de la página lo dice: «actualizado hace 5 min · escaleras de hace 2 h». Una cuota de una línea secundaria puede tener hasta ≈ 3 h; verificala en Betano antes de apostar.
+- **Jugador-mercado que aparece después de la última completa** (no está en la base): solo su línea principal, sin escalera ni registro de partidos (como cuando una ficha falla). La próxima completa lo completa. La corrida lo informa por consola.
+- El resto (lesiones, estado, spread, blowout, back-to-back, probabilidades y colores) se recalcula con los datos de ahora.
+
+**Cuándo la liviana cae a una corrida completa** (lo avisa en `avisos` de `hoy.json`, que la página muestra, y por consola; no pierde datos, solo hace más consultas):
+
+- la base no se puede leer (sin red, 404, JSON roto o que no es un `hoy.json`);
+- la base es de otra `fecha` que la del tablero (típico: el primer rato después de medianoche en Nueva York);
+- la base tiene más de 12 h (`generado_en`);
+- la base no tiene jugadores y hoy hay líneas.
+
+Los dos campos nuevos de `hoy.json` son `modo` (`"completo"` o `"liviano"`) y `completo_en` (hora UTC de la última corrida completa; en una liviana se copia de la base, y si la base no lo trae, vale su `generado_en`). La página agrega «· escaleras de hace Y» al encabezado cuando el modo es liviano (o cuando `completo_en` difiere de `generado_en` en más de 5 minutos) y avisa si los datos tienen más de **2 horas** (antes 6): con corridas cada 30 minutos, es señal de que la actualización está fallando.
+
+**Carga sobre LudoProps** (un servidor gratuito de un amigo; es lo que hay que cuidar):
+
+| | Consultas por día |
+|---|---|
+| 48 livianas × ≈ 17 | ≈ 820 (de ellas, solo 2 por corrida son a LudoProps; el resto es ESPN) |
+| 8 completas × ≈ 430 | ≈ 3.440 |
+| **Total** | **≈ 4.300** (a LudoProps, ≈ 3.400) |
+| Si todas las corridas fueran completas: 48 × ≈ 430 | ≈ 20.600 |
+
+Es decir, ≈ 4,8 veces menos que correr todo cada 30 minutos: el equivalente a ≈ 10 corridas completas por día (antes eran 3 o 4). Las lesiones nuevas (por ejemplo, las del reporte oficial de las 17:00 ET) las toma la siguiente liviana, porque el estado de cada jugador viene en el tablero.
+
+**Programación de GitHub.** Los `schedule` de GitHub Actions son *best effort*: una corrida puede demorarse (más en horas pico, sobre todo en el minuto 0) o saltearse. Además, GitHub guarda como máximo una corrida en espera por grupo de concurrencia; si hay una completa corriendo (≈ 5 min), las livianas que lleguen se pisan entre sí. Una completa también podría ser pisada por una liviana si quedara en espera; la siguiente completa, 3 h después, lo corrige. La página avisa si pasan más de 2 horas sin datos nuevos. Si hace falta una completa ya: Actions → «Actualizar datos NBA» → «Run workflow» → `modo = completo`.
+
+### Publicación y cambio de Pages
+
+El workflow detecta solo cómo está configurado Pages (`gh api repos/<repo>/pages --jq .build_type`, con el permiso `pages: read`; si no puede consultarlo, asume el modo de siempre). También se puede forzar con la variable de repositorio `PAGES_MODO` = `workflow` o `legacy`.
+
+| Pages → Source | Qué hace cada corrida |
+|---|---|
+| **Deploy from a branch** (`legacy`, la configuración de antes) | **Completa**: sube todo `docs/data` a la rama, como siempre. **Liviana**: genera y corre las pruebas, pero no publica (avisa con una nota), así el repositorio no crece mientras no se cambie Pages. El sitio se actualiza cada 3 h. |
+| **GitHub Actions** (`workflow`) | **Todas**: suben `docs/` como artefacto de Pages (con el `hoy.json` recién generado, que no está en git) y lo despliegan (`actions/deploy-pages`, entorno `github-pages`). **Completa**: además sube a git, solo si cambiaron, `docs/data/historial/`, `docs/data/resultados/` y `docs/data/calibracion.json` (≈ 14 MB por día de `hoy.json` que ya no entran al historial de git). |
+
+**Cambiar a «GitHub Actions» (una sola vez):**
+
+1. En un commit, sumá este cambio (que ya ignora `docs/data/hoy.json` en `.gitignore`) y sacá `hoy.json` de git: `git rm --cached docs/data/hoy.json` (conserva tu copia local para `tests/e2e.js` y para desarrollar). Hacelo justo antes de cambiar Pages (paso 2). Si entre medio corre una completa en modo legacy, vuelve a subir `hoy.json` con `git add -f`; no pasa nada, pero tendrás que sacarlo de nuevo con `git rm --cached` (con Pages por workflow el archivo que haya en git queda como está y no se vuelve a actualizar).
+2. Settings → Pages → Build and deployment → **Source: GitHub Actions**.
+3. Actions → «Actualizar datos NBA» → «Run workflow» → **`modo = completo`**. La primera publicación tiene que ser una completa: una liviana usa como base el `hoy.json` desplegado, y mientras no haya un despliegue no tiene de dónde sacar las escaleras. (Si se te pasa y corre una liviana sin base, el workflow no se rompe: `actualizar.py` cae solo a una completa, avisa en `avisos` y esa corrida despliega el sitio.)
+4. Desde ahí, cada 30 minutos se despliega el sitio y cada 3 h se guardan historial, resultados y calibración en git.
+
+Para volver atrás, Source → «Deploy from a branch» y `git add -f docs/data/hoy.json` en el próximo commit (o esperá la próxima completa: sube `hoy.json` solo, con `git add -f`).
+
+**Si la base no está disponible** (sitio caído, recién cambiado, sin red del runner): la liviana hace una corrida completa y lo avisa; el costo es ≈ 430 consultas ese rato. Si la base falla seguido, mirá que el sitio responda (`curl -I https://<usuario>.github.io/<repo>/data/hoy.json`) y el último despliegue en Actions. Ojo: con la base rota, cada liviana se convierte en una completa (≈ 430 consultas a las 48 corridas diarias serían ≈ 20.000 al día), así que conviene resolverlo rápido.
 
 ### Archivos de datos (`docs/data/`)
 
 | Archivo | Qué guarda |
 |---|---|
-| `hoy.json` | Partidos (`partidos[]`, con `espn`: id del partido en ESPN) y jugador-mercado (`grupos[]`) con su escalera de líneas (`pasos[]`, solo cuotas ≥ 1,30) y su registro de partidos (`tg`). Detalle abajo. |
+| `hoy.json` | Partidos (`partidos[]`, con `espn`: id del partido en ESPN) y jugador-mercado (`grupos[]`) con su escalera de líneas (`pasos[]`, solo cuotas ≥ 1,30) y su registro de partidos (`tg`). Detalle abajo. Con Pages por workflow **no está en git** (está en `.gitignore`): lo genera cada corrida y se despliega directo; para desarrollar, `python3 scripts/actualizar.py`. |
 | `historial/<fecha>.json` | Foto pre-partido del día (solo partidos que no empezaron; las corridas tardías no pisan lo anterior): `lineas` (línea principal, con `p` del modelo y `pk` de la casa sin margen), `escalera` (todas las líneas `{id, gid, m, per, L, cu, p, pi, pe, pp, c}`; `pi`, `pe` y `pp` desde la 0.7, para poder calibrar la mezcla) y `sugeridas` (las combinadas del día, la primera foto pre-partido gana). |
 | `resultados/<fecha>.json` | Box score de los días terminados: `partidos` (estado y marcador) y `jugadores` (minutos y estadísticas; 0 minutos = no jugó). `completo` es falso hasta que terminan todos los partidos; se reintenta (últimos 7 días). |
 | `calibracion.json` | Acierto esperado vs. observado por color y por tramo de probabilidad (líneas principales y escalera), Brier del modelo vs. la casa, ROI de apuesta plana por color y récord de las combinadas sugeridas por nivel. |
 
 #### `hoy.json` en detalle
 
-- Arriba: `fecha`, `generado_en`, `ludo_version`, `reporte_lesiones`, `avisos`, `modelo` (parámetros, incluido `acierto`: vida media, peso de la temporada pasada, `k_prior`, mezcla, techo y cuota mínima), `temporada` (`{"actual": "2026-27", "inicio": "2026-10-01", "anterior_desde": "2025-10-01"}`), `partidos` y `grupos`.
+- Arriba: `fecha`, `generado_en`, `modo` (`"completo"` | `"liviano"`), `completo_en` (hora UTC de la última corrida completa: de ahí vienen las escaleras y los registros), `ludo_version`, `reporte_lesiones`, `avisos`, `modelo` (parámetros, incluido `acierto`: vida media, peso de la temporada pasada, `k_prior`, mezcla, techo y cuota mínima), `temporada` (`{"actual": "2026-27", "inicio": "2026-10-01", "anterior_desde": "2025-10-01"}`), `partidos` y `grupos`.
 - **Grupo** (`grupos[]`, uno por jugador y mercado con cuota de Betano; ordenados por color de la línea recomendada y, dentro del color, por partido y jugador): `id` (id NBA, sirve para la foto), `j`, `eq`, `riv`, `loc`, `gid`, `pos`, `m`, `mn`, `per`, `L` (línea principal), `mu` (proyección), `pt` y `p10` (promedios de temporada y últimos 10), `n` (partidos jugados esta temporada según el tablero), `ult` (últimos 10 valores), `min`, `rol`, `est`, `cruce`, `mod`, `fl`, `rec` (línea recomendada), `mejor`, `pasos`, `menos` (la línea principal «menos de», si Betano la ofrece) y, en puntos, rebotes, asistencias, PRA, PR, PA y RA sin período, `tg` y `temp`.
   - `tg`: un partido por fila, del más viejo al más nuevo, hasta 50: `[valor, minutos, local (1/0), margen, b2b (1/0), "AAAA-MM-DD", rival, temporada (1 esta / 0 la anterior)]`. Las cinco primeras columnas son las de siempre (la página las usa para el panel «Contexto»). `margen` = puntos del equipo − puntos del rival; `b2b` = 1 si el jugador jugó el día anterior. En los combos `valor` es la suma (PRA = pts + reb + ast, PR = pts + reb, PA = pts + ast, RA = reb + ast) y el resto de las columnas es igual que en puntos.
     - Solo **temporada regular**: los partidos de pretemporada, play-in, playoffs y la final de la NBA Cup se descartan (`tipo` de la ficha distinto de «Regular Season»; sin `tipo`, por el prefijo del id de partido). Como la ficha `rango=50` trae los últimos 50 partidos de cualquier tipo, después de sacar los playoffs pueden quedar menos de 50.
@@ -140,6 +203,8 @@ Prueba de punta a punta de la página (Playwright + Chromium, en 390×844 y 1360
 python3 -m http.server 8776 -d docs &
 PORT=8776 NODE_PATH=$(npm root -g) node tests/e2e.js     # SHOTS=carpeta guarda capturas de cada sección
 ```
+
+La prueba de punta a punta lee `docs/data/hoy.json`: si ya no está en git, generalo antes (`python3 scripts/actualizar.py`, o bajá el publicado: `curl -o docs/data/hoy.json https://fedesierra-ux.github.io/Nba/data/hoy.json`). Las pruebas de `node --test` del workflow usan `SKIP_DATOS_REALES=1` y no lo necesitan.
 
 ### Datos del navegador (`localStorage`)
 

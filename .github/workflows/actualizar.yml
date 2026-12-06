@@ -1,18 +1,40 @@
 name: Actualizar datos NBA
 
-# Baja las líneas del día y recalcula el semáforo. Corre en la franja de partidos (UTC) y a mano.
+# Dos velocidades (ver README, «Actualización de datos»):
+#   LIVIANA  cada 30 min: líneas, lesiones, spreads, estado de los partidos y cuotas principales de Betano (≈ 17 consultas).
+#            Reutiliza las escaleras de cuotas y los registros de partidos de la última corrida completa.
+#   COMPLETA cada 3 h: además baja las escaleras de Betano y los últimos 50 partidos de cada jugador
+#            (≈ 430 consultas a LudoProps, el servidor gratuito de un amigo: NO subir esta frecuencia).
+# Cómo se publica depende de la configuración de GitHub Pages (se detecta sola en cada corrida):
+#   * Source = «GitHub Actions» (build_type = workflow): hoy.json NO va al repositorio; el sitio se despliega desde
+#     esta corrida (artefacto de Pages) y solo se suben a git los archivos chicos (historial, resultados, calibración),
+#     solo en las corridas completas.
+#   * Source = «Deploy from a branch» (legacy, la configuración de antes): como siempre, se sube todo docs/data a la rama,
+#     pero solo en las corridas completas; las livianas generan y no publican (para que el repositorio no crezca
+#     mientras no se cambie Pages).
 on:
-  # Cada corrida hace ≈350 consultas a LudoProps (~3 min): pocas corridas por día para no cargar su servidor.
   schedule:
-    - cron: "15 16 * * *"          # mediodía ET
-    - cron: "50 21 * * *"          # 16:50 ET (horario de invierno), con el reporte de lesiones de la tarde
-    - cron: "20 23 * * *"          # 18:20 ET, antes de los partidos de las 19:00 ET
-    # El historial solo guarda partidos que no empezaron, así que una corrida tardía no lo contamina.
+    - cron: "0,30 * * * *"                    # liviana
+    - cron: "15 0,3,6,9,12,15,18,21 * * *"    # completa (en un minuto que no choca con la liviana). Si se cambia, cambiar también CRON_COMPLETO
   workflow_dispatch:
+    inputs:
+      modo:
+        description: "Velocidad de la corrida. Tras cambiar Pages a «GitHub Actions», la primera vez: completo"
+        type: choice
+        options:
+          - liviano
+          - completo
+        default: liviano
+
+env:
+  # Debe ser igual a la segunda programación de arriba: una corrida programada con esta expresión es completa, cualquier otra, liviana.
+  CRON_COMPLETO: "15 0,3,6,9,12,15,18,21 * * *"
 
 permissions:
-  contents: write
+  contents: read
 
+# Las corridas se hacen de a una (no se cancelan). GitHub guarda como máximo una en espera: si llegan varias mientras
+# corre otra, solo queda la más nueva (las livianas se pisan entre sí sin problema).
 concurrency:
   group: actualizar-datos
   cancel-in-progress: false
@@ -21,6 +43,11 @@ jobs:
   actualizar:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: write      # subir historial/resultados/calibración (y, con Pages legacy, hoy.json)
+      pages: read          # consultar cómo está configurado Pages
+    outputs:
+      build_type: ${{ steps.pages.outputs.build_type }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -29,32 +56,157 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+
+      - name: Velocidad de la corrida
+        id: modo
+        env:
+          EVENTO: ${{ github.event_name }}
+          PROGRAMACION: ${{ github.event.schedule }}
+          ENTRADA: ${{ inputs.modo }}
+        run: |
+          modo=liviano                                  # por defecto (y en cualquier otro evento, por ejemplo push)
+          if [ "$EVENTO" = "schedule" ] && [ "$PROGRAMACION" = "$CRON_COMPLETO" ]; then modo=completo; fi
+          if [ "$EVENTO" = "workflow_dispatch" ] && [ "$ENTRADA" = "completo" ]; then modo=completo; fi
+          echo "modo=$modo" >> "$GITHUB_OUTPUT"
+          echo "Corrida $modo (evento: $EVENTO)"
+
       - name: Pruebas
         # incluye tests/test_modelo.py, tests/test_datos.py y tests/test_resultados.py
         run: |
           python3 -m unittest discover -s tests
           SKIP_DATOS_REALES=1 node --test tests/correlacion.test.js tests/sugeridas.test.js tests/app.test.js tests/calificar.test.js tests/vivo.test.js
+
       - name: Resultados y calibración
-        # Califica los días anteriores (≈ 1 consulta a LudoProps por partido) y recalcula docs/data/calibracion.json.
-        # Si falla, la actualización del día sigue igual.
+        # Solo en las completas. Califica los días anteriores (≈ 1 consulta a LudoProps por partido) y recalcula
+        # docs/data/calibracion.json. Si falla, la actualización del día sigue igual.
+        if: steps.modo.outputs.modo == 'completo'
         continue-on-error: true
         timeout-minutes: 5
         run: python3 scripts/resultados.py
+
+      - name: Configuración de Pages
+        # build_type = workflow (Source: GitHub Actions) o legacy (Deploy from a branch). Si no se puede consultar
+        # (sin permiso, Pages sin activar, error de red) se asume legacy, que es lo que funcionaba antes.
+        # Para forzarlo: variable del repositorio PAGES_MODO = workflow | legacy (Settings → Secrets and variables → Actions → Variables).
+        id: pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORZADO: ${{ vars.PAGES_MODO }}
+        run: |
+          tipo=""
+          if [ "$FORZADO" = "workflow" ] || [ "$FORZADO" = "legacy" ]; then
+            tipo="$FORZADO"
+            echo "Pages: $tipo (forzado por la variable PAGES_MODO)"
+          else
+            if ! tipo=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type 2>/dev/null); then
+              echo "::warning::No pude consultar la configuración de Pages (¿Pages sin activar o sin permiso 'pages: read'?): se asume legacy."
+              tipo=""
+            fi
+          fi
+          if [ "$tipo" != "workflow" ]; then tipo=legacy; fi
+          echo "build_type=$tipo" >> "$GITHUB_OUTPUT"
+          echo "Pages: $tipo"
+
       - name: Generar datos
-        run: python3 scripts/actualizar.py
+        env:
+          MODO: ${{ steps.modo.outputs.modo }}
+        run: |
+          if [ "$MODO" = "liviano" ]; then
+            # base: el hoy.json publicado (de él salen las escaleras). Si no se puede leer, o es de otro día o tiene
+            # más de 12 h, actualizar.py hace solo una corrida completa y lo avisa.
+            base="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/data/hoy.json"
+            python3 scripts/actualizar.py --liviano --base "$base"
+          else
+            python3 scripts/actualizar.py
+          fi
+
+      - name: Velocidad real de los datos
+        # Una corrida liviana cae a completa si no hay base: lo que cuenta para publicar es lo que quedó en hoy.json.
+        id: real
+        run: |
+          real=$(python3 -c "import json; print(json.load(open('docs/data/hoy.json', encoding='utf-8')).get('modo', 'completo'))")
+          echo "modo=$real" >> "$GITHUB_OUTPUT"
+          echo "hoy.json: corrida $real"
+
       - name: Foto de las combinadas sugeridas
-        # Guarda las sugeridas pre-partido en el historial del día (solo la primera vez en el día).
+        # Guarda las sugeridas pre-partido en el historial del día (solo la primera vez en el día). Solo en las completas:
+        # las livianas no tocan el historial.
+        if: steps.real.outputs.modo == 'completo'
         continue-on-error: true
         run: node scripts/foto_sugeridas.js
-      - name: Publicar cambios
+
+      - name: Subir el sitio a Pages
+        # Pages por workflow: se publica la carpeta docs/ tal como quedó en esta corrida, con el hoy.json recién generado
+        # (que no está en git). Lo despliega el trabajo «desplegar».
+        if: steps.pages.outputs.build_type == 'workflow'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+          retention-days: 1
+
+      - name: Publicar en el repositorio
+        # Pages por workflow: solo los archivos chicos y persistentes (historial, resultados, calibración), solo en las
+        # completas y solo si cambiaron. hoy.json no se sube nunca (si falla, el sitio se despliega igual).
+        # Pages legacy: todo docs/data (incluido hoy.json), pero solo en las completas; las livianas no publican.
+        continue-on-error: ${{ steps.pages.outputs.build_type == 'workflow' }}
+        env:
+          TIPO: ${{ steps.pages.outputs.build_type }}
+          REAL: ${{ steps.real.outputs.modo }}
         run: |
+          if [ "$REAL" != "completo" ]; then
+            if [ "$TIPO" = "workflow" ]; then
+              echo "Corrida liviana: el sitio se despliega y no hay nada que subir al repositorio."
+            else
+              echo "::notice::Corrida liviana con Pages en modo legacy: no se publica (el sitio se actualiza con las corridas completas, cada 3 h). Para publicar cada 30 min: Settings → Pages → Source → GitHub Actions."
+            fi
+            exit 0
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/data
+          if [ "$TIPO" = "workflow" ]; then
+            # hoy.json, si todavía está en git, queda como estaba (ya está en el artefacto): así el rebase no encuentra cambios sin guardar
+            git checkout -- docs/data/hoy.json 2>/dev/null || true
+            rutas=()
+            for r in docs/data/historial docs/data/resultados docs/data/calibracion.json; do
+              if [ -e "$r" ]; then rutas+=("$r"); fi
+            done
+            git add -A -- "${rutas[@]}"
+            mensaje="Historial y calibración"
+          else
+            git add docs/data
+            git add -f docs/data/hoy.json          # -f: sigue subiéndose aunque esté en .gitignore
+            mensaje="Datos actualizados"
+          fi
           if git diff --cached --quiet; then
             echo "Sin cambios"
-          else
-            git commit -m "Datos actualizados $(date -u +%Y-%m-%dT%H:%MZ)"
-            # si alguien subió cambios durante la corrida, se rebasa y se reintenta
-            for i in 1 2 3; do git pull --rebase origin "${GITHUB_REF_NAME}" && git push && break; sleep 5; done
+            exit 0
           fi
+          git commit -m "$mensaje $(date -u +%Y-%m-%dT%H:%MZ)"
+          # si alguien subió cambios durante la corrida, se rebasa y se reintenta
+          subido=no
+          for i in 1 2 3; do
+            if git pull --rebase origin "${GITHUB_REF_NAME}" && git push; then subido=si; break; fi
+            git rebase --abort 2>/dev/null || true
+            sleep 5
+          done
+          if [ "$subido" != "si" ]; then
+            echo "::error::No pude subir los cambios al repositorio después de 3 intentos."
+            exit 1
+          fi
+
+  desplegar:
+    # Solo con Pages por workflow. El sitio sale del artefacto que subió el trabajo anterior.
+    needs: actualizar
+    if: needs.actualizar.outputs.build_type == 'workflow'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Desplegar en Pages
+        id: deploy
+        uses: actions/deploy-pages@v4

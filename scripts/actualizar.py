@@ -5,13 +5,21 @@ Fuentes (todas públicas y sin clave):
   * LudoProps  (https://ludoprops.com/api/...)  -> líneas, promedios, minutos, lesiones, cuotas de Betano
   * ESPN       (site.api.espn.com)               -> spread, total, moneyline, partidos de días previos (back-to-back)
 
+Dos velocidades (el workflow corre la liviana cada 30 min y la completa cada 3 h):
+  * COMPLETA (por defecto): todo, incluida la escalera de Betano y los últimos 50 partidos de cada jugador
+    (≈ 1 consulta a LudoProps por jugador y mercado: ≈ 430 por corrida).
+  * LIVIANA (--liviano): solo lo que cambia rápido (versión y tablero de LudoProps, ESPN: spread, total, moneyline,
+    lesiones, últimos 5 y estado de los partidos; ≈ 17 consultas). Las escaleras y los registros de partidos
+    se reutilizan del hoy.json anterior (--base). Si esa base no sirve, hace una corrida completa.
+
 Uso:
   python3 scripts/actualizar.py [--fecha AAAA-MM-DD] [--salida docs/data]
+  python3 scripts/actualizar.py --liviano [--base RUTA_O_URL]        # base: el hoy.json publicado (por defecto)
   python3 scripts/actualizar.py --cache DIR --salida /tmp/salida     # depuración: copia local de las respuestas
 
 Solo usa la librería estándar de Python (>= 3.9).
 """
-import argparse, datetime as dt, hashlib, json, math, os, statistics as st, sys, threading, time, urllib.parse, urllib.request
+import argparse, datetime as dt, gzip, hashlib, json, math, os, statistics as st, sys, threading, time, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from zoneinfo import ZoneInfo
 
@@ -54,6 +62,9 @@ NOMBRE = {
     '1q_pts': '1er cuarto: puntos', '1q_reb': '1er cuarto: rebotes', '1q_ast': '1er cuarto: asistencias',
 }
 ESPN_A_TRI = {'NY': 'NYK', 'SA': 'SAS', 'GS': 'GSW', 'NO': 'NOP', 'UTAH': 'UTA', 'WSH': 'WAS'}
+# corrida liviana: hoy.json publicado del que se toman las escaleras y los registros de partidos
+URL_BASE = "https://fedesierra-ux.github.io/Nba/data/hoy.json"
+BASE_MAX_HORAS = 12      # una base más vieja que esto no se reutiliza: se hace una corrida completa
 
 
 # --------------------------------------------------------------------------- red
@@ -874,6 +885,76 @@ def foto_del_dia(fecha, generado_en, partidos, grupos, previa=None):
     return foto
 
 
+# --------------------------------------------------------------------------- corrida liviana: base
+def _a_utc(texto):
+    """'AAAA-MM-DDTHH:MM:SSZ' -> datetime con zona UTC; None si no se puede leer."""
+    try:
+        return dt.datetime.strptime(texto, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc)
+    except (TypeError, ValueError):
+        return None
+
+
+def leer_base(origen, timeout=60, intentos=2):
+    """hoy.json de la corrida anterior: una ruta local (o una carpeta con hoy.json) o una URL http(s).
+    No pasa por `pedir` (no es LudoProps ni ESPN): no se cuenta como consulta ni se guarda en la copia local.
+    Lanza una excepción si no se puede leer o no es un JSON."""
+    if origen.startswith(("http://", "https://")):
+        # la marca de tiempo evita que el CDN de GitHub Pages (caché de ~10 min) devuelva una versión anterior
+        url = origen + ("&" if "?" in origen else "?") + "_=" + str(int(time.time()))
+        ultimo = None
+        for i in range(intentos):
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json",
+                                                           "Accept-Encoding": "gzip"})
+                with urllib.request.urlopen(req, timeout=timeout) as r:
+                    crudo = r.read()
+                    if (r.headers.get("Content-Encoding") or "").lower() == "gzip":
+                        crudo = gzip.decompress(crudo)
+                return json.loads(crudo.decode("utf-8"))
+            except Exception as e:  # noqa: BLE001
+                ultimo = e
+                time.sleep(2.0 * (i + 1))
+        raise RuntimeError(f"no pude leer {origen}: {ultimo}")
+    ruta = os.path.join(origen, "hoy.json") if os.path.isdir(origen) else origen
+    with open(ruta, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def motivo_base_inservible(base, fecha, ahora):
+    """None si la base sirve para una corrida liviana; si no, el motivo (texto corto para `avisos`)."""
+    if not isinstance(base, dict) or not isinstance(base.get("grupos"), list) or not isinstance(base.get("partidos"), list):
+        return "formato inválido (no es un hoy.json)"
+    if base.get("fecha") != fecha:
+        return f"es del {base.get('fecha')}, no del {fecha}"
+    gen = _a_utc(base.get("generado_en"))
+    if gen is None:
+        return "sin «generado_en» válido"
+    horas = (ahora - gen).total_seconds() / 3600
+    if horas > BASE_MAX_HORAS:
+        return f"tiene {horas:.1f} h (más de {BASE_MAX_HORAS} h)"
+    return None
+
+
+def completo_en_de(base):
+    """Hora (UTC, texto) de la última corrida COMPLETA según la base: su «completo_en»; si no lo trae
+    (hoy.json anterior a las dos velocidades, que siempre era completo), su «generado_en»."""
+    ce = base.get("completo_en")
+    return ce if _a_utc(ce) is not None else base["generado_en"]
+
+
+def indice_base(base):
+    """{(id, mercado, período): grupo} de los grupos de la base."""
+    return {(g.get("id"), g.get("m"), g.get("per")): g for g in base.get("grupos", [])
+            if isinstance(g, dict) and isinstance(g.get("pasos"), list)}
+
+
+def escalera_de_base(grupo):
+    """Entrada `ladder` de construir_grupo ({"betano": {línea: cuota}}) a partir de los pasos de un grupo publicado.
+    Los pasos publicados son justo las líneas con cuota >= CUOTA_MIN, las únicas que una corrida completa conserva."""
+    return {"betano": {float(s["L"]): float(s["cu"]) for s in grupo["pasos"]
+                       if _num(s.get("L")) is not None and _num(s.get("cu")) and s["cu"] > 0}}
+
+
 # --------------------------------------------------------------------------- principal
 def main():
     ap = argparse.ArgumentParser()
@@ -882,6 +963,12 @@ def main():
     ap.add_argument("--mercados", default="pts,reb,ast",
                     help="Mercados para los que se baja la escalera real de cuotas (≈1 consulta por jugador y mercado). "
                          "'todos' baja todos los mercados que Betano ofrece. Los demás muestran solo su línea principal.")
+    ap.add_argument("--liviano", action="store_true",
+                    help="Corrida liviana (≈ 17 consultas): baja solo tablero y ESPN y reutiliza las escaleras y los registros "
+                         "de partidos de la base (--base). Si la base no sirve, hace una corrida completa.")
+    ap.add_argument("--base", metavar="RUTA_O_URL", default=URL_BASE,
+                    help="Solo con --liviano: hoy.json del que se toman las escaleras (ruta local o URL). "
+                         f"Por defecto, el publicado: {URL_BASE}")
     ap.add_argument("--hilos", type=int, default=2, help="Consultas simultáneas a LudoProps (se recomienda 1-2).")
     ap.add_argument("--guardar-crudo", metavar="DIR", help="Guarda cada respuesta cruda en DIR (para repetir la corrida sin red).")
     ap.add_argument("--repetir", metavar="DIR", help="Recalcula desde una copia hecha con --guardar-crudo, sin consultar a nadie.")
@@ -906,11 +993,36 @@ def main():
         with open(os.path.join(a.guardar_crudo, "_meta.json"), "w", encoding="utf-8") as fh:
             json.dump({"fecha": fecha, "generado_en": inicio}, fh)
     avisos = []
+    ahora = _a_utc(inicio) if CRUDO["modo"] == "repetir" else dt.datetime.now(dt.timezone.utc)
+    ahora = ahora or dt.datetime.now(dt.timezone.utc)
+
+    base, base_idx, modo = None, {}, "completo"
+    if a.liviano:
+        motivo = None
+        try:
+            base = leer_base(a.base)
+            motivo = motivo_base_inservible(base, fecha, ahora)
+        except Exception as e:  # noqa: BLE001
+            motivo = f"no se pudo leer ({e})"
+        if motivo:
+            base = None
+            msg = f"Corrida liviana no disponible: la base {a.base} {motivo}. Se hace una corrida completa."
+            avisos.append(msg)
+            print(msg)
+        else:
+            modo = "liviano"
 
     ver = pedir(LUDO + "version")
     tab = pedir(LUDO + "tablero?fecha=" + urllib.parse.quote(fecha))
     if not isinstance(tab, dict) or "partidos" not in tab:
         sys.exit(f"Tablero inválido de LudoProps para {fecha}: no se sobrescriben los datos.")
+    if modo == "liviano":
+        base_idx = indice_base(base)
+        if tab.get("filas") and not base_idx:
+            msg = "Corrida liviana no disponible: la base no tiene jugadores y hoy hay líneas. Se hace una corrida completa."
+            avisos.append(msg)
+            print(msg)
+            base, modo = None, "completo"
     if not tab.get("partidos"):
         ev = pedir(ESPN + "scoreboard?dates=" + fecha.replace("-", "")).get("events", [])
         if ev:
@@ -919,23 +1031,38 @@ def main():
     ctx = contexto_partidos(fecha, tab.get("partidos", []), avisos)
 
     mercados = set(CV) if a.mercados == "todos" else {m.strip() for m in a.mercados.split(",") if m.strip()}
-    escaleras = bajar_escaleras(tab.get("filas", []), mercados, avisos, hilos=a.hilos)
     anio = anio_temporada(tab, fecha)
-    logs = logs_por_jugador(escaleras, anio)      # sin consultas extra: los combos salen de la ficha de puntos
+    if modo == "liviano":
+        escaleras, logs = {}, {}                  # liviana: ninguna consulta a «ficha»; todo sale de la base
+    else:
+        escaleras = bajar_escaleras(tab.get("filas", []), mercados, avisos, hilos=a.hilos)
+        logs = logs_por_jugador(escaleras, anio)  # sin consultas extra: los combos salen de la ficha de puntos
 
-    grupos = []
+    grupos, sin_escalera = [], 0
     for f in tab.get("filas", []):
         try:
             e = evaluar(f, ctx)
             if e:
-                esc = escaleras.get((f["id"], f["mercado"])) if f.get("periodo") is None else None
-                tg = None
-                if f.get("periodo") is None and f["mercado"] in COMBOS and f["id"] in logs:
-                    log, prop = logs[f["id"]]
-                    tg = tg_de(log, f["mercado"], prop) or None
+                if modo == "liviano":
+                    # misma regla que una corrida completa: la escalera solo para las filas de bajar_escaleras (mercados pedidos,
+                    # sin período, con cuota) y el registro «tg» solo para puntos, rebotes, asistencias y combos sin período
+                    sin_per = f.get("periodo") is None
+                    con_ficha = sin_per and f["mercado"] in mercados and f.get("casa") and f.get("ult")
+                    gb = base_idx.get((f["id"], f["mercado"], None)) if sin_per else None
+                    esc = escalera_de_base(gb) if (gb and con_ficha) else None
+                    tg = (gb.get("tg") or None) if (gb and f["mercado"] in COMBOS) else None
+                    nuevo = not gb and (con_ficha or (sin_per and f["mercado"] in COMBOS))
+                else:
+                    esc = escaleras.get((f["id"], f["mercado"])) if f.get("periodo") is None else None
+                    tg = None
+                    if f.get("periodo") is None and f["mercado"] in COMBOS and f["id"] in logs:
+                        log, prop = logs[f["id"]]
+                        tg = tg_de(log, f["mercado"], prop) or None
                 g = construir_grupo(f, e, esc, tg)
                 if g:
                     grupos.append(g)
+                    if modo == "liviano" and nuevo:
+                        sin_escalera += 1         # jugador-mercado nuevo: solo su línea principal hasta la próxima completa
         except Exception as ex:  # noqa: BLE001  una fila rara no debe tirar la corrida entera
             avisos.append(f"fila {f.get('nombre')} {f.get('mercado')}: {ex}")
     orden = {'verde': 0, 'amarillo': 1, 'rojo': 2}
@@ -957,9 +1084,13 @@ def main():
             "p_blowout": None if c["p_blowout"] is None else round(c["p_blowout"], 3),
             "descanso": c["descanso"], "records": c["records"], "lesiones": c["lesiones"], "ultimos5": c["ultimos5"],
         })
+    generado_en = inicio if CRUDO["modo"] == "repetir" else dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     salida = {
         "fecha": fecha,
-        "generado_en": inicio if CRUDO["modo"] == "repetir" else dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "generado_en": generado_en,
+        # modo: "completo" (todo) o "liviano" (escaleras y registros de la última completa); completo_en: cuándo fue esa
+        "modo": modo,
+        "completo_en": completo_en_de(base) if modo == "liviano" else generado_en,
         "ludo_version": ver.get("v"), "reporte_lesiones": ver.get("reporte"),
         "avisos": avisos,
         "modelo": {"sd_partido": SD_PARTIDO, "umbral_blowout": UMBRAL_BLOWOUT, "r0": R0,
@@ -973,25 +1104,32 @@ def main():
         with open(os.path.join(a.guardar_crudo, "_meta.json"), "w", encoding="utf-8") as fh:
             json.dump({"fecha": fecha, "generado_en": salida["generado_en"]}, fh)
     os.makedirs(a.salida, exist_ok=True)
-    os.makedirs(os.path.join(a.salida, "historial"), exist_ok=True)
     txt = json.dumps(salida, ensure_ascii=False, separators=(",", ":"))
     with open(os.path.join(a.salida, "hoy.json"), "w", encoding="utf-8") as fh:
         fh.write(txt)
-    ruta_foto = os.path.join(a.salida, "historial", fecha + ".json")
-    previa = {}
-    if os.path.exists(ruta_foto):
-        try:
-            with open(ruta_foto, encoding="utf-8") as fh:
-                previa = json.load(fh)
-        except (OSError, ValueError):
-            previa = {}
-    foto = foto_del_dia(fecha, salida["generado_en"], partidos, grupos, previa)
-    with open(ruta_foto, "w", encoding="utf-8") as fh:
-        json.dump(foto, fh, ensure_ascii=False, separators=(",", ":"))
+    if modo == "completo":
+        # la foto del historial solo la escriben las corridas completas: una liviana no la toca
+        os.makedirs(os.path.join(a.salida, "historial"), exist_ok=True)
+        ruta_foto = os.path.join(a.salida, "historial", fecha + ".json")
+        previa = {}
+        if os.path.exists(ruta_foto):
+            try:
+                with open(ruta_foto, encoding="utf-8") as fh:
+                    previa = json.load(fh)
+            except (OSError, ValueError):
+                previa = {}
+        foto = foto_del_dia(fecha, salida["generado_en"], partidos, grupos, previa)
+        with open(ruta_foto, "w", encoding="utf-8") as fh:
+            json.dump(foto, fh, ensure_ascii=False, separators=(",", ":"))
     cuenta = {c: sum(1 for x in grupos if color_rec(x) == c) for c in orden}
     n_pasos = sum(len(g["pasos"]) for g in grupos)
-    print(f"{fecha}: {len(partidos)} partidos, {len(grupos)} jugador-mercado ({n_pasos} líneas) {cuenta}, "
-          f"{len(escaleras)} escaleras reales, {len(txt)/1e6:.2f} MB, avisos: {len(avisos)}, "
+    if modo == "liviano":
+        detalle_esc = f"escaleras de la corrida completa de {salida['completo_en']}" + (
+            f" ({sin_escalera} jugador-mercado nuevos solo con su línea principal)" if sin_escalera else "")
+    else:
+        detalle_esc = f"{len(escaleras)} escaleras reales"
+    print(f"{fecha} [{modo}]: {len(partidos)} partidos, {len(grupos)} jugador-mercado ({n_pasos} líneas) {cuenta}, "
+          f"{detalle_esc}, {len(txt)/1e6:.2f} MB, avisos: {len(avisos)}, "
           f"consultas reales: {CONSULTAS['red']}" + (f" (copia local: {CONSULTAS['cache']})" if CRUDO["modo"] else ""))
     for av in avisos:
         print("  aviso:", av, file=sys.stderr)

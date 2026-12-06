@@ -557,14 +557,18 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
 
   function cabecera() {
     var d = S.data, f = String(d.fecha).split('-').reverse().join('/');
+    /* Corrida liviana (cada 30 min): las escaleras de cuotas y los registros de partidos son de la última corrida completa (cada 3 h). */
+    var dif = Math.abs(new Date(d.generado_en).getTime() - new Date(d.completo_en).getTime());
+    var escaleras = d.completo_en && (d.modo === 'liviano' || dif > 5 * 60e3) ? hace(d.completo_en) : '';
     var info = 'Datos del ' + f + ' · actualizado ' + hace(d.generado_en) +
-      (d.reporte_lesiones ? ' · reporte de lesiones ' + String(d.reporte_lesiones).slice(11) + ' ET' : '');
+      (d.reporte_lesiones ? ' · reporte de lesiones ' + String(d.reporte_lesiones).slice(11) + ' ET' : '') +
+      (escaleras ? ' · escaleras de ' + escaleras : '');
     $$('#info-actualizado').textContent = info;
     $$('#info-hoy').textContent = info;      // en celulares .barra-info está oculta: se repite arriba de Partidos
     var avisos = lista(d.avisos).slice();
     var hoyET = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date());
     if (d.fecha !== hoyET) avisos.unshift('Estos datos son del ' + f + ', no de hoy. Corré el script o esperá la próxima actualización.');
-    else if ((Date.now() - new Date(d.generado_en).getTime()) > 6 * 3600e3) avisos.unshift('Los datos tienen más de 6 horas: las lesiones pudieron cambiar. Verificá el reporte antes de apostar.');
+    else if ((Date.now() - new Date(d.generado_en).getTime()) > 2 * 3600e3) avisos.unshift('Los datos tienen más de 2 horas (se actualizan cada 30 minutos): puede que la actualización esté fallando y las lesiones hayan cambiado. Verificá el reporte antes de apostar.');
     var a = $$('#aviso');
     if (avisos.length) { a.hidden = false; a.textContent = avisos.join(' · '); }
   }

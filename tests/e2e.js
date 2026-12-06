@@ -578,6 +578,35 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     await q.close();
   });
 
+  await paso('móvil: cabecera con las dos velocidades (escaleras de hace Y) y aviso de datos de más de 2 h', async () => {
+    const hoyET = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date());
+    const hace = (min) => new Date(Date.now() - min * 60000).toISOString().replace(/\.\d+Z$/, 'Z');
+    const caso = async (campos) => {
+      const d = clon(); d.fecha = hoyET; d.avisos = []; delete d.modo; delete d.completo_en; Object.assign(d, campos);
+      const q = await nuevaPagina(movil, errores, 'móvil-cabecera');
+      await q.route('**/data/hoy.json', (r) => r.fulfill({ json: d }));
+      await ir(q);
+      const r = { info: await q.textContent('#info-actualizado'), hoy: await q.textContent('#info-hoy'), aviso: (await q.isHidden('#aviso')) ? '' : await q.textContent('#aviso') };
+      await q.close();
+      return r;
+    };
+    let r = await caso({ generado_en: hace(10), modo: 'liviano', completo_en: hace(150) });
+    assert.match(r.info, /actualizado hace 10 min.* · escaleras de hace 2 h$/, r.info);
+    assert.strictEqual(r.hoy, r.info, 'se repite arriba de Partidos');
+    assert.strictEqual(r.aviso, '', 'datos de hace 10 min: sin aviso');
+    r = await caso({ generado_en: hace(10), completo_en: hace(40) });          // sin «modo», pero completo_en difiere > 5 min
+    assert.match(r.info, / · escaleras de hace 40 min$/, r.info);
+    r = await caso({ generado_en: hace(10), modo: 'completo', completo_en: hace(10) });
+    assert.doesNotMatch(r.info, /escaleras/, r.info);
+    r = await caso({ generado_en: hace(10) });                                 // hoy.json anterior a las dos velocidades
+    assert.doesNotMatch(r.info, /escaleras/, r.info);
+    assert.match(r.info, /^Datos del \d\d\/\d\d\/\d{4} · actualizado hace 10 min/, r.info);
+    r = await caso({ generado_en: hace(110), modo: 'liviano', completo_en: hace(200) });
+    assert.strictEqual(r.aviso, '', 'a 1 h 50 min todavía no hay aviso');
+    r = await caso({ generado_en: hace(125), modo: 'liviano', completo_en: hace(200) });
+    assert.match(r.aviso, /más de 2 horas/, r.aviso);
+  });
+
   await paso('móvil: datos regenerados el mismo día actualizan las patas (#2) y avisan las quitadas', async () => {
     const q = await nuevaPagina(movil, errores, 'móvil-regenerado');
     const g1 = GRUPOS.find((g) => g.pasos.length > 3), g2 = GRUPOS.find((g) => g.gid !== g1.gid && g.pasos.length > 1);

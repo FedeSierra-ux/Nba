@@ -1,5 +1,6 @@
 """Pruebas de los datos nuevos de actualizar.py: partidos de la temporada (tg) y foto del historial (sin red)."""
-import hashlib, importlib.util, io, json, os, subprocess, sys, tempfile, unittest
+import contextlib, copy, gzip, hashlib, http.server, importlib.util, io, json, os, shutil, subprocess, sys, tempfile, threading, unittest
+from unittest import mock
 
 RUTA = os.path.join(os.path.dirname(__file__), "..", "scripts", "actualizar.py")
 spec = importlib.util.spec_from_file_location("actualizar_datos", RUTA)
@@ -76,19 +77,19 @@ class Foto(unittest.TestCase):
         self.assertEqual(f["sugeridas"], [{"id": "segura"}])
 
 
-class CorridaCompletaSinRed(unittest.TestCase):
-    """Regresión de la corrida del 2/12/2026 (23:18Z): hoy.json salió sin «tg» ni «temp» en los grupos porque la
-    publicación los sacaba (iban a un «logs» por jugador que la página no lee), y el panel «Contexto» y la lista de
-    la temporada desaparecieron. Esta prueba corre scripts/actualizar.py completo contra una copia local mínima
-    (--repetir, sin red) con una ficha rango=50 y verifica el contrato de hoy.json que lee la página."""
+class CrudoSintetico:
+    """Copia local mínima de las respuestas (formato de --repetir) de un día con un partido y tres jugador-mercado:
+    una ficha rango=50 de puntos con escalera y registro de 16 partidos, y opcionalmente un partido de ESPN con
+    spread, moneyline y lesiones. Se usa en las corridas completas y livianas de abajo."""
     FECHA = "2026-12-02"
+    GENERADO = "2026-12-02T23:18:45Z"
 
     def guardar(self, d, url, datos):
         with open(os.path.join(d, hashlib.sha1(url.encode("utf-8")).hexdigest() + ".json"), "w", encoding="utf-8") as fh:
             json.dump(datos, fh)
 
-    def fila(self, mercado, linea, mas, menos, ult):
-        return {"id": 7, "nombre": "Jugador Siete", "equipo": "AAA", "posicion": "G", "rival": "BBB", "local": True,
+    def fila(self, mercado, linea, mas, menos, ult, id_=7, nombre="Jugador Siete"):
+        return {"id": id_, "nombre": nombre, "equipo": "AAA", "posicion": "G", "rival": "BBB", "local": True,
                 "game_id": "0022600999", "mercado": mercado, "prop": mercado, "periodo": None, "linea": linea,
                 "prom": sum(ult) / len(ult), "prom_temp": sum(ult) / len(ult), "ult": ult, "ult20": ult * 2,
                 "pct_ult": 0.7, "pct_temp": 0.7, "pct_h2h": None, "n_h2h": 0, "n_temp": 14, "cruce": "C", "dvp": 15,
@@ -96,14 +97,9 @@ class CorridaCompletaSinRed(unittest.TestCase):
                 "no_sugerir": False, "media": sum(ult) / len(ult) + 0.5, "prob": 0.6,
                 "casa": {"nombre": "Betano", "mas": mas, "menos": menos, "prob": 0.5}}
 
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        cru, self.salida = os.path.join(self.tmp.name, "crudo"), os.path.join(self.tmp.name, "salida")
-        os.makedirs(cru)
-        with open(os.path.join(cru, "_meta.json"), "w", encoding="utf-8") as fh:
-            json.dump({"fecha": self.FECHA, "generado_en": "2026-12-02T23:18:45Z"}, fh)
+    def tablero(self):
         eq = lambda t, i: {"nombre": t, "id": i}
-        tablero = {
+        return {
             "temporada_defensa": ["2026-27"],
             "partidos": [{"game_id": "0022600999", "local": "AAA", "visita": "BBB", "local_eq": eq("A", 1), "visita_eq": eq("B", 2),
                           "fecha_utc": "2026-12-03T00:30:00Z", "estado": 1, "estado_texto": "7:30 pm ET"}],
@@ -111,6 +107,8 @@ class CorridaCompletaSinRed(unittest.TestCase):
                       self.fila("pra", 32.5, 1.85, 1.85, [36, 30, 33, 37, 31, 29, 38, 35, 31, 36]),
                       self.fila("fg3m", 2.5, 1.9, 1.8, [3, 2, 4, 3, 1, 3, 2, 4, 3, 3])],
         }
+
+    def ficha(self):
         # ficha rango=50: 2 de la temporada pasada, 1 de playoffs, 1 de 0 minutos y 14 de esta temporada
         graf = [{"fecha": "2026-03-01", "rival": "CCC", "local": 1, "tipo": "Regular Season", "game_id": "0022500900",
                  "marcador": [110, 100], "min": 33.0, "valor": 21, "pts": 21, "reb": 5, "ast": 6},
@@ -123,14 +121,75 @@ class CorridaCompletaSinRed(unittest.TestCase):
         graf += [{"fecha": f"2026-11-{i + 1:02d}", "rival": "GGG", "local": i % 2, "tipo": "Regular Season",
                   "game_id": f"00226001{i:02d}", "marcador": [100 + i, 100], "min": 34.0, "valor": 20 + i % 6,
                   "pts": 20 + i % 6, "reb": 5, "ast": 6} for i in range(14)]
-        ficha = {"betano_esc": [{"linea": 17.5, "cuota": 1.35}, {"linea": 18.5, "cuota": 1.45}, {"linea": 20.5, "cuota": 1.85},
-                                {"linea": 22.5, "cuota": 2.5}, {"linea": 15.5, "cuota": 1.15}], "grafico": graf}
-        ludo, espn = act.LUDO, act.ESPN
+        return {"betano_esc": [{"linea": 17.5, "cuota": 1.35}, {"linea": 18.5, "cuota": 1.45}, {"linea": 20.5, "cuota": 1.85},
+                               {"linea": 22.5, "cuota": 2.5}, {"linea": 15.5, "cuota": 1.15}], "grafico": graf}
+
+    def espn(self, spread=-4.5, lesion="Out"):
+        """(scoreboard del día, resumen del partido) de ESPN para AAA (local, favorito) vs BBB."""
+        def eq(lugar, tri, rec):
+            return {"homeAway": lugar, "team": {"abbreviation": tri}, "records": [{"type": "total", "summary": rec}]}
+        ev = {"id": "4010", "status": {"type": {"name": "STATUS_SCHEDULED"}},
+              "competitions": [{"competitors": [eq("home", "AAA", "10-5"), eq("away", "BBB", "8-7")],
+                                "odds": [{"provider": {"name": "DraftKings"}, "spread": spread, "overUnder": 220.5,
+                                          "homeTeamOdds": {"favorite": True}, "awayTeamOdds": {"favorite": False}}]}]}
+        resumen = {"pickcenter": [{"awayTeamOdds": {"moneyLine": 170}, "homeTeamOdds": {"moneyLine": -200}}],
+                   "injuries": [{"team": {"abbreviation": "AAA"},
+                                 "injuries": [{"athlete": {"displayName": "Jugador Cinco"}, "status": lesion,
+                                               "details": {"type": "Rodilla"}}]}],
+                   "lastFiveGames": [{"team": {"abbreviation": "AAA"},
+                                      "events": [{"opponent": {"abbreviation": "CCC"}, "gameResult": "W", "score": "110-100",
+                                                  "gameDate": "2026-11-30"}]}]}
+        return {"events": [ev]}, resumen
+
+    def crudo(self, cru, tablero=None, ficha=True, espn=None, generado_en=None):
+        """Escribe en `cru` las respuestas de una corrida: sin `ficha`, una corrida liviana no puede pedirla
+        (con --repetir, pedir una respuesta que falta es un error); sin `espn`, ESPN no tiene partidos."""
+        os.makedirs(cru, exist_ok=True)
+        with open(os.path.join(cru, "_meta.json"), "w", encoding="utf-8") as fh:
+            json.dump({"fecha": self.FECHA, "generado_en": generado_en or self.GENERADO}, fh)
+        ludo, espn_url = act.LUDO, act.ESPN
         self.guardar(cru, ludo + "version", {"v": "x", "reporte": None})
-        self.guardar(cru, ludo + "tablero?fecha=" + self.FECHA, tablero)
-        self.guardar(cru, f"{ludo}ficha?id=7&prop=pts&rango=50", ficha)
+        self.guardar(cru, ludo + "tablero?fecha=" + self.FECHA, tablero or self.tablero())
+        if ficha:
+            self.guardar(cru, f"{ludo}ficha?id=7&prop=pts&rango=50", self.ficha() if ficha is True else ficha)
         for d in ("20261202", "20261201", "20261130", "20261129"):
-            self.guardar(cru, espn + "scoreboard?dates=" + d, {"events": []})
+            self.guardar(cru, espn_url + "scoreboard?dates=" + d, espn[0] if (espn and d == "20261202") else {"events": []})
+        if espn:
+            self.guardar(cru, espn_url + "summary?event=4010", espn[1])
+
+    def contrato(self, hoy, sin_tg=()):
+        """Lo que la página lee de hoy.json (CLAVES_UI_*): lo cumplen las corridas completas y las livianas.
+        sin_tg: ids de jugador que no tienen registro (jugadores nuevos en una corrida liviana)."""
+        for g in hoy["grupos"]:
+            for k in act.CLAVES_UI_GRUPO + ("mejor",):
+                self.assertIn(k, g, (g["m"], k))
+            for s in g["pasos"]:
+                for k in act.CLAVES_UI_PASO + ("pi", "pe", "pp", "edge", "ev", "h", "n"):
+                    self.assertIn(k, s, (g["m"], k))
+                self.assertGreaterEqual(s["cu"], act.CUOTA_MIN)
+            ls, ps = [s["L"] for s in g["pasos"]], [s["p"] for s in g["pasos"]]
+            self.assertEqual(ls, sorted(ls))
+            self.assertEqual(ps, sorted(ps, reverse=True), (g["m"], "p monótona"))      # nunca sube al subir la línea
+            self.assertLessEqual(max(ps), act.P_MAX)
+            self.assertIn(g["rec"], ls)
+            self.assertEqual(g["mejor"]["rec"], g["rec"])
+            for k in act.SIN_PUBLICAR + ("logs", "hn"):
+                self.assertNotIn(k, g)
+            if g["m"] in act.COMBOS and g["id"] not in sin_tg:   # la página lee g.tg (Contexto) y g.temp
+                self.assertTrue(g.get("tg") and g.get("temp"), g["m"])
+        self.assertNotIn("logs", hoy)
+
+
+class CorridaCompletaSinRed(CrudoSintetico, unittest.TestCase):
+    """Regresión de la corrida del 2/12/2026 (23:18Z): hoy.json salió sin «tg» ni «temp» en los grupos porque la
+    publicación los sacaba (iban a un «logs» por jugador que la página no lee), y el panel «Contexto» y la lista de
+    la temporada desaparecieron. Esta prueba corre scripts/actualizar.py completo contra una copia local mínima
+    (--repetir, sin red) con una ficha rango=50 y verifica el contrato de hoy.json que lee la página."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        cru, self.salida = os.path.join(self.tmp.name, "crudo"), os.path.join(self.tmp.name, "salida")
+        self.crudo(cru)
         r = subprocess.run([sys.executable, "-I", act.__file__, "--repetir", cru, "--salida", self.salida],
                            capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -143,18 +202,11 @@ class CorridaCompletaSinRed(unittest.TestCase):
 
     def test_grupos_con_tg_temp_mejor_y_claves_de_la_pagina(self):
         self.assertEqual(set(self.por_m), {"pts", "pra", "fg3m"})
-        for g in self.hoy["grupos"]:
-            for k in act.CLAVES_UI_GRUPO + ("mejor",):
-                self.assertIn(k, g, (g["m"], k))
-            for s in g["pasos"]:
-                for k in act.CLAVES_UI_PASO + ("pi", "pe", "pp", "edge", "ev", "h", "n"):
-                    self.assertIn(k, s, (g["m"], k))
-                self.assertGreaterEqual(s["cu"], act.CUOTA_MIN)
-            for k in act.SIN_PUBLICAR + ("logs", "hn"):
-                self.assertNotIn(k, g)
-            if g["m"] in act.COMBOS:                          # la página lee g.tg (Contexto) y g.temp
-                self.assertTrue(g.get("tg") and g.get("temp"), g["m"])
-        self.assertNotIn("logs", self.hoy)
+        self.contrato(self.hoy)
+
+    def test_modo_completo_y_completo_en(self):
+        self.assertEqual(self.hoy["modo"], "completo")
+        self.assertEqual(self.hoy["completo_en"], self.hoy["generado_en"])
 
     def test_registro_de_la_ficha_rango_50(self):
         pts, pra = self.por_m["pts"], self.por_m["pra"]
@@ -185,6 +237,254 @@ class CorridaCompletaSinRed(unittest.TestCase):
         self.assertEqual(len(foto["escalera"]), sum(len(g["pasos"]) for g in self.hoy["grupos"]))
         self.assertTrue(all(k in foto["escalera"][0] for k in ("pi", "pe", "pp", "p", "c", "cu")))
         self.assertEqual({x["m"] for x in foto["lineas"]}, {"pts", "pra", "fg3m"})
+
+
+class CorridaLivianaSinRed(CrudoSintetico, unittest.TestCase):
+    """--liviano: tablero y ESPN frescos, escaleras y registros de partidos de la base (hoy.json de una corrida completa).
+    Todo sin red (--repetir) y con una espía que anota cada consulta: una corrida liviana no puede pedir ninguna «ficha»."""
+    LIVIANO = "2026-12-03T00:05:00Z"          # 46 min después de la completa (sigue siendo el 2/12 en Nueva York)
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        t = self.tmp.name
+        self.cru_completo = os.path.join(t, "crudo_completo")
+        self.crudo(self.cru_completo, espn=self.espn())
+        self.salida = os.path.join(t, "salida")                 # docs/data de la prueba: ahí vive el historial
+        r = subprocess.run([sys.executable, "-I", act.__file__, "--repetir", self.cru_completo, "--salida", self.salida],
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.ruta_base = os.path.join(self.salida, "hoy.json")
+        self.ruta_foto = os.path.join(self.salida, "historial", self.FECHA + ".json")
+        self.base = self.leer(self.ruta_base)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def leer(self, ruta):
+        with open(ruta, encoding="utf-8") as fh:
+            return json.load(fh)
+
+    def bytes(self, ruta):
+        with open(ruta, "rb") as fh:
+            return fh.read()
+
+    def escribir_base(self, base, nombre="base.json"):
+        ruta = os.path.join(self.tmp.name, nombre)
+        with open(ruta, "w", encoding="utf-8") as fh:
+            fh.write(base if isinstance(base, str) else json.dumps(base))
+        return ruta
+
+    def tablero_nuevo(self):
+        """El mismo día, media hora después: otra cuota en la línea principal de puntos, un jugador en duda,
+        un jugador nuevo (sin escalera en la base) y el partido ya empezado."""
+        tab = self.tablero()
+        tab["filas"][0]["casa"]["mas"] = 1.95
+        tab["filas"][1]["estado"] = "Questionable"
+        tab["filas"].append(self.fila("pts", 14.5, 1.85, 1.85, [15, 13, 16, 14, 12, 17, 15, 14, 13, 16], id_=8, nombre="Jugador Ocho"))
+        tab["partidos"][0].update(estado=2, estado_texto="Q1 5:00")
+        return tab
+
+    def correr(self, cru, base, salida=None, liviano=True, generado_en=None):
+        """Corre main() en el proceso con --repetir. Devuelve (hoy, URLs consultadas, stdout)."""
+        visitadas, original = [], act.pedir
+
+        def espia(url, *a, **k):
+            visitadas.append(url)
+            return original(url, *a, **k)
+
+        salida = salida or os.path.join(self.tmp.name, "salida_" + str(len(os.listdir(self.tmp.name))))
+        argv = ["actualizar.py", "--repetir", cru, "--salida", salida] + (["--liviano", "--base", base] if liviano else [])
+        previo, out = dict(act.CRUDO), io.StringIO()
+        try:
+            act.pedir = espia
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()), mock.patch.object(sys, "argv", argv):
+                act.main()
+        finally:
+            act.pedir = original
+            act.CRUDO.clear(); act.CRUDO.update(previo)
+        self.salida_ultima = salida
+        return self.leer(os.path.join(salida, "hoy.json")), visitadas, out.getvalue()
+
+    def crudo_liviano(self, nombre="crudo_liviano", **kw):
+        cru = os.path.join(self.tmp.name, nombre)
+        kw.setdefault("generado_en", self.LIVIANO)
+        self.crudo(cru, ficha=False, **kw)
+        return cru
+
+    # ------------------------------------------------------------------ la corrida liviana
+    def test_sin_ficha_con_datos_frescos_y_escaleras_de_la_base(self):
+        foto_antes = self.bytes(self.ruta_foto)
+        cru = self.crudo_liviano(tablero=self.tablero_nuevo(), espn=self.espn(spread=-6.5, lesion="Questionable"))
+        hoy, urls, _ = self.correr(cru, self.ruta_base, salida=self.salida)
+        # solo version, tablero, 4 scoreboards y 1 resumen: 7 consultas y ninguna «ficha»
+        self.assertEqual(len(urls), 7, urls)
+        self.assertFalse([u for u in urls if "ficha" in u])
+        self.assertFalse([a for a in hoy["avisos"] if "ficha" in a], hoy["avisos"])
+        # modo y horas
+        self.assertEqual(hoy["modo"], "liviano")
+        self.assertEqual(hoy["generado_en"], self.LIVIANO)
+        self.assertEqual(hoy["completo_en"], self.base["generado_en"])
+        self.assertEqual(self.base["completo_en"], self.GENERADO)
+        # datos frescos: estado y spread del partido, lesiones de ESPN, estado del jugador, cuota de la línea principal
+        p = hoy["partidos"][0]
+        self.assertEqual((p["estado"], p["estado_texto"], p["spread"], p["fav"]), (2, "Q1 5:00", 6.5, "AAA"))
+        self.assertEqual(p["lesiones"]["AAA"][0]["estado"], "Questionable")
+        self.assertEqual(self.base["partidos"][0]["lesiones"]["AAA"][0]["estado"], "Out")
+        por = {(g["id"], g["m"]): g for g in hoy["grupos"]}
+        base = {(g["id"], g["m"]): g for g in self.base["grupos"]}
+        self.assertEqual(por[(7, "pra")]["est"], "Questionable")
+        self.assertEqual(next(s for s in por[(7, "pra")]["pasos"] if s["L"] == 32.5)["c"], "rojo")
+        # escalera y registro de la base intactos, salvo la cuota de la línea principal (la de hoy gana)
+        pts, pts0 = por[(7, "pts")], base[(7, "pts")]
+        self.assertEqual([s["L"] for s in pts["pasos"]], [17.5, 18.5, 20.5, 22.5])
+        self.assertEqual({s["L"]: s["cu"] for s in pts["pasos"]}, {17.5: 1.35, 18.5: 1.45, 20.5: 1.95, 22.5: 2.5})
+        self.assertEqual(pts["tg"], pts0["tg"])
+        self.assertEqual(pts["temp"], pts0["temp"])
+        self.assertEqual(por[(7, "pra")]["tg"], base[(7, "pra")]["tg"])      # el registro de los combos también
+        # jugador nuevo: solo su línea principal, sin registro
+        nuevo = por[(8, "pts")]
+        self.assertEqual([s["L"] for s in nuevo["pasos"]], [14.5])
+        self.assertNotIn("tg", nuevo)
+        self.assertNotIn("temp", nuevo)
+        self.contrato(hoy, sin_tg={8})
+        # el historial no se toca
+        self.assertEqual(self.bytes(self.ruta_foto), foto_antes)
+
+    def test_sin_cambios_el_resultado_es_el_de_la_corrida_completa(self):
+        """Con el tablero y ESPN iguales, los grupos de una liviana salen idénticos a los de la completa: la escalera
+        reconstruida desde `pasos` entra a construir_grupo igual que la que baja la ficha."""
+        cru = self.crudo_liviano(espn=self.espn())
+        hoy, _, _ = self.correr(cru, self.ruta_base)
+        self.assertEqual(hoy["grupos"], self.base["grupos"])
+        self.assertEqual(hoy["partidos"], self.base["partidos"])
+        self.assertEqual(hoy["modo"], "liviano")
+
+    def test_no_escribe_historial(self):
+        cru = self.crudo_liviano(espn=self.espn())
+        hoy, _, _ = self.correr(cru, self.ruta_base)       # carpeta de salida nueva
+        self.assertEqual(sorted(os.listdir(self.salida_ultima)), ["hoy.json"])
+
+    def test_base_sin_campos_nuevos_cuenta_su_generado_en_como_completa(self):
+        base = {k: v for k, v in self.base.items() if k not in ("modo", "completo_en")}
+        hoy, _, _ = self.correr(self.crudo_liviano(espn=self.espn()), self.escribir_base(base))
+        self.assertEqual((hoy["modo"], hoy["completo_en"]), ("liviano", self.GENERADO))
+
+    def test_liviana_sobre_liviana_conserva_la_hora_de_la_completa(self):
+        hoy1, _, _ = self.correr(self.crudo_liviano(espn=self.espn()), self.ruta_base)
+        otra = self.escribir_base(hoy1, "liviana1.json")
+        cru = self.crudo_liviano("crudo_liviano_2", espn=self.espn(), generado_en="2026-12-03T00:35:00Z")
+        hoy2, urls, _ = self.correr(cru, otra)
+        self.assertEqual((hoy2["modo"], hoy2["completo_en"], hoy2["generado_en"]), ("liviano", self.GENERADO, "2026-12-03T00:35:00Z"))
+        self.assertEqual(hoy2["grupos"], self.base["grupos"])
+        self.assertFalse([u for u in urls if "ficha" in u])
+
+    # ------------------------------------------------------------------ si la base no sirve: corrida completa
+    def verificar_completa(self, base, motivo, **kw):
+        """Corre --liviano con una base inservible: hace la corrida completa (con ficha), lo dice en avisos y en
+        stdout, y escribe el historial."""
+        cru = os.path.join(self.tmp.name, "crudo_respaldo")
+        self.crudo(cru, espn=self.espn(), generado_en=kw.pop("generado_en", self.LIVIANO))
+        hoy, urls, out = self.correr(cru, base, **kw)
+        self.assertTrue([u for u in urls if "ficha" in u], "tenía que pedir la ficha")
+        self.assertEqual(hoy["modo"], "completo")
+        self.assertEqual(hoy["completo_en"], hoy["generado_en"])
+        aviso = [a for a in hoy["avisos"] if "liviana" in a]
+        self.assertEqual(len(aviso), 1, hoy["avisos"])
+        self.assertIn(motivo, aviso[0])
+        self.assertIn("corrida completa", out)
+        self.assertTrue(os.path.exists(os.path.join(self.salida_ultima, "historial", self.FECHA + ".json")))
+        self.assertEqual(hoy["grupos"], self.base["grupos"])      # y el resultado es el de una completa
+        self.contrato(hoy)
+        return hoy
+
+    def test_base_que_no_existe(self):
+        self.verificar_completa(os.path.join(self.tmp.name, "no_existe.json"), "no se pudo leer")
+
+    def test_base_malformada(self):
+        self.verificar_completa(self.escribir_base("{esto no es json"), "no se pudo leer")
+        self.verificar_completa(self.escribir_base({"fecha": self.FECHA}), "formato inválido")
+        self.verificar_completa(self.escribir_base([1, 2, 3]), "formato inválido")
+
+    def test_base_de_otra_fecha(self):
+        base = dict(self.base, fecha="2026-12-01")
+        self.verificar_completa(self.escribir_base(base), "es del 2026-12-01, no del " + self.FECHA)
+
+    def test_base_vieja(self):
+        # la liviana corre 13 h después de la base
+        self.verificar_completa(self.ruta_base, "más de 12 h", generado_en="2026-12-03T12:30:00Z")
+        # 11 h 40 min sí sirve
+        hoy, urls, _ = self.correr(self.crudo_liviano(espn=self.espn(), generado_en="2026-12-03T11:00:00Z"), self.ruta_base)
+        self.assertEqual(hoy["modo"], "liviano")
+
+    def test_base_sin_generado_en(self):
+        base = {k: v for k, v in self.base.items() if k != "generado_en"}
+        self.verificar_completa(self.escribir_base(base), "generado_en")
+
+    def test_base_sin_jugadores_con_lineas_hoy(self):
+        base = dict(self.base, grupos=[])
+        self.verificar_completa(self.escribir_base(base), "no tiene jugadores")
+
+    def test_sin_el_flag_liviano_la_base_se_ignora(self):
+        cru = os.path.join(self.tmp.name, "crudo_normal")
+        self.crudo(cru, espn=self.espn(), generado_en=self.LIVIANO)
+        hoy, urls, _ = self.correr(cru, None, liviano=False)
+        self.assertEqual(hoy["modo"], "completo")
+        self.assertEqual([a for a in hoy["avisos"] if "liviana" in a], [])
+
+
+class BaseRemota(unittest.TestCase):
+    """leer_base con una URL (servidor local): JSON plano, gzip, 404 y la marca contra la caché del CDN."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.pedidos = []
+        cls.cuerpo = json.dumps({"fecha": "2026-12-02", "grupos": [], "partidos": []}).encode("utf-8")
+        outer = cls
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                outer.pedidos.append((self.path, dict(self.headers)))
+                if self.path.startswith("/falta"):
+                    self.send_response(404); self.end_headers(); return
+                cuerpo, enc = outer.cuerpo, None
+                if self.path.startswith("/gzip") and "gzip" in (self.headers.get("Accept-Encoding") or ""):
+                    cuerpo, enc = gzip.compress(cuerpo), "gzip"
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                if enc:
+                    self.send_header("Content-Encoding", enc)
+                self.send_header("Content-Length", str(len(cuerpo)))
+                self.end_headers()
+                self.wfile.write(cuerpo)
+
+            def log_message(self, *a):
+                pass
+
+        cls.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        cls.url = f"http://127.0.0.1:{cls.srv.server_address[1]}"
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown(); cls.srv.server_close()
+
+    def test_plano_y_gzip(self):
+        for ruta in ("/hoy.json", "/gzip/hoy.json"):
+            self.assertEqual(act.leer_base(self.url + ruta)["fecha"], "2026-12-02")
+        path, cab = self.pedidos[-1]
+        self.assertRegex(path, r"^/gzip/hoy\.json\?_=\d+$")                 # marca contra la caché del CDN
+        self.assertIn("NbaSemaforo", cab["User-Agent"])
+
+    def test_404_lanza(self):
+        with mock.patch.object(act.time, "sleep"):
+            with self.assertRaises(RuntimeError):
+                act.leer_base(self.url + "/falta.json")
+
+    def test_carpeta_con_hoy_json(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "hoy.json"), "w", encoding="utf-8") as fh:
+                fh.write("{\"fecha\": \"x\"}")
+            self.assertEqual(act.leer_base(d), {"fecha": "x"})
 
 
 class CopiaLocal(unittest.TestCase):

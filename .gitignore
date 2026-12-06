@@ -1,3 +1,6 @@
 __pycache__/
 *.pyc
 .DS_Store
+# hoy.json lo genera el workflow en cada corrida y se despliega directo a Pages (no se sube a git).
+# Mientras siga en git (Pages legacy) se sigue actualizando igual; para desarrollo local: python3 scripts/actualizar.py
+docs/data/hoy.json
