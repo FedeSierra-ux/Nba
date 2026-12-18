@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <!-- Barlow + Barlow Condensed (números grandes). No bloquea el primer pintado: se aplica cuando llega; sin red, quedan las fuentes del sistema -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&amp;family=Barlow:wght@400;500;600;700&amp;display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="estilos.css?v=0.7.0">
+<link rel="stylesheet" href="estilos.css?v=0.8.0">
 <script>/* el JSON empieza a bajar ya, en paralelo con el CSS y los scripts. «no-cache» revalida con ETag (304 si no cambió) y nunca muestra datos viejos */
 window.__hoy = fetch('data/hoy.json', { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
 window.__hoy.catch(function () {});</script>
@@ -65,6 +65,20 @@ window.__hoy.catch(function () {});</script>
         <h2 id="h-partidos" tabindex="-1">Partidos de hoy</h2>
       </div>
       <p class="ayuda"><span class="solo-chico" id="info-hoy"></span>Tocá un partido para ver sus líneas «más de». <a href="#/metodo">Cómo se calcula el semáforo</a></p>
+      <a class="ia-tarjeta" href="#/asistente" id="ir-asistente">
+        <svg class="sec-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4zM8 9h8M8 12h5"/></svg>
+        <span class="ia-txt"><b>Preguntale a la IA</b><small>Consultá datos del día y pedile que te arme una combinada.</small></span>
+        <span class="ia-ir" aria-hidden="true">›</span>
+      </a>
+      <section class="bajas" id="bajas" aria-labelledby="h-bajas" hidden>
+        <div class="bajas-cab">
+          <h3 id="h-bajas">Líneas que mejoran por las bajas <span class="contador" id="bajas-n"></span></h3>
+          <p class="ayuda">Cuando falta un compañero, sube la proyección de otros. Los de más subida, con su mejor línea «más de» (la probabilidad del modelo ya lo incluye). Solo partidos que no empezaron.</p>
+        </div>
+        <div class="tabla tabla-bajas"><div id="bajas-lista" class="lineas"></div></div>
+        <button type="button" class="mas-btn" id="bajas-mas" hidden>Ver más</button>
+      </section>
+      <h3 class="sub-partidos">Partidos</h3>
       <div id="partidos" class="partidos"></div>
     </section>
 
@@ -197,10 +211,20 @@ window.__hoy.catch(function () {});</script>
       <div id="sug-dia" class="comb-grid"></div>
     </section>
 
+    <!-- Vista: Asistente de IA (asistente.js arma el contenido al abrirla) -->
+    <section class="vista" id="vista-asistente" data-vista="asistente" aria-labelledby="h-asistente" hidden>
+      <div class="seccion-cab"><h2 id="h-asistente" tabindex="-1">Preguntale a la IA</h2></div>
+      <div class="ia" id="ia"></div>
+    </section>
+
     <!-- Vista: Más (índice de secciones secundarias) -->
     <section class="vista" id="vista-mas" data-vista="mas" aria-labelledby="h-mas" hidden>
       <div class="seccion-cab"><h2 id="h-mas" tabindex="-1">Más</h2></div>
       <ul class="hub">
+        <li><a class="hub-item" href="#/asistente">
+          <svg class="hub-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4zM8 9h8M8 12h5"/></svg>
+          <span class="hub-txt"><b>Preguntale a la IA</b><small>Consultá los datos del día y pedile que te arme combinadas. Usa tu propia clave de Anthropic.</small></span>
+          <span class="hub-flecha" aria-hidden="true">›</span></a></li>
         <li><a class="hub-item" href="#/resultados">
           <svg class="hub-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
           <span class="hub-txt"><b>Resultados y calibración</b><small>Cuánto acertó el semáforo y cómo salieron las sugeridas en los días ya jugados.</small></span>
@@ -252,15 +276,16 @@ window.__hoy.catch(function () {});</script>
     </div>
   </aside>
 </main>
-<footer class="pie">NBA Semáforo v0.7.0 · <a href="#/metodo">Cómo se calcula</a> · Análisis estadístico, no garantiza resultados. Apostá con responsabilidad.</footer>
+<footer class="pie">NBA Semáforo v0.8.0 · <a href="#/metodo">Cómo se calcula</a> · Análisis estadístico, no garantiza resultados. Apostá con responsabilidad.</footer>
 <div class="sr-only" id="anuncio" aria-live="polite"></div>
-<script src="correlacion.js?v=0.7.0"></script>
-<script src="sugeridas.js?v=0.7.0"></script>
-<script src="calificar.js?v=0.7.0"></script>
-<script src="resultados.js?v=0.7.0"></script>
-<script src="apuestas.js?v=0.7.0"></script>
-<script src="vivo.js?v=0.7.0"></script>
-<script src="jugador.js?v=0.7.0"></script>
-<script src="app.js?v=0.7.0"></script>
+<script src="correlacion.js?v=0.8.0"></script>
+<script src="sugeridas.js?v=0.8.0"></script>
+<script src="calificar.js?v=0.8.0"></script>
+<script src="resultados.js?v=0.8.0"></script>
+<script src="apuestas.js?v=0.8.0"></script>
+<script src="vivo.js?v=0.8.0"></script>
+<script src="jugador.js?v=0.8.0"></script>
+<script src="asistente.js?v=0.8.0"></script>
+<script src="app.js?v=0.8.0"></script>
 </body>
 </html>

@@ -41,6 +41,30 @@ class SerieTemporada(unittest.TestCase):
         self.assertEqual(act.serie_temporada(None, 2026, "pts"), ([], []))
 
 
+class AjusteBajas(unittest.TestCase):
+    """«bj»: cuánto sube la proyección de un jugador por los compañeros ausentes (versión estructurada de «aj»)."""
+    def test_un_ausente(self):
+        r = act.ajuste_bajas({"ajuste": 1.4841, "ajuste_min": 3.365,
+                              "ajuste_texto": "Sin Coby White se proyecta +1,5 en puntos (mezcla)."})
+        self.assertEqual(r, {"v": 1.48, "min": 3.4, "sin": ["Coby White"], "t": "mezcla"})
+
+    def test_varios_ausentes_con_sufijo(self):
+        r = act.ajuste_bajas({"ajuste": 1.0079, "ajuste_min": 1.3,
+                              "ajuste_texto": "Sin Jaime Jaquez Jr., Cormac Ryan, Nate Ament se proyecta +1,0 en puntos (estimado, 60% porque ya faltó en los últimos)."})
+        self.assertEqual(r["sin"], ["Jaime Jaquez Jr.", "Cormac Ryan", "Nate Ament"])
+        self.assertEqual(r["t"], "estimado")
+
+    def test_sin_ajuste_o_ruido(self):
+        self.assertIsNone(act.ajuste_bajas({}))
+        self.assertIsNone(act.ajuste_bajas({"ajuste": 0.0, "ajuste_texto": "Sin X se proyecta +0,0 en puntos (real)."}))
+        self.assertIsNone(act.ajuste_bajas({"ajuste": 0.8, "ajuste_texto": None}))          # sin texto no se sabe quién falta
+        self.assertIsNone(act.ajuste_bajas({"ajuste": True, "ajuste_texto": "Sin X se proyecta +1,0 en puntos"}))
+
+    def test_baja_de_proyeccion(self):
+        r = act.ajuste_bajas({"ajuste": -0.9, "ajuste_min": -1.2, "ajuste_texto": "Sin Y se proyecta -0,9 en puntos (real)."})
+        self.assertEqual(r["v"], -0.9)
+
+
 class Mercados(unittest.TestCase):
     def test_sin_rebotes_ofensivos_ni_defensivos(self):
         for m in ("oreb", "dreb"):

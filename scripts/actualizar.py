@@ -19,7 +19,7 @@ Uso:
 
 Solo usa la librería estándar de Python (>= 3.9).
 """
-import argparse, datetime as dt, gzip, hashlib, json, math, os, statistics as st, sys, threading, time, urllib.parse, urllib.request
+import argparse, datetime as dt, gzip, hashlib, json, math, os, re, statistics as st, sys, threading, time, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from zoneinfo import ZoneInfo
 
@@ -288,6 +288,29 @@ def contexto_partidos(fecha, partidos_ludo, avisos):
 
 
 # --------------------------------------------------------------------------- modelo por línea
+_RE_SIN = re.compile(r"^Sin (.+?) se proyecta", re.I)
+_RE_TIPO_AJ = re.compile(r"\((real|mezcla|estimado)", re.I)
+AJ_MIN_ABS = 0.05        # por debajo de esto el ajuste por bajas no se publica (ruido)
+
+
+def ajuste_bajas(f):
+    """Cuánto sube (o baja) la proyección de un jugador por los compañeros ausentes, según LudoProps:
+    {"v": cambio en la unidad del mercado, "min": cambio en minutos, "sin": [ausentes], "t": real|mezcla|estimado}.
+    None si no hay ausentes que lo expliquen. La probabilidad del modelo YA incluye este ajuste (viene en la proyección)."""
+    v = f.get("ajuste")
+    if not isinstance(v, (int, float)) or isinstance(v, bool) or abs(v) < AJ_MIN_ABS:
+        return None
+    txt = f.get("ajuste_texto") or ""
+    m = _RE_SIN.match(txt)
+    sin = [x.strip() for x in m.group(1).split(",") if x.strip()] if m else []
+    if not sin:
+        return None
+    mn = f.get("ajuste_min")
+    t = _RE_TIPO_AJ.search(txt)
+    return {"v": round(v, 2), "min": round(mn, 1) if isinstance(mn, (int, float)) and not isinstance(mn, bool) else None,
+            "sin": sin, "t": t.group(1).lower() if t else None}
+
+
 def evaluar(f, ctx):
     """Devuelve un dict liviano con el lado recomendado, probabilidad y semáforo."""
     merc = f["mercado"]
@@ -449,7 +472,7 @@ def evaluar(f, ctx):
         "pt": None if prom_t is None else round(prom_t, 2), "p10": round(m10, 2), "n": n_t,
         "ult": ult, "r10": r3(r10), "rt": r3(rtemp), "rh": r3(rh2h),
         "min": round(min_proy, 1), "min_ult": mins, "rol": f.get("rol"), "est": estado,
-        "cruce": f.get("cruce"), "dvp": f.get("dvp"), "aj": ajuste,
+        "cruce": f.get("cruce"), "dvp": f.get("dvp"), "aj": ajuste, "bj": ajuste_bajas(f),
         "fl": banderas, "c": color, "mod": "completo" if completo else "basico",
     }
 
@@ -770,9 +793,11 @@ def construir_grupo(f, e, ladder, tg=None):
     if rec is None:
         rec = max(pasos, key=lambda s: s["p"])["L"]
     g = {k2: e[k2] for k2 in ("id", "j", "eq", "riv", "loc", "gid", "pos", "m", "mn", "per", "mu", "sd", "pt", "p10", "n",
-                                "ult", "min", "min_ult", "rol", "est", "cruce", "dvp", "aj", "mod") if k2 in e}
+                                "ult", "min", "min_ult", "rol", "est", "cruce", "dvp", "aj", "bj", "mod") if k2 in e}
     for x in pasos + [principal]:
         x.pop("_pi", None)
+    if not g.get("bj"):
+        g.pop("bj", None)            # sin ausentes que expliquen un ajuste: no ocupa lugar en hoy.json
     g.update({"L": f["linea"], "fl": rojo + fl_com + extra, "rec": rec, "mejor": mejores(pasos, rec),
               "pasos": pasos, "cu_mas": casa["mas"], "cu_menos": casa["menos"]})
     if temp:
@@ -829,7 +854,7 @@ def logs_por_jugador(escaleras, anio):
 # --------------------------------------------------------------------------- publicación (hoy.json)
 # Claves internas que no se publican en hoy.json: ni la página (docs/*.js) ni los scripts las leen de ahí.
 # La foto del historial se arma con los grupos completos y sí conserva sd, cu_mas y cu_menos.
-#   aj (texto del ajuste por compañeros), min_ult (minutos de los últimos 10), dvp (puesto del rival),
+#   aj (texto del ajuste por compañeros; lo que sí se publica es «bj», la versión estructurada), min_ult (minutos de los últimos 10), dvp (puesto del rival),
 #   sd (desvío del modelo), cu_mas / cu_menos (las cuotas ya están en pasos[].cu y en menos.cu).
 SIN_PUBLICAR = ("aj", "min_ult", "dvp", "sd", "cu_mas", "cu_menos")
 # Claves que la página lee de cada grupo y de cada paso: si falta alguna, la página pierde una parte
