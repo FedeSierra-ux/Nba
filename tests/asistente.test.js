@@ -1,0 +1,237 @@
+// Pruebas de «líneas que mejoran por las bajas» (docs/app.js) y del asistente de IA (docs/asistente.js).
+// No llaman a la API de Anthropic: el fetch es simulado. Ejecutar: node --test tests/asistente.test.js
+const test = require('node:test');
+const assert = require('node:assert');
+const U = require('../docs/app.js');
+const Sug = require('../docs/sugeridas.js');
+const Corr = require('../docs/correlacion.js');
+const A = require('../docs/asistente.js');
+
+const paso = (L, cu, p, c, extra) => Object.assign({ L, cu, p, c, ju: +(1 / p).toFixed(2), edge: p - 1 / cu / 1.05, ev: p * cu - 1,
+  h: { l5: 0.8, l10: 0.7, l20: 0.65, t: 0.6, u50: 0.6 }, n: { l5: 5, l10: 10, l20: 20, t: 20, u50: 40 } }, extra || {});
+function grupo(id, j, eq, riv, gid, m, L, pasos, extra) {
+  return Object.assign({ id, j, eq, riv, loc: true, gid, pos: 'G', m, mn: m, per: null, L, mu: L + 1, pt: L, p10: L, n: 20, ult: [L + 2, L - 1, L + 3, L, L + 1],
+    min: 32, rol: 'titular probable', est: null, mod: 'completo', fl: [], rec: pasos[0].L, mejor: { segura: pasos[0].L, valor: pasos[0].L, rec: pasos[0].L },
+    pasos, tg: [[20, 30, 1, 5, 0, '2026-12-01', 'XXX', 1]] }, extra || {});
+}
+const DATOS = {
+  fecha: '2026-12-18', generado_en: new Date(Date.now() - 20 * 60e3).toISOString(), modo: 'liviano', reporte_lesiones: '2026-12-18 12:30',
+  partidos: [
+    { gid: 'g1', visita: 'OKC', local: 'CHA', utc: '2026-12-19T00:00:00Z', estado: 1, estado_texto: '7:00 pm ET', spread: 3.5, fav: 'OKC', total: 212.5, p_blowout: 0.246,
+      descanso: { CHA: { b2b: false }, OKC: { b2b: true } }, records: { CHA: '8-17', OKC: '14-12' },
+      lesiones: { OKC: [{ jugador: 'Alex Caruso', estado: 'Out', nota: 'Ankle' }, { jugador: 'Sin Dato', estado: 'Active' }], CHA: [] } },
+    { gid: 'g2', visita: 'BOS', local: 'MIA', utc: '2026-12-18T23:00:00Z', estado: 2, estado_texto: 'Q2', spread: 1, fav: 'BOS', total: 220, p_blowout: 0.2, descanso: {}, records: {}, lesiones: {} }
+  ]
+};
+function mundo() {
+  const gs = [
+    grupo(1, 'Kenrich Williams', 'OKC', 'CHA', 'g1', 'pts', 8.5, [paso(6.5, 1.35, 0.78, 'verde'), paso(8.5, 1.9, 0.6, 'verde')],
+      { bj: { v: 1.88, min: 3.1, sin: ['Alex Caruso'], t: 'real' }, mejor: { segura: 6.5, valor: 8.5, rec: 8.5 }, rec: 8.5 }),
+    grupo(2, 'Dennis Schröder', 'CHA', 'OKC', 'g1', 'pa', 10.5, [paso(8.5, 1.5, 0.7, 'verde')], { bj: { v: 0.2, min: 1, sin: ['Coby White'], t: 'mezcla' } }),   // subida chica: no entra
+    grupo(3, 'Isaiah Hartenstein', 'OKC', 'CHA', 'g1', 'reb', 9.5, [paso(8.5, 1.55, 0.72, 'verde'), paso(10.5, 2.2, 0.5, 'rojo')], { rec: 8.5 }),
+    grupo(4, 'Jugador En Vivo', 'BOS', 'MIA', 'g2', 'pts', 20.5, [paso(18.5, 1.4, 0.75, 'verde')], { bj: { v: 3, min: 5, sin: ['Estrella'], t: 'real' } }),
+    grupo(5, 'Dudoso Questionable', 'CHA', 'OKC', 'g1', 'ast', 5.5, [paso(4.5, 1.5, 0.7, 'verde')], { est: 'Questionable', bj: { v: 2, min: 4, sin: ['Coby White'], t: 'real' } }),
+    grupo(6, 'Jugador Triples', 'CHA', 'OKC', 'g1', 'fg3m', 2.5, [paso(1.5, 1.4, 0.7, 'verde')], { tg: undefined, bj: { v: 0.9, sin: ['Coby White'], t: 'real' } }),
+    grupo(7, 'Otro Rebotero', 'CHA', 'OKC', 'g1', 'reb', 7.5, [paso(6.5, 1.45, 0.7, 'verde')], { bj: { v: 1.0, min: 2, sin: ['Coby White', 'Kon Knueppel'], t: 'estimado' } })
+  ];
+  const estados = { g2: 2 };
+  return { data: DATOS, grupos: gs, U, Sug, Corr, estadoDe: (gid) => estados[gid] || 0 };
+}
+
+// ------------------------------------------------------------------ líneas que mejoran por las bajas
+test('beneficiadosBajas: solo subida relevante, partido libre, jugador sano, mercado principal, con la mejor línea', () => {
+  const m = mundo();
+  const r = U.beneficiadosBajas(m.grupos, { excluir: (g) => !!m.estadoDe(g.gid) });
+  assert.deepStrictEqual(r.map((x) => x.g.j), ['Kenrich Williams', 'Otro Rebotero']);       // ordenados por subida relativa (22% y 13%)
+  assert.strictEqual(r[0].s.L, 8.5);                                                         // la de «mejor valor»
+  assert.deepStrictEqual(r[0].sin, ['Alex Caruso']);
+  assert.ok(r[0].rel > r[1].rel);
+});
+test('beneficiadosBajas: ignora datos rotos y respeta límite y umbrales', () => {
+  const m = mundo();
+  assert.deepStrictEqual(U.beneficiadosBajas(null), []);
+  assert.deepStrictEqual(U.beneficiadosBajas([{ bj: 5 }, null, { id: 1, m: 'pts', bj: { v: 'x', sin: ['A'] } }]), []);
+  assert.strictEqual(U.beneficiadosBajas(m.grupos, { limite: 1, excluir: (g) => !!m.estadoDe(g.gid) }).length, 1);
+  assert.strictEqual(U.beneficiadosBajas(m.grupos, { minRel: 0.5 }).length, 0);              // ninguna sube un 50% de su línea
+  assert.strictEqual(U.beneficiadosBajas(m.grupos, { minRel: 0.01, pmin: 0.9 }).length, 0);  // y ninguna línea llega a 90%
+});
+test('fSigno', () => {
+  assert.strictEqual(U.fSigno(1.88), '+1,9');
+  assert.strictEqual(U.fSigno(-0.72), '−0,7');
+  assert.strictEqual(U.fSigno(null), '—');
+});
+
+// ------------------------------------------------------------------ herramientas
+const H = () => A.crear(mundo());
+test('hay una definición por herramienta, con esquema válido, y no hay herramientas sin ejecutor', () => {
+  const h = H();
+  assert.strictEqual(h.definiciones.length, 7);
+  h.definiciones.forEach((d) => {
+    assert.match(d.name, /^[a-z_]+$/);
+    assert.ok(d.description.length > 40);
+    assert.strictEqual(d.input_schema.type, 'object');
+    assert.ok(!('error' in h.ejecutar(d.name, {})) || d.input_schema.required, d.name);   // sin argumentos no se rompe
+  });
+  assert.ok(h.ejecutar('inexistente', {}).error);
+});
+test('partidos_del_dia: estado, edad de los datos y lesionados relevantes', () => {
+  const r = H().ejecutar('partidos_del_dia', {});
+  assert.strictEqual(r.partidos.length, 2);
+  assert.strictEqual(r.datos_actualizados_hace_minutos, 20);
+  const g1 = r.partidos.find((p) => p.id === 'g1');
+  assert.strictEqual(g1.estado, 'no empezó');
+  assert.deepStrictEqual(g1.back_to_back, ['OKC']);
+  assert.deepStrictEqual(g1.lesiones.OKC.map((i) => i.jugador), ['Alex Caruso']);          // «Active» no aparece
+  assert.strictEqual(r.partidos.find((p) => p.id === 'g2').estado, 'en juego');
+});
+test('buscar_lineas: filtros por defecto, orden, límite y partido empezado', () => {
+  const h = H();
+  const r = h.ejecutar('buscar_lineas', {});
+  const nombres = r.lineas.map((l) => l.jugador);
+  assert.ok(!nombres.includes('Jugador En Vivo'), 'partido empezado');
+  assert.ok(!nombres.includes('Jugador Triples'), 'mercado no principal');
+  assert.ok(r.lineas.every((l) => l.cuota_betano >= 1.3 && l.probabilidad >= 0.55 && l.lado === 'mas'));
+  const ventajas = r.lineas.map((l) => l.ventaja_vs_betano);
+  assert.deepStrictEqual(ventajas, ventajas.slice().sort((a, b) => b - a));
+  const kw = r.lineas.find((l) => l.jugador === 'Kenrich Williams');
+  assert.strictEqual(kw.linea, 8.5);                                                         // la más alta que cumple
+  assert.deepStrictEqual(kw.por_bajas.sin, ['Alex Caruso']);
+  assert.strictEqual(h.ejecutar('buscar_lineas', { limite: 1 }).lineas.length, 1);
+  assert.strictEqual(h.ejecutar('buscar_lineas', { solo_no_empezados: false, jugador: 'en vivo' }).lineas.length, 1);
+  assert.strictEqual(h.ejecutar('buscar_lineas', { todas_las_lineas: true, jugador: 'kenrich' }).lineas.length, 2);
+  assert.strictEqual(h.ejecutar('buscar_lineas', { mercados: ['fg3m'], jugador: 'triples' }).lineas[0].historial_corto, true);
+  assert.ok(h.ejecutar('buscar_lineas', { jugador: 'nadie' }).nota);
+  assert.strictEqual(h.ejecutar('buscar_lineas', { jugador: 'schroder' }).total_que_cumplen, 1);   // la búsqueda ignora diéresis y tildes
+});
+test('buscar_lineas: entradas raras no rompen (tipos erróneos, límites)', () => {
+  const h = H();
+  assert.ok(h.ejecutar('buscar_lineas', { limite: 9999, prob_min: 'x', colores: 'verde', mercados: 5, orden: 'raro' }).lineas.length <= 25);
+  assert.ok(h.ejecutar('buscar_lineas', { cuota_min: 0.5 }).lineas.every((l) => l.cuota_betano >= 1.3));
+});
+test('detalle_jugador: ficha, ambigüedad y no encontrado', () => {
+  const h = H();
+  const r = h.ejecutar('detalle_jugador', { jugador: 'kenrich' });
+  assert.strictEqual(r.equipo, 'OKC');
+  assert.strictEqual(r.mercados[0].escalera.length, 2);
+  assert.ok(r.mercados[0].por_bajas);
+  assert.ok(h.ejecutar('detalle_jugador', { jugador: 'zzz' }).error);
+  assert.ok(h.ejecutar('detalle_jugador', { jugador: 'o' }).error.includes('varios'));
+  assert.ok(h.ejecutar('detalle_jugador', {}).error);
+});
+test('bajas_y_beneficiados: beneficiados sin partidos empezados y lesionados', () => {
+  const r = H().ejecutar('bajas_y_beneficiados', {});
+  assert.deepStrictEqual(r.beneficiados.map((b) => b.jugador), ['Kenrich Williams', 'Otro Rebotero']);
+  assert.deepStrictEqual(r.beneficiados[0].sin_los_ausentes, ['Alex Caruso']);
+  assert.strictEqual(r.lesionados_por_partido.length, 1);
+});
+test('armar_combinada: respeta cuota y patas, devuelve probabilidad conjunta y registra la tarjeta', () => {
+  const tarjetas = [], ctx = mundo(); ctx.registrar = (c) => tarjetas.push(c);
+  const h = A.crear(ctx);
+  const r = h.ejecutar('armar_combinada', { cuota_objetivo: 2.5, patas: 2, prob_min: 0.6, max_por_partido: 3 });
+  assert.strictEqual(r.ok, true, JSON.stringify(r));
+  assert.strictEqual(r.patas.length, 2);
+  assert.ok(r.cuota_total >= 2.5);
+  assert.ok(r.probabilidad_conjunta > 0 && r.probabilidad_conjunta < 1);
+  assert.ok(!r.patas.some((p) => p.jugador === 'Jugador En Vivo'));
+  assert.strictEqual(tarjetas.length, 1);
+  assert.strictEqual(tarjetas[0].legs.length, 2);
+  // reglas imposibles: explica por qué
+  const mal = h.ejecutar('armar_combinada', { cuota_objetivo: 500, patas: 3, max_por_partido: 3 });
+  assert.strictEqual(mal.ok, false); assert.ok(mal.motivo && mal.sugerencia);
+  assert.strictEqual(h.ejecutar('armar_combinada', { cuota_objetivo: 'abc' }).ok, false);
+  assert.strictEqual(h.ejecutar('armar_combinada', { cuota_objetivo: 3, patas: 50 }).ok, false);
+  assert.strictEqual(h.ejecutar('armar_combinada', { cuota_objetivo: 2, patas: 2, equipo: 'BOS', max_por_partido: 2 }).ok, false);   // BOS-MIA ya empezó
+});
+test('armar_combinada: excluir_jugadores', () => {
+  const r = H().ejecutar('armar_combinada', { cuota_objetivo: 2.5, patas: 2, prob_min: 0.6, max_por_partido: 3, excluir_jugadores: ['kenrich'] });
+  if (r.ok) assert.ok(!r.patas.some((p) => p.jugador === 'Kenrich Williams'));
+});
+test('evaluar_combinada: calcula cuota y probabilidad; detecta patas inexistentes o empezadas', () => {
+  const ctx = mundo(), tarjetas = []; ctx.registrar = (c) => tarjetas.push(c);
+  const h = A.crear(ctx);
+  const ok = h.ejecutar('evaluar_combinada', { patas: [{ jugador: 'Kenrich Williams', mercado: 'pts', linea: 8.5 }, { jugador: 'Hartenstein', mercado: 'reb', linea: 8.5 }] });
+  assert.strictEqual(ok.ok, true, JSON.stringify(ok));
+  assert.ok(Math.abs(ok.cuota_total - 1.9 * 1.55) < 0.01);
+  assert.strictEqual(tarjetas.length, 1);
+  const mal = h.ejecutar('evaluar_combinada', { patas: [{ jugador: 'Kenrich Williams', mercado: 'pts', linea: 99 }, { jugador: 'En Vivo', mercado: 'pts', linea: 18.5 }, { jugador: 'Nadie', mercado: 'pts', linea: 1 }, 7] });
+  assert.strictEqual(mal.ok, false);
+  assert.strictEqual(mal.problemas.length, 4);
+  assert.strictEqual(tarjetas.length, 1, 'una combinada inválida no genera tarjeta');
+  assert.strictEqual(h.ejecutar('evaluar_combinada', { patas: [] }).ok, false);
+});
+test('combinadas_sugeridas_del_dia no rompe con pocos datos', () => {
+  const r = H().ejecutar('combinadas_sugeridas_del_dia', {});
+  assert.ok(typeof r.ok === 'boolean');
+});
+
+// ------------------------------------------------------------------ cliente de la API (fetch simulado)
+function respuesta(status, json) { return Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(json) }); }
+test('conversar: bucle de herramientas, encabezados correctos y tarjetas', async () => {
+  const llamadas = [];
+  const fetchFn = (url, op) => {
+    llamadas.push({ url, op, body: JSON.parse(op.body) });
+    if (llamadas.length === 1) return respuesta(200, { stop_reason: 'tool_use', content: [{ type: 'text', text: 'Veo…' },
+      { type: 'tool_use', id: 'tu_1', name: 'armar_combinada', input: { cuota_objetivo: 2.5, patas: 2, prob_min: 0.6, max_por_partido: 3 } }] });
+    return respuesta(200, { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Listo: **2 patas**.' }] });
+  };
+  const mensajes = [];
+  const r = await A.conversar({ clave: 'sk-ant-test', modelo: 'claude-opus-5-5', fetch: fetchFn }, mensajes, 'Armame una', mundo());
+  assert.strictEqual(r.texto, 'Listo: **2 patas**.');
+  assert.deepStrictEqual(r.herramientas, ['armar_combinada']);
+  assert.strictEqual(r.tarjetas.length, 1);
+  const [c1, c2] = llamadas;
+  assert.strictEqual(c1.url, 'https://api.anthropic.com/v1/messages');
+  assert.strictEqual(c1.op.headers['x-api-key'], 'sk-ant-test');
+  assert.strictEqual(c1.op.headers['anthropic-version'], '2023-06-01');
+  assert.strictEqual(c1.op.headers['anthropic-dangerous-direct-browser-access'], 'true');
+  assert.strictEqual(c1.body.model, 'claude-opus-5-5');
+  assert.strictEqual(c1.body.tools.length, 7);
+  assert.ok(!('temperature' in c1.body) && !('thinking' in c1.body) && !('tool_choice' in c1.body));
+  assert.strictEqual(c1.body.fallbacks, 'default');
+  assert.strictEqual(c1.op.headers['anthropic-beta'], 'server-side-fallback-2026-07-01');
+  // la segunda llamada lleva el resultado de la herramienta y el turno del asistente tal cual
+  const ult = c2.body.messages[c2.body.messages.length - 1];
+  assert.strictEqual(ult.role, 'user');
+  assert.strictEqual(ult.content[0].type, 'tool_result');
+  assert.strictEqual(ult.content[0].tool_use_id, 'tu_1');
+  assert.ok(JSON.parse(ult.content[0].content).ok);
+  assert.strictEqual(c2.body.messages[c2.body.messages.length - 2].role, 'assistant');
+  assert.strictEqual(mensajes.length, 4);                                   // user, assistant(tool_use), user(tool_result), assistant
+});
+test('conversar: Haiku va sin fallbacks y un 400 por fallbacks se reintenta sin ellos', async () => {
+  let n = 0;
+  const f1 = (url, op) => { const b = JSON.parse(op.body); assert.ok(!('fallbacks' in b)); assert.ok(!op.headers['anthropic-beta']); return respuesta(200, { stop_reason: 'end_turn', content: [{ type: 'text', text: 'hola' }] }); };
+  assert.strictEqual((await A.conversar({ clave: 'k', modelo: 'claude-haiku-5-5', fetch: f1 }, [], 'x', mundo())).texto, 'hola');
+  const f2 = (url, op) => { n++; const b = JSON.parse(op.body); return b.fallbacks ? respuesta(400, { error: { message: 'invalid fallbacks' } }) : respuesta(200, { stop_reason: 'end_turn', content: [{ type: 'text', text: 'ok' }] }); };
+  assert.strictEqual((await A.conversar({ clave: 'k', modelo: 'claude-sonnet-5-5', fetch: f2 }, [], 'x', mundo())).texto, 'ok');
+  assert.strictEqual(n, 2);
+});
+test('conversar: errores de la API con mensajes en castellano y herramienta desconocida no rompe el bucle', async () => {
+  await assert.rejects(A.conversar({ clave: 'mala', fetch: () => respuesta(401, { error: { message: 'invalid x-api-key' } }) }, [], 'x', mundo()), /clave de API no es válida/);
+  await assert.rejects(A.conversar({ clave: 'k', fetch: () => respuesta(429, {}) }, [], 'x', mundo()), /límite de uso/);
+  await assert.rejects(A.conversar({ clave: 'k', fetch: () => Promise.reject(new TypeError('Failed to fetch')) }, [], 'x', mundo()), /Failed to fetch/);
+  let n = 0;
+  const f = () => (++n === 1 ? respuesta(200, { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'a', name: 'nope', input: {} }] }) : respuesta(200, { stop_reason: 'end_turn', content: [{ type: 'text', text: 'sigo' }] }));
+  const r = await A.conversar({ clave: 'k', fetch: f }, [], 'x', mundo());
+  assert.strictEqual(r.texto, 'sigo');
+  // bucle infinito de herramientas: se corta
+  const inf = () => respuesta(200, { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'a', name: 'partidos_del_dia', input: {} }] });
+  assert.match((await A.conversar({ clave: 'k', fetch: inf }, [], 'x', mundo())).texto, /demasiadas consultas/);
+  const rech = () => respuesta(200, { stop_reason: 'refusal', content: [] });
+  assert.match((await A.conversar({ clave: 'k', fetch: rech }, [], 'x', mundo())).texto, /rechazo/);
+});
+test('el prompt del sistema trae las reglas clave', () => {
+  const p = A.promptSistema(DATOS, 12);
+  ['español rioplatense', 'Nunca calcules a mano', 'herramientas', 'historial corto', 'no recomiendes montos', 'hace 12 minutos'].forEach((t) => assert.ok(p.includes(t), t));
+});
+
+// ------------------------------------------------------------------ markdown seguro
+test('markdown escapa HTML y arma listas, negritas y tablas', () => {
+  const h = A.markdown('Hola <img src=x onerror=alert(1)> **fuerte**\n\n- uno\n- dos\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n<script>alert(1)</script>');
+  assert.ok(!/<img|<script/i.test(h));
+  assert.ok(h.includes('&lt;img'));
+  assert.ok(h.includes('<b>fuerte</b>'));
+  assert.ok(h.includes('<ul><li>uno</li><li>dos</li></ul>'));
+  assert.ok(h.includes('<table>') && h.includes('<th>A</th>') && h.includes('<td>2</td>'));
+  assert.ok(!/<a\b|href=/i.test(A.markdown('[x](javascript:alert(1))')));           // los enlaces no se convierten en <a>
+});
