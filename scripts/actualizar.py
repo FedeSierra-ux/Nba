@@ -13,6 +13,11 @@ Dos velocidades (el workflow corre la liviana cada 30 min y la completa cada 3 h
     lesiones, últimos 5 y estado de los partidos; ≈ 18 consultas). Las escaleras y los registros de partidos
     se reutilizan del hoy.json anterior (--base). Si esa base no sirve, hace una corrida completa.
 
+Antes de escribir nada se verifica que el resultado sea publicable (JSON estricto, sin NaN; no menos del 50 % de los grupos de la
+base previa ni más del 30 % de fichas fallidas): si no, termina con código 3 y NO toca hoy.json. Escribe hoy.json y, al lado,
+version.json (≈ 150 B: generado_en, completo_en, hash) que la página consulta para saber si hay datos nuevos. Las probabilidades
+se calibran con los resultados propios (scripts/calibrador.py; parámetros en docs/data/calibrador.json).
+
 Uso:
   python3 scripts/actualizar.py [--fecha AAAA-MM-DD] [--salida docs/data]
   python3 scripts/actualizar.py --liviano [--base RUTA_O_URL]        # base: el hoy.json publicado (por defecto)
@@ -23,6 +28,9 @@ Solo usa la librería estándar de Python (>= 3.9).
 import argparse, datetime as dt, gzip, hashlib, json, math, os, re, statistics as st, sys, threading, time, unicodedata, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from zoneinfo import ZoneInfo
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))     # con «python -I» el directorio del script no entra solo
+import calibrador                                                   # noqa: E402  (calibración con los resultados propios)
 
 LUDO = "https://ludoprops.com/api/"
 ESPN = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/"
@@ -65,7 +73,17 @@ NOMBRE = {
 ESPN_A_TRI = {'NY': 'NYK', 'SA': 'SAS', 'GS': 'GSW', 'NO': 'NOP', 'UTAH': 'UTA', 'WSH': 'WAS'}
 # corrida liviana: hoy.json publicado del que se toman las escaleras y los registros de partidos
 URL_BASE = "https://fedesierra-ux.github.io/Nba/data/hoy.json"
-BASE_MAX_HORAS = 12      # una base más vieja que esto no se reutiliza: se hace una corrida completa
+BASE_MAX_HORAS = 6       # una base cuya última corrida COMPLETA («completo_en») es más vieja que esto no se reutiliza:
+                         # se hace una corrida completa (el workflow corre una cada 3 h: aguanta que falle una)
+
+# Chequeos de sanidad antes de escribir hoy.json (ver verificar_sanidad): si no pasan, la corrida termina con EXIT_SANIDAD
+# y no se escribe nada (el sitio sigue con el hoy.json anterior, que es mejor que uno roto).
+EXIT_SANIDAD = 3
+SANIDAD_MIN_GRUPOS = 0.5         # grupos publicables < 50 % de los de la base previa (mismos partidos sin empezar) → no se publica
+SANIDAD_MAX_FICHAS_FALLIDAS = 0.30
+SANIDAD_MIN_BASE = 20            # con menos grupos en la base la comparación es puro ruido
+SANIDAD_MIN_FICHAS = 10          # con menos fichas objetivo el porcentaje de fallidas no dice nada
+DESCARTES = {"no_finito": 0}     # filas, líneas y grupos descartados por traer NaN/infinito (se informa en «avisos»)
 
 
 # --------------------------------------------------------------------------- red
@@ -384,11 +402,44 @@ def ajuste_bajas(f):
             "sin": sin, "t": t.group(1).lower() if t else None}
 
 
+def _finito(x):
+    """False si en `x` (número, lista, tupla o dict, a cualquier profundidad) hay un NaN o un infinito.
+    json.load de Python acepta «NaN» y «Infinity» y json.dumps los escribe tal cual, pero no son JSON: el navegador
+    rechaza el archivo entero (JSON.parse). Por eso se descartan la fila, la línea o el grupo que los traiga."""
+    if isinstance(x, float):
+        return math.isfinite(x)
+    if isinstance(x, dict):
+        return all(_finito(v) for v in x.values())
+    if isinstance(x, (list, tuple)):
+        return all(_finito(v) for v in x)
+    return True
+
+
+def _sin_no_finitos(x):
+    """Copia de `x` con los NaN/infinitos reemplazados por None (un dato que falta, no un dato que rompe todo)."""
+    if isinstance(x, float):
+        return x if math.isfinite(x) else None
+    if isinstance(x, dict):
+        return {k: _sin_no_finitos(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [_sin_no_finitos(v) for v in x]
+    return x
+
+
 def evaluar(f, ctx):
-    """Devuelve un dict liviano con el lado recomendado, probabilidad y semáforo."""
+    """Devuelve un dict liviano con el lado recomendado, probabilidad y semáforo.
+    None si la fila no sirve (mercado sin modelo, sin línea o sin últimos partidos, o con NaN/infinitos)."""
+    e = _evaluar(f, ctx)
+    if e is not None and not _finito(e):
+        DESCARTES["no_finito"] += 1
+        return None
+    return e
+
+
+def _evaluar(f, ctx):
     merc = f["mercado"]
-    ult = [x for x in (f.get("ult") or []) if isinstance(x, (int, float))]
-    if merc not in CV or not ult or not f.get("linea") or f["linea"] <= 0:
+    ult = [x for x in (f.get("ult") or []) if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)]
+    if merc not in CV or not ult or not isinstance(f.get("linea"), (int, float)) or not math.isfinite(f["linea"]) or f["linea"] <= 0:
         return None
     L = f["linea"]
     n_t = f.get("n_temp") or 0
@@ -729,12 +780,14 @@ def r3(x):
     return None if x is None else round(x, 3)
 
 
-def paso(k, L, cu, filas, principal, com, temporada_completa=True, pi_max=None):
+def paso(k, L, cu, filas, principal, com, temporada_completa=True, pi_max=None, cal=None):
     """Evalúa 'más de L' para un jugador y mercado. cu = cuota de Betano; filas = [(valor, min, temporada)].
       pp = proyección paramétrica (incluye blowout, back-to-back y compañeros ausentes), desplazada a la línea L
       pi = probabilidad implícita de Betano sin margen (1/cu / sobreprecio de la línea principal)
       pe = acierto ponderado por recencia y temporada, con la cuota como prior de K_PRIOR partidos
-      p  = min(P_MAX, 0,55·pe + 0,45·pp)
+      p  = calibrar(min(P_MAX, 0,55·pe + 0,45·pp), pi)   (cal=None: sin calibrar; ver scripts/calibrador.py)
+    cal: parámetros {a, b, c} de la calibración con resultados propios. Tira la probabilidad del modelo hacia la de la casa
+    y corrige el margen de las líneas altas; el edge, el valor esperado, la cuota justa y el semáforo usan la p calibrada.
     pi_max: pi de la línea anterior (más baja) de la escalera. Si Betano publica una escalera desordenada (una línea
     más alta que paga menos), pi se recorta a ese valor para que pi, pe y p nunca suban al subir la línea."""
     rojo, fl_com, graves = com
@@ -752,7 +805,8 @@ def paso(k, L, cu, filas, principal, com, temporada_completa=True, pi_max=None):
     sw_hit, sw = acierto_ponderado(filas, L)
     pe = posterior(sw_hit, sw, pi if pi is not None else pp)
     # Siempre hay un riesgo que las estadísticas no ven (lesión en el partido, faltas, minutos de basura): ninguna línea es 100 % segura.
-    p = min(P_MAX, MEZCLA_EMP * pe + (1 - MEZCLA_EMP) * pp)
+    p_crudo = min(P_MAX, MEZCLA_EMP * pe + (1 - MEZCLA_EMP) * pp)
+    p = calibrador.calibrar(p_crudo, pi, cal, P_MAX)
 
     h, n = tasas(filas, L, temporada_completa)
     r10 = h["l10"]
@@ -821,9 +875,10 @@ def mejores(pasos, rec):
     return {"segura": segura, "valor": valor, "rec": rec}
 
 
-def construir_grupo(f, e, ladder, tg=None):
+def construir_grupo(f, e, ladder, tg=None, cal=None):
     """Un jugador + mercado con todas sus líneas «más de» que tienen cuota de Betano.
     tg: registro de partidos del mercado (ver tg_de); sin registro se usan los últimos 20/10 del tablero.
+    cal: parámetros de la calibración (ver paso). Una línea con NaN/infinito se descarta; un grupo sin líneas, también.
     Devuelve None si Betano no ofrece ese mercado para el jugador."""
     k = e.pop("_k")
     casa = f.get("casa")
@@ -848,15 +903,18 @@ def construir_grupo(f, e, ladder, tg=None):
             continue
         if L != f["linea"] and betano[L] < CUOTA_MIN:
             continue
-        s = paso(k, L, betano[L], filas, L == f["linea"], com, completa, pi_prev)
+        s = paso(k, L, betano[L], filas, L == f["linea"], com, completa, pi_prev, cal)
+        if not _finito(s):
+            DESCARTES["no_finito"] += 1
+            continue                          # una línea con NaN/infinito no se publica (ni sirve de «pi» de la siguiente)
         if s["pi"] is not None:
             pi_prev = s["_pi"]
         if L == f["linea"]:
             principal = s
         if betano[L] >= CUOTA_MIN:
             pasos.append(s)
-    if not pasos:
-        return None
+    if not pasos or principal is None:
+        return None                           # sin líneas válidas, o la principal fue descartada: no hay grupo
     rec = None
     for color in ("verde", "amarillo"):
         cand = [s for s in pasos if s["c"] == color]
@@ -883,15 +941,32 @@ def construir_grupo(f, e, ladder, tg=None):
         return g
     p_menos = min(P_MAX, 1 - principal["p"])
     g["menos"] = {"L": f["linea"], "cu": casa["menos"], "p": r3(p_menos),
-                  "c": e["c"] if e["lado"] == "menos" else "rojo", "ju": round(1 / max(p_menos, .01), 2)}
+                  "c": color_menos(e, p_menos), "ju": round(1 / max(p_menos, .01), 2)}
     return g
+
+
+def color_menos(e, p_menos):
+    """Color del lado «menos» de la línea principal. La p del «menos» sale del paso del lado opuesto (1 − p del «más» ya
+    calibrada), así que el color tiene que ser coherente con ella: el semáforo de evaluar() (que calculó su propia p con otra
+    mezcla) solo vale si el modelo eligió el «menos» y, aun así, no puede ser más verde de lo que permite esa p
+    (verde ≥ 60 %, amarillo ≥ 55 %, igual que en paso). Si el modelo eligió el «más», el «menos» es siempre rojo."""
+    if e["lado"] != "menos" or e["c"] == "rojo":
+        return "rojo"
+    if e["c"] == "verde" and p_menos >= .60:
+        return "verde"
+    return "amarillo" if p_menos >= .55 else "rojo"
+
+
+def objetivo_fichas(filas, mercados):
+    """[(id, mercado)] de las fichas que baja una corrida completa (una consulta a LudoProps cada una)."""
+    return sorted({(f["id"], f["mercado"]) for f in filas
+                   if f["mercado"] in mercados and f.get("casa") and f.get("periodo") is None and f.get("ult")})
 
 
 def bajar_escaleras(filas, mercados, avisos, hilos=2, pausa=0.2, presupuesto_s=600):
     """Escalera de cuotas de Betano y últimos 50 partidos, por jugador y mercado (1 consulta cada uno, ~1 s).
     Devuelve {(id, mercado): {"betano": {línea: cuota}, "grafico": [...]}}."""
-    objetivo = sorted({(f["id"], f["mercado"]) for f in filas
-                       if f["mercado"] in mercados and f.get("casa") and f.get("periodo") is None and f.get("ult")})
+    objetivo = objetivo_fichas(filas, mercados)
     res = {}
     limite = time.monotonic() + presupuesto_s   # si LudoProps está lento, se publica igual con la línea principal
 
@@ -1021,17 +1096,21 @@ def leer_base(origen, timeout=60, intentos=2):
 
 
 def motivo_base_inservible(base, fecha, ahora):
-    """None si la base sirve para una corrida liviana; si no, el motivo (texto corto para `avisos`)."""
+    """None si la base sirve para una corrida liviana; si no, el motivo (texto corto para `avisos`).
+    La edad que cuenta es la de la última corrida COMPLETA («completo_en»), no la de la última publicada («generado_en»):
+    las livianas renuevan generado_en cada 30 min pero arrastran las escaleras y los registros de partidos de la completa,
+    así que sin este límite esos datos podrían envejecer sin que nada fuerce una completa. Un hoy.json anterior a las dos
+    velocidades no trae completo_en: se toma su generado_en (siempre era completo)."""
     if not isinstance(base, dict) or not isinstance(base.get("grupos"), list) or not isinstance(base.get("partidos"), list):
         return "formato inválido (no es un hoy.json)"
     if base.get("fecha") != fecha:
         return f"es del {base.get('fecha')}, no del {fecha}"
-    gen = _a_utc(base.get("generado_en"))
-    if gen is None:
+    if _a_utc(base.get("generado_en")) is None:
         return "sin «generado_en» válido"
-    horas = (ahora - gen).total_seconds() / 3600
+    completo = _a_utc(completo_en_de(base))
+    horas = (ahora - completo).total_seconds() / 3600
     if horas > BASE_MAX_HORAS:
-        return f"tiene {horas:.1f} h (más de {BASE_MAX_HORAS} h)"
+        return f"sus escaleras tienen {horas:.1f} h (la última corrida completa fue a las {completo_en_de(base)}; más de {BASE_MAX_HORAS} h)"
     return None
 
 
@@ -1055,6 +1134,50 @@ def escalera_de_base(grupo):
                        if _num(s.get("L")) is not None and _num(s.get("cu")) and s["cu"] > 0}}
 
 
+# --------------------------------------------------------------------------- sanidad y versión
+def verificar_sanidad(fecha, grupos, partidos, base, n_fichas, n_fichas_ok, hay_cuotas):
+    """Motivos (lista de textos; vacía si todo está bien) por los que NO se debe publicar esta corrida.
+      * hay líneas con cuota de Betano en el tablero y no quedó ningún grupo publicable;
+      * se bajaron bien menos del 70 % de las fichas de una corrida completa (LudoProps caído o limitando);
+      * respecto de la base previa del mismo día, quedaron menos del 50 % de los grupos de los partidos que en las dos
+        corridas siguen sin empezar (los de partidos ya empezados pueden desaparecer con razón)."""
+    problemas = []
+    if hay_cuotas and not grupos:
+        problemas.append("el tablero trae líneas con cuota pero ningún jugador-mercado quedó publicable")
+    if n_fichas >= SANIDAD_MIN_FICHAS and (n_fichas - n_fichas_ok) / n_fichas > SANIDAD_MAX_FICHAS_FALLIDAS:
+        problemas.append(f"fallaron {n_fichas - n_fichas_ok} de {n_fichas} fichas ({(n_fichas - n_fichas_ok) / n_fichas:.0%}; "
+                         f"el máximo tolerado es {SANIDAD_MAX_FICHAS_FALLIDAS:.0%})")
+    if isinstance(base, dict) and base.get("fecha") == fecha and isinstance(base.get("grupos"), list) \
+            and isinstance(base.get("partidos"), list):
+        sin_empezar = lambda ps: {p.get("gid") for p in ps if isinstance(p, dict) and p.get("estado") == 1}
+        comunes = sin_empezar(base["partidos"]) & sin_empezar(partidos)
+        n_base = sum(1 for g in base["grupos"] if isinstance(g, dict) and g.get("gid") in comunes)
+        n_hoy = sum(1 for g in grupos if g["gid"] in comunes)
+        if n_base >= SANIDAD_MIN_BASE and n_hoy < SANIDAD_MIN_GRUPOS * n_base:
+            problemas.append(f"quedaron {n_hoy} jugador-mercado de los partidos sin empezar contra {n_base} de la base previa "
+                             f"(menos del {SANIDAD_MIN_GRUPOS:.0%})")
+    return problemas
+
+
+def a_texto_json(datos):
+    """JSON compacto y VÁLIDO: sin NaN ni infinitos (ValueError si los hay, en vez de escribir un archivo que el navegador no lee)."""
+    return json.dumps(datos, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+
+
+def version_de(salida, txt):
+    """Contenido de version.json (≈ 150 B): lo que la página mira cada 10 min para saber si hay una corrida nueva sin bajar hoy.json."""
+    return {"fecha": salida["fecha"], "generado_en": salida["generado_en"], "completo_en": salida["completo_en"],
+            "modo": salida["modo"], "bytes": len(txt.encode("utf-8")), "hash": hashlib.sha256(txt.encode("utf-8")).hexdigest()[:16]}
+
+
+def escribir_atomico(ruta, txt):
+    """Escribe `txt` en `ruta` sin dejar nunca un archivo a medias (archivo temporal + os.replace)."""
+    tmp = ruta + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        fh.write(txt)
+    os.replace(tmp, ruta)
+
+
 # --------------------------------------------------------------------------- principal
 def main():
     ap = argparse.ArgumentParser()
@@ -1066,9 +1189,10 @@ def main():
     ap.add_argument("--liviano", action="store_true",
                     help="Corrida liviana (≈ 18 consultas): baja solo tablero y ESPN y reutiliza las escaleras y los registros "
                          "de partidos de la base (--base). Si la base no sirve, hace una corrida completa.")
-    ap.add_argument("--base", metavar="RUTA_O_URL", default=URL_BASE,
-                    help="Solo con --liviano: hoy.json del que se toman las escaleras (ruta local o URL). "
-                         f"Por defecto, el publicado: {URL_BASE}")
+    ap.add_argument("--base", metavar="RUTA_O_URL", default=None,
+                    help="hoy.json anterior (ruta local o URL). Con --liviano es de donde se toman las escaleras (por defecto, "
+                         f"el publicado: {URL_BASE}); en una corrida completa solo sirve de referencia para los chequeos de "
+                         "sanidad (si no se puede leer, esos chequeos se omiten).")
     ap.add_argument("--hilos", type=int, default=2, help="Consultas simultáneas a LudoProps (se recomienda 1-2).")
     ap.add_argument("--guardar-crudo", metavar="DIR", help="Guarda cada respuesta cruda en DIR (para repetir la corrida sin red).")
     ap.add_argument("--repetir", metavar="DIR", help="Recalcula desde una copia hecha con --guardar-crudo, sin consultar a nadie.")
@@ -1097,20 +1221,28 @@ def main():
     ahora = ahora or dt.datetime.now(dt.timezone.utc)
 
     base, base_idx, modo = None, {}, "completo"
+    base_ref = None          # hoy.json previo contra el que se comparan los chequeos de sanidad (aunque no sirva de base)
+    cal, cal_origen = calibrador.vigente(a.salida)
     if a.liviano:
-        motivo = None
+        motivo, origen = None, a.base or URL_BASE
         try:
-            base = leer_base(a.base)
+            base = leer_base(origen)
             motivo = motivo_base_inservible(base, fecha, ahora)
         except Exception as e:  # noqa: BLE001
             motivo = f"no se pudo leer ({e})"
         if motivo:
+            base_ref = base if isinstance(base, dict) else None
             base = None
-            msg = f"Corrida liviana no disponible: la base {a.base} {motivo}. Se hace una corrida completa."
+            msg = f"Corrida liviana no disponible: la base {origen} {motivo}. Se hace una corrida completa."
             avisos.append(msg)
             print(msg)
         else:
-            modo = "liviano"
+            modo, base_ref = "liviano", base
+    elif a.base:
+        try:
+            base_ref = leer_base(a.base)
+        except Exception as e:  # noqa: BLE001
+            avisos.append(f"Sin base de referencia para los chequeos de sanidad: {e}")
 
     ver = pedir(LUDO + "version")
     tab = pedir(LUDO + "tablero?fecha=" + urllib.parse.quote(fecha))
@@ -1128,7 +1260,7 @@ def main():
         if ev:
             sys.exit(f"LudoProps no tiene partidos el {fecha} pero ESPN tiene {len(ev)}: no se sobrescriben los datos.")
         print(f"No hay partidos NBA el {fecha}.")
-    ctx = contexto_partidos(fecha, tab.get("partidos", []), avisos)
+    ctx = _sin_no_finitos(contexto_partidos(fecha, tab.get("partidos", []), avisos))   # un spread NaN de ESPN no debe tirar a todos los grupos
     # lesiones de ESPN (una consulta): se cruzan con el estado de LudoProps. Si falla, se sigue solo con LudoProps.
     esp, esp_hora, esp_aplicadas = {}, None, 0
     try:
@@ -1139,10 +1271,13 @@ def main():
 
     mercados = set(CV) if a.mercados == "todos" else {m.strip() for m in a.mercados.split(",") if m.strip()}
     anio = anio_temporada(tab, fecha)
+    n_fichas = n_fichas_ok = 0
     if modo == "liviano":
         escaleras, logs = {}, {}                  # liviana: ninguna consulta a «ficha»; todo sale de la base
     else:
+        n_fichas = len(objetivo_fichas(tab.get("filas", []), mercados))
         escaleras = bajar_escaleras(tab.get("filas", []), mercados, avisos, hilos=a.hilos)
+        n_fichas_ok = len(escaleras)
         logs = logs_por_jugador(escaleras, anio)  # sin consultas extra: los combos salen de la ficha de puntos
 
     grupos, sin_escalera = [], 0
@@ -1169,7 +1304,10 @@ def main():
                     if f.get("periodo") is None and f["mercado"] in COMBOS and f["id"] in logs:
                         log, prop = logs[f["id"]]
                         tg = tg_de(log, f["mercado"], prop) or None
-                g = construir_grupo(f, e, esc, tg)
+                g = construir_grupo(f, e, esc, tg, cal)
+                if g and not _finito(g):
+                    DESCARTES["no_finito"] += 1       # p. ej. un NaN en el registro «tg» que vino de LudoProps
+                    g = None
                 if g:
                     grupos.append(g)
                     if modo == "liviano" and nuevo:
@@ -1196,6 +1334,8 @@ def main():
             "descanso": c["descanso"], "records": c["records"], "lesiones": c["lesiones"], "ultimos5": c["ultimos5"],
         })
     generado_en = inicio if CRUDO["modo"] == "repetir" else dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if DESCARTES["no_finito"]:
+        avisos.append(f"{DESCARTES['no_finito']} fila(s), línea(s) o grupo(s) descartados por traer NaN o infinitos.")
     salida = {
         "fecha": fecha,
         "generado_en": generado_en,
@@ -1207,7 +1347,9 @@ def main():
         "avisos": avisos,
         "modelo": {"sd_partido": SD_PARTIDO, "umbral_blowout": UMBRAL_BLOWOUT, "r0": R0,
                    "acierto": {"vida_media": VIDA_MEDIA, "peso_anterior": PESO_ANTERIOR, "k_prior": K_PRIOR,
-                               "mezcla_empirico": MEZCLA_EMP, "p_max": P_MAX, "cuota_min": CUOTA_MIN}},
+                               "mezcla_empirico": MEZCLA_EMP, "p_max": P_MAX, "cuota_min": CUOTA_MIN},
+                   # p publicada = calibrar(min(p_max, mezcla·pe + (1 − mezcla)·pp), pi); ver scripts/calibrador.py
+                   "calibracion": dict({k: round(v, 4) for k, v in cal.items()}, origen=cal_origen)},
         "temporada": {"actual": f"{anio}-{(anio + 1) % 100:02d}", "inicio": f"{anio}-10-01", "anterior_desde": f"{anio - 1}-10-01"},
         "partidos": partidos,
     }
@@ -1215,24 +1357,37 @@ def main():
     if CRUDO["modo"] == "guardar":
         with open(os.path.join(a.guardar_crudo, "_meta.json"), "w", encoding="utf-8") as fh:
             json.dump({"fecha": fecha, "generado_en": salida["generado_en"]}, fh)
+
+    # ---- todo lo que se va a escribir se prepara y se verifica ANTES de escribir nada: si algo falla, el sitio sigue con lo anterior
+    hay_cuotas = any((f.get("casa") or {}).get("mas") for f in tab.get("filas", []))     # antes de que Betano publique, no hay grupos y es normal
+    problemas = verificar_sanidad(fecha, grupos, partidos, base_ref, n_fichas, n_fichas_ok, hay_cuotas)
+    try:
+        txt = a_texto_json(salida)
+        foto_txt = None
+        if modo == "completo":
+            # la foto del historial solo la escriben las corridas completas: una liviana no la toca
+            ruta_foto = os.path.join(a.salida, "historial", fecha + ".json")
+            previa = {}
+            if os.path.exists(ruta_foto):
+                try:
+                    with open(ruta_foto, encoding="utf-8") as fh:
+                        previa = json.load(fh)
+                except (OSError, ValueError):
+                    previa = {}
+            foto_txt = a_texto_json(foto_del_dia(fecha, salida["generado_en"], partidos, grupos, previa))
+    except ValueError as ex:
+        problemas.append(f"el resultado no es un JSON válido ({ex})")
+    if problemas:
+        for pr in problemas:
+            print(f"::error::Chequeo de sanidad: {pr}", file=sys.stderr)
+        print(f"{fecha} [{modo}]: NO se escribió hoy.json (código de salida {EXIT_SANIDAD}). Los datos publicados siguen como estaban.", file=sys.stderr)
+        sys.exit(EXIT_SANIDAD)
     os.makedirs(a.salida, exist_ok=True)
-    txt = json.dumps(salida, ensure_ascii=False, separators=(",", ":"))
-    with open(os.path.join(a.salida, "hoy.json"), "w", encoding="utf-8") as fh:
-        fh.write(txt)
-    if modo == "completo":
-        # la foto del historial solo la escriben las corridas completas: una liviana no la toca
+    escribir_atomico(os.path.join(a.salida, "hoy.json"), txt)
+    escribir_atomico(os.path.join(a.salida, "version.json"), a_texto_json(version_de(salida, txt)))     # después de hoy.json
+    if foto_txt is not None:
         os.makedirs(os.path.join(a.salida, "historial"), exist_ok=True)
-        ruta_foto = os.path.join(a.salida, "historial", fecha + ".json")
-        previa = {}
-        if os.path.exists(ruta_foto):
-            try:
-                with open(ruta_foto, encoding="utf-8") as fh:
-                    previa = json.load(fh)
-            except (OSError, ValueError):
-                previa = {}
-        foto = foto_del_dia(fecha, salida["generado_en"], partidos, grupos, previa)
-        with open(ruta_foto, "w", encoding="utf-8") as fh:
-            json.dump(foto, fh, ensure_ascii=False, separators=(",", ":"))
+        escribir_atomico(ruta_foto, foto_txt)
     cuenta = {c: sum(1 for x in grupos if color_rec(x) == c) for c in orden}
     n_pasos = sum(len(g["pasos"]) for g in grupos)
     if modo == "liviano":

@@ -339,3 +339,20 @@ test('honestidad: historial corto (sin tg), partidos del paso y ventaja muy alta
   assert.strictEqual(U.ventajaAlta(null), false);
   assert.strictEqual(U.ventajaAlta('0.3'), false, 'solo números');
 });
+
+// ---------------------------------------------------------------- vigilancia de datos nuevos (data/version.json)
+test('esMasNuevo: solo avisa si la corrida remota es más de 1 minuto más nueva (version.json u hoy.json)', () => {
+  const act = '2026-12-02T23:18:45Z';
+  assert.strictEqual(U.esMasNuevo(act, { generado_en: '2026-12-02T23:48:50Z' }), true);
+  assert.strictEqual(U.esMasNuevo(act, { generado_en: '2026-12-02T23:19:30Z' }), false);     // menos de 1 minuto: ruido de reloj
+  assert.strictEqual(U.esMasNuevo(act, { generado_en: act }), false);
+  assert.strictEqual(U.esMasNuevo(act, { generado_en: '2026-12-02T20:00:00Z' }), false);     // una corrida más vieja no es «nueva»
+  // un version.json con los campos de version_de() de scripts/actualizar.py
+  assert.strictEqual(U.esMasNuevo(act, { fecha: '2026-12-02', generado_en: '2026-12-03T00:05:00Z', completo_en: act, modo: 'liviano', bytes: 4590583, hash: 'ab12cd34ef56ab12' }), true);
+});
+
+test('esMasNuevo tolera respuestas vacías o rotas (404, sin campo, fecha ilegible)', () => {
+  const act = '2026-12-02T23:18:45Z';
+  [null, undefined, {}, { generado_en: null }, { generado_en: 'ayer' }, 'texto', 5].forEach((r) => assert.strictEqual(U.esMasNuevo(act, r), false, String(r)));
+  assert.strictEqual(U.esMasNuevo(null, { generado_en: '2026-12-03T00:05:00Z' }), false);
+});

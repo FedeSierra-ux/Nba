@@ -1,5 +1,5 @@
 /* NBA Semáforo — sección «Resultados y calibración» (#/resultados).
-   Lee data/calibracion.json (al abrir la sección) y, para el día elegido, data/historial/<fecha>.json + data/resultados/<fecha>.json.
+   Lee data/calibracion.json (al abrir la sección) y, para el día elegido, data/historial/<fecha>.lite.json (o .json) + data/resultados/<fecha>.json.
    Califica en el navegador con window.Calificar (mismas reglas que scripts/resultados.py). */
 (function (root) {
   'use strict';
@@ -186,10 +186,16 @@
   }
 
   // ------------------------------------------------------------------ detalle de un día
+  /* Foto del día: la versión liviana (historial/<fecha>.lite.json: solo líneas verdes y combinadas, unos KB) y, si todavía no existe
+     (días anteriores al archivo liviano) o falla, el historial completo (≈ 1 MB). */
+  function fotoDe(f) {
+    var completo = function () { return A.pedirJSON('data/historial/' + f + '.json'); };
+    return A.pedirJSON('data/historial/' + f + '.lite.json').then(function (d) { return d || completo(); }, completo);
+  }
   function cargarDia() {
     var f = E.dia; if (!f) return;
     E.diaDatos = null; E.diaError = ''; pintarDia();
-    Promise.all([A.pedirJSON('data/historial/' + f + '.json'), A.pedirJSON('data/resultados/' + f + '.json', 5 * 60e3)]).then(function (r) {
+    Promise.all([fotoDe(f), A.pedirJSON('data/resultados/' + f + '.json', 5 * 60e3)]).then(function (r) {
       if (E.dia !== f) return;
       if (!r[0]) { E.diaError = 'No está la foto pre-partido de ese día.'; pintarDia(); return; }
       E.diaDatos = { foto: r[0], res: r[1] }; pintarDia();

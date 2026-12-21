@@ -14,7 +14,10 @@ const path = require('node:path');
 
 const BASE = `http://localhost:${process.env.PORT || 8783}/`;
 const SHOTS = process.env.SHOTS || '';
-const DATOS = JSON.parse(fs.readFileSync(path.join(__dirname, '../docs/data/hoy.json'), 'utf8'));
+// hoy.json no está en git (lo genera el workflow): sin él se usa el de ejemplo (docs/data/hoy.ejemplo.json), copiado a hoy.json (ignorado por git)
+const RUTA_HOY = path.join(__dirname, '../docs/data/hoy.json');
+if (!fs.existsSync(RUTA_HOY)) { fs.copyFileSync(path.join(__dirname, '../docs/data/hoy.ejemplo.json'), RUTA_HOY); console.log('docs/data/hoy.json no existía: se copió hoy.ejemplo.json'); }
+const DATOS = JSON.parse(fs.readFileSync(RUTA_HOY, 'utf8'));
 const CL_TICKET = 'nba_semaforo_ticket_v2', CL_GUARDADAS = 'nba_semaforo_guardadas_v2', CL_ACIERTO = 'nba_semaforo_acierto_v1';
 const U = require('../docs/app.js');
 // lo mismo que la página: sin oreb/dreb y sin líneas que paguen menos de 1,30 (con la recomendada recalculada)
@@ -68,6 +71,7 @@ const esperar = (p, ms = 120) => p.waitForTimeout(ms);
 async function rutasBase(ctx, fotos = 'png') {
   await ctx.route(FUENTES, (r) => r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
   await ctx.route(ESPN_RE, (r) => r.fulfill({ json: espnEstado('pre') }));
+  await ctx.route('**/data/version.json', (r) => r.fulfill({ json: { generado_en: DATOS.generado_en } }));   // la vigilancia mira este archivito (no está en git)
   if (fotos === 'png') await ctx.route(FOTOS, (r) => r.fulfill({ status: 200, contentType: 'image/png', body: PNG }));
   else await ctx.route(FOTOS, (r) => r.fulfill({ status: 404, contentType: 'text/plain', body: 'no' }));
 }
@@ -100,6 +104,7 @@ const espnEstado = (estado) => {                                   // el resumen
 async function rutasResultados(q) {
   await q.route('**/data/calibracion.json', (r) => r.fulfill({ json: FX('calibracion.json') }));
   await q.route('**/data/historial/2026-11-12.json', (r) => r.fulfill({ json: FX('historial/2026-11-12.json') }));
+  await q.route('**/data/historial/2026-11-12.lite.json', (r) => r.fulfill({ json: FX('historial/2026-11-12.lite.json') }));   // la versión liviana que usa Resultados
   await q.route('**/data/resultados/2026-11-12.json', (r) => r.fulfill({ json: FX('resultados/2026-11-12.json') }));
 }
 const apuestasGuardadas = (p) => p.evaluate((k) => JSON.parse(localStorage.getItem(k) || '[]'), CL_APUESTAS);
@@ -492,7 +497,7 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     await p.goBack(); await esperar(p);
     s = await st(p);
     assert.deepStrictEqual(s.visibles, ['sugeridas']);
-    // variantes: las que hoy no se pueden armar dicen por qué (la Segura exige verdes de 72% o más)
+    // variantes: las que hoy no se pueden armar dicen por qué (la Segura exige verdes de 68% o más)
     const libres = GRUPOS.filter((g) => !DATOS.partidos.some((x) => x.gid === g.gid && x.estado > 1));
     const hechas = Sug.todas(libres).map((c) => c.id + c.n);
     const variantes = Sug.NIVELES.flatMap((nv) => nv.variantes.map((n) => nv.id + n));
@@ -1295,10 +1300,33 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
       if (n > 1) d.generado_en = new Date(new Date(DATOS.generado_en).getTime() + 30 * 60e3).toISOString();
       r.fulfill({ json: d });
     });
+    // lo que mira la vigilancia es data/version.json (≈ 150 B), no hoy.json (varios MB)
+    let nv = 0;
+    await q.route('**/data/version.json', (r) => {
+      nv++;
+      r.fulfill({ json: { generado_en: nv > 1 ? new Date(new Date(DATOS.generado_en).getTime() + 30 * 60e3).toISOString() : DATOS.generado_en } });
+    });
     await ir(q, '#/partidos');
     await q.waitForFunction(() => /Hay datos nuevos/.test(document.querySelector('#aviso').textContent), null, { timeout: 8000 });
     assert.match(await q.textContent('#aviso'), /Hay datos nuevos \(de hace/);
     assert.strictEqual(await q.locator('#aviso button').count(), 1);
+    assert.strictEqual(n, 1, 'hoy.json se baja una sola vez (al abrir): la vigilancia usa version.json');
+    await q.close();
+  });
+
+  await paso('móvil: sin version.json (despliegue anterior) la vigilancia cae a hoy.json', async () => {
+    const q = await nuevaPagina(movil, [], 'móvil-vigila-sin-version');          // el 404 de version.json deja un error en la consola: no cuenta
+    await q.addInitScript(() => { window.__vigilaMs = 400; });
+    await q.route('**/data/version.json', (r) => r.fulfill({ status: 404, contentType: 'text/plain', body: 'no' }));
+    let n = 0;
+    await q.route('**/data/hoy.json', (r) => {
+      const d = clon(); n++;
+      if (n > 1) d.generado_en = new Date(new Date(DATOS.generado_en).getTime() + 30 * 60e3).toISOString();
+      r.fulfill({ json: d });
+    });
+    await ir(q, '#/partidos');
+    await q.waitForFunction(() => /Hay datos nuevos/.test(document.querySelector('#aviso').textContent), null, { timeout: 8000 });
+    assert.ok(n >= 2);
     await q.close();
   });
 

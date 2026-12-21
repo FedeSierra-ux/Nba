@@ -475,7 +475,7 @@ class CorridaLivianaSinRed(CrudoSintetico, unittest.TestCase):
     def test_no_escribe_historial(self):
         cru = self.crudo_liviano(espn=self.espn())
         hoy, _, _ = self.correr(cru, self.ruta_base)       # carpeta de salida nueva
-        self.assertEqual(sorted(os.listdir(self.salida_ultima)), ["hoy.json"])
+        self.assertEqual(sorted(os.listdir(self.salida_ultima)), ["hoy.json", "version.json"])
 
     def test_base_sin_campos_nuevos_cuenta_su_generado_en_como_completa(self):
         base = {k: v for k, v in self.base.items() if k not in ("modo", "completo_en")}
@@ -523,11 +523,34 @@ class CorridaLivianaSinRed(CrudoSintetico, unittest.TestCase):
         self.verificar_completa(self.escribir_base(base), "es del 2026-12-01, no del " + self.FECHA)
 
     def test_base_vieja(self):
-        # la liviana corre 13 h después de la base
-        self.verificar_completa(self.ruta_base, "más de 12 h", generado_en="2026-12-03T12:30:00Z")
-        # 11 h 40 min sí sirve
-        hoy, urls, _ = self.correr(self.crudo_liviano(espn=self.espn(), generado_en="2026-12-03T11:00:00Z"), self.ruta_base)
+        # la edad que cuenta es la de la última corrida COMPLETA (completo_en = 2/12 23:18), no la de generado_en
+        # la liviana corre 6 h 42 min después de la completa
+        self.verificar_completa(self.ruta_base, "más de 6 h", generado_en="2026-12-03T06:00:00Z")
+        # 5 h 42 min sí sirve
+        hoy, urls, _ = self.correr(self.crudo_liviano(espn=self.espn(), generado_en="2026-12-03T05:00:00Z"), self.ruta_base)
         self.assertEqual(hoy["modo"], "liviano")
+
+    def test_la_edad_de_la_base_se_mide_por_completo_en_y_no_por_generado_en(self):
+        """Una base «fresca» (generado_en de hace 30 min, de una liviana) cuyas escaleras vienen de una completa de hace 7 h
+        no sirve: sin este límite las escaleras podrían envejecer indefinidamente mientras las livianas las renuevan."""
+        base = dict(self.base, modo="liviano", completo_en="2026-12-02T23:18:45Z", generado_en="2026-12-03T05:50:00Z")
+        ruta = self.escribir_base(base, "liviana_sobre_vieja.json")
+        self.verificar_completa(ruta, "la última corrida completa fue a las 2026-12-02T23:18:45Z", generado_en="2026-12-03T06:20:00Z")
+        # con una completa de hace 5 h sí sirve, aunque generado_en sea de hace 10 min
+        base2 = dict(base, completo_en="2026-12-03T01:20:00Z", generado_en="2026-12-03T06:10:00Z")
+        hoy, _, _ = self.correr(self.crudo_liviano("crudo_l2", espn=self.espn(), generado_en="2026-12-03T06:20:00Z"),
+                                self.escribir_base(base2, "liviana_sobre_reciente.json"))
+        self.assertEqual((hoy["modo"], hoy["completo_en"]), ("liviano", "2026-12-03T01:20:00Z"))
+
+    def test_motivo_base_inservible_unitario(self):
+        ahora = act._a_utc("2026-12-03T06:00:00Z")
+        base = {"fecha": "2026-12-03", "grupos": [], "partidos": [], "generado_en": "2026-12-03T05:50:00Z",
+                "completo_en": "2026-12-02T23:50:00Z"}
+        self.assertIn("6.2 h", act.motivo_base_inservible(base, "2026-12-03", ahora))
+        self.assertIsNone(act.motivo_base_inservible(dict(base, completo_en="2026-12-03T00:10:00Z"), "2026-12-03", ahora))
+        # sin completo_en (hoy.json anterior a las dos velocidades) se usa generado_en
+        sin = {k: v for k, v in base.items() if k != "completo_en"}
+        self.assertIsNone(act.motivo_base_inservible(sin, "2026-12-03", ahora))
 
     def test_base_sin_generado_en(self):
         base = {k: v for k, v in self.base.items() if k != "generado_en"}

@@ -5,13 +5,16 @@ name: Actualizar datos NBA
 #            Reutiliza las escaleras de cuotas y los registros de partidos de la última corrida completa.
 #   COMPLETA cada 3 h: además baja las escaleras de Betano y los últimos 50 partidos de cada jugador
 #            (≈ 430 consultas a LudoProps, el servidor gratuito de un amigo: NO subir esta frecuencia).
-# Cómo se publica depende de la configuración de GitHub Pages (se detecta sola en cada corrida):
-#   * Source = «GitHub Actions» (build_type = workflow): hoy.json NO va al repositorio; el sitio se despliega desde
-#     esta corrida (artefacto de Pages) y solo se suben a git los archivos chicos (historial, resultados, calibración),
+# Cómo se publica depende de la configuración de GitHub Pages. Se detecta en cada corrida y, si no se puede detectar,
+# la corrida FALLA (no se asume nada); lo más estable es fijarla con la variable del repositorio PAGES_MODO = workflow
+# (Settings → Secrets and variables → Actions → Variables), que es como está configurado hoy el sitio:
+#   * Source = «GitHub Actions» (build_type = workflow): hoy.json y version.json NO van al repositorio; el sitio se despliega
+#     desde esta corrida (artefacto de Pages) y solo se suben a git los archivos chicos (historial, resultados, calibración),
 #     solo en las corridas completas.
-#   * Source = «Deploy from a branch» (legacy, la configuración de antes): como siempre, se sube todo docs/data a la rama,
-#     pero solo en las corridas completas; las livianas generan y no publican (para que el repositorio no crezca
-#     mientras no se cambie Pages).
+#   * Source = «Deploy from a branch» (legacy, la configuración de antes): se sube todo docs/data a la rama (hoy.json y
+#     version.json con git add -f: están en .gitignore), pero solo en las corridas completas; las livianas generan y no
+#     publican (para que el repositorio no crezca mientras no se cambie Pages).
+# Disparo externo (cron-job.org / Cloudflare Worker) para tener datos más frescos que el cron de GitHub: ver scripts/DISPARO_EXTERNO.md.
 on:
   schedule:
     - cron: "0,30 * * * *"                    # liviana
@@ -33,11 +36,16 @@ env:
 permissions:
   contents: read
 
-# Las corridas se hacen de a una (no se cancelan). GitHub guarda como máximo una en espera: si llegan varias mientras
-# corre otra, solo queda la más nueva (las livianas se pisan entre sí sin problema).
+# Dos grupos de concurrencia, uno para las completas y otro para las livianas. GitHub guarda como máximo UNA corrida en
+# espera por grupo y la nueva reemplaza a la que esperaba: con un solo grupo, una liviana podía reemplazar a una completa
+# que todavía no había arrancado (y esa completa se perdía). Ahora:
+#   * completas: de a una, sin cancelar la que corre, y la que espera solo la reemplaza otra completa;
+#   * livianas : de a una; una nueva cancela a la anterior (la nueva trae datos más frescos y no publica nada en git).
+# La expresión «es completa» repite CRON_COMPLETO (env no se puede usar acá): si se cambia el cron, cambiarlo en los tres
+# lugares (la prueba tests/test_workflow.py verifica que coincidan).
 concurrency:
-  group: actualizar-datos
-  cancel-in-progress: false
+  group: actualizar-${{ ((github.event_name == 'schedule' && github.event.schedule == '15 0,3,6,9,12,15,18,21 * * *') || (github.event_name == 'workflow_dispatch' && inputs.modo == 'completo')) && 'completo' || 'liviano' }}
+  cancel-in-progress: ${{ !((github.event_name == 'schedule' && github.event.schedule == '15 0,3,6,9,12,15,18,21 * * *') || (github.event_name == 'workflow_dispatch' && inputs.modo == 'completo')) }}
 
 jobs:
   actualizar:
@@ -71,10 +79,10 @@ jobs:
           echo "Corrida $modo (evento: $EVENTO)"
 
       - name: Pruebas
-        # incluye tests/test_modelo.py, tests/test_datos.py y tests/test_resultados.py
+        # incluye tests/test_modelo.py, test_datos.py, test_resultados.py, test_calibracion.py y test_workflow.py
         run: |
           python3 -m unittest discover -s tests
-          SKIP_DATOS_REALES=1 node --test tests/correlacion.test.js tests/sugeridas.test.js tests/app.test.js tests/calificar.test.js tests/vivo.test.js tests/asistente.test.js
+          SKIP_DATOS_REALES=1 node --test tests/*.test.js
 
       - name: Resultados y calibración
         # Solo en las completas. Califica los días anteriores (≈ 1 consulta a LudoProps por partido) y recalcula
@@ -85,25 +93,36 @@ jobs:
         run: python3 scripts/resultados.py
 
       - name: Configuración de Pages
-        # build_type = workflow (Source: GitHub Actions) o legacy (Deploy from a branch). Si no se puede consultar
-        # (sin permiso, Pages sin activar, error de red) se asume legacy, que es lo que funcionaba antes.
-        # Para forzarlo: variable del repositorio PAGES_MODO = workflow | legacy (Settings → Secrets and variables → Actions → Variables).
+        # build_type = workflow (Source: GitHub Actions) o legacy (Deploy from a branch). NO se asume nada: si no se puede
+        # consultar (error de red, sin permiso 'pages: read', Pages sin activar) se reintenta y, si sigue fallando, la corrida
+        # falla con un mensaje claro (un sitio publicado con el método equivocado es peor que una corrida fallida).
+        # Para fijarlo y no depender de la consulta: variable del repositorio PAGES_MODO = workflow | legacy
+        # (Settings → Secrets and variables → Actions → Variables).
         id: pages
         env:
           GH_TOKEN: ${{ github.token }}
           FORZADO: ${{ vars.PAGES_MODO }}
         run: |
           tipo=""
-          if [ "$FORZADO" = "workflow" ] || [ "$FORZADO" = "legacy" ]; then
+          if [ -n "$FORZADO" ]; then
+            if [ "$FORZADO" != "workflow" ] && [ "$FORZADO" != "legacy" ]; then
+              echo "::error::La variable PAGES_MODO vale «$FORZADO»: tiene que ser «workflow» o «legacy»."
+              exit 1
+            fi
             tipo="$FORZADO"
             echo "Pages: $tipo (forzado por la variable PAGES_MODO)"
           else
-            if ! tipo=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type 2>/dev/null); then
-              echo "::warning::No pude consultar la configuración de Pages (¿Pages sin activar o sin permiso 'pages: read'?): se asume legacy."
+            for intento in 1 2 3 4; do
+              if tipo=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type); then break; fi
               tipo=""
+              echo "Intento $intento de 4: no pude consultar la configuración de Pages."
+              sleep $((intento * 10))
+            done
+            if [ "$tipo" != "workflow" ] && [ "$tipo" != "legacy" ]; then
+              echo "::error::No pude saber cómo está configurado Pages (respuesta: «${tipo:-vacía}»). No se asume nada: definí la variable del repositorio PAGES_MODO = workflow (o legacy) en Settings → Secrets and variables → Actions → Variables, o revisá que Pages esté activado y que el trabajo tenga 'pages: read'."
+              exit 1
             fi
           fi
-          if [ "$tipo" != "workflow" ]; then tipo=legacy; fi
           echo "build_type=$tipo" >> "$GITHUB_OUTPUT"
           echo "Pages: $tipo"
 
@@ -112,13 +131,20 @@ jobs:
           MODO: ${{ steps.modo.outputs.modo }}
         run: |
           if [ "$MODO" = "liviano" ]; then
-            # base: el hoy.json publicado (de él salen las escaleras). Si no se puede leer, o es de otro día o tiene
-            # más de 12 h, actualizar.py hace solo una corrida completa y lo avisa.
+            # base: el hoy.json publicado (de él salen las escaleras). Si no se puede leer, es de otro día o su última
+            # corrida completa fue hace más de 6 h (completo_en), actualizar.py hace solo una corrida completa y lo avisa.
             base="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/data/hoy.json"
             python3 scripts/actualizar.py --liviano --base "$base"
           else
-            python3 scripts/actualizar.py
+            # --base: solo de referencia para los chequeos de sanidad (si no se puede leer, se omiten)
+            base="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/data/hoy.json"
+            python3 scripts/actualizar.py --base "$base"
           fi
+
+      - name: Validar hoy.json
+        # JSON.parse de Node (el mismo parser estricto que el navegador): Python escribe NaN/Infinity sin quejarse y esos
+        # valores no son JSON. Si falla, la corrida se corta acá: no se commitea ni se despliega nada.
+        run: node scripts/validar_datos.js docs/data
 
       - name: Velocidad real de los datos
         # Una corrida liviana cae a completa si no hay base: lo que cuenta para publicar es lo que quedó en hoy.json.
@@ -145,7 +171,7 @@ jobs:
           retention-days: 1
 
       - name: Publicar en el repositorio
-        # Pages por workflow: solo los archivos chicos y persistentes (historial, resultados, calibración), solo en las
+        # Pages por workflow: solo los archivos chicos y persistentes (historial, resultados, calibración y calibrador), solo en las
         # completas y solo si cambiaron. hoy.json no se sube nunca (si falla, el sitio se despliega igual).
         # Pages legacy: todo docs/data (incluido hoy.json), pero solo en las completas; las livianas no publican.
         continue-on-error: ${{ steps.pages.outputs.build_type == 'workflow' }}
@@ -164,17 +190,18 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if [ "$TIPO" = "workflow" ]; then
-            # hoy.json, si todavía está en git, queda como estaba (ya está en el artefacto): así el rebase no encuentra cambios sin guardar
-            git checkout -- docs/data/hoy.json 2>/dev/null || true
+            # hoy.json y version.json no están en git (.gitignore): van solo en el artefacto de Pages. Si algún día volvieran a
+            # estar versionados, se dejan como estaban para que el rebase no encuentre cambios sin guardar.
+            git checkout -- docs/data/hoy.json docs/data/version.json 2>/dev/null || true
             rutas=()
-            for r in docs/data/historial docs/data/resultados docs/data/calibracion.json; do
+            for r in docs/data/historial docs/data/resultados docs/data/calibracion.json docs/data/calibrador.json; do
               if [ -e "$r" ]; then rutas+=("$r"); fi
             done
             git add -A -- "${rutas[@]}"
             mensaje="Historial y calibración"
           else
             git add docs/data
-            git add -f docs/data/hoy.json          # -f: sigue subiéndose aunque esté en .gitignore
+            git add -f docs/data/hoy.json docs/data/version.json     # -f: están en .gitignore (en modo workflow no se versionan)
             mensaje="Datos actualizados"
           fi
           if git diff --cached --quiet; then

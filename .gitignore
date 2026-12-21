@@ -1,6 +1,10 @@
 __pycache__/
 *.pyc
 .DS_Store
-# hoy.json lo genera el workflow en cada corrida y se despliega directo a Pages (no se sube a git).
-# Mientras siga en git (Pages legacy) se sigue actualizando igual; para desarrollo local: python3 scripts/actualizar.py
+*.tmp
+# hoy.json y version.json los genera el workflow en cada corrida y se despliegan directo a Pages (Source = «GitHub Actions»):
+# no se versionan (la copia que había en git estaba vieja y hacía crecer el repositorio). En el modo legacy del workflow
+# (Pages desde una rama) se suben igual con «git add -f». Para desarrollo local: python3 scripts/actualizar.py
+# (o copiar docs/data/hoy.ejemplo.json a docs/data/hoy.json: son datos de ejemplo, sin red).
 docs/data/hoy.json
+docs/data/version.json

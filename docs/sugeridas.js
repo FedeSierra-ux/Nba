@@ -7,7 +7,7 @@
   'use strict';
 
   var NIVELES = [
-    { id: 'segura', nombre: 'Segura', T: 1.99, variantes: [3, 4], colores: ['verde'], pmin: 0.72, cmin: 1.30, porJuego: 1, porMercado: 2,
+    { id: 'segura', nombre: 'Segura', T: 1.99, variantes: [3, 4], colores: ['verde'], pmin: 0.68, cmin: 1.30, porJuego: 1, porMercado: 2,
       resumen: 'Solo líneas verdes de probabilidad alta, una pata por partido. Para revisar lo más seguro del día.' },
     { id: 'intermedia', nombre: 'Intermedia', T: 5, variantes: [4, 5], colores: ['verde', 'amarillo'], pmin: 0.60, cmin: 1.30, porJuego: 2, porMercado: 3,
       resumen: 'Verdes y amarillas con buen respaldo estadístico: más cuota, más riesgo.' },
