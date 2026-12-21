@@ -59,6 +59,7 @@
         rol: g.rol || null
       };
       if (g.est) o.estado_lesion = g.est;
+      if (g.est && g.est_f) o.estado_fuente = g.est_f + ' (más reciente que el reporte de LudoProps)';
       var b = bajasDe(g); if (b) o.por_bajas = b;
       if (!U.historialCompleto(g)) o.historial_corto = true;
       if (U.ventajaAlta(s.edge)) o.ventaja_muy_alta_revisar = true;
@@ -142,7 +143,7 @@
         mercados: mios.map(function (g) {
           var o = {
             mercado: g.m, mercado_nombre: nombreMercado(g.m), linea_principal: g.L, proyeccion: g.mu, promedio_temporada: g.pt, promedio_ultimos_10: g.p10,
-            ultimos_10_partidos: lista(g.ult).slice(-10), minutos_proyectados: g.min, rol: g.rol || null, estado_lesion: g.est || null, alertas: lista(g.fl).slice(0, 5),
+            ultimos_10_partidos: lista(g.ult).slice(-10), minutos_proyectados: g.min, rol: g.rol || null, estado_lesion: g.est || null, estado_fuente: g.est && g.est_f ? g.est_f + ' (más reciente que el reporte de LudoProps)' : undefined, alertas: lista(g.fl).slice(0, 5),
             linea_mas_segura: g.mejor ? g.mejor.segura : null, linea_de_mas_valor: g.mejor ? g.mejor.valor : null, linea_recomendada: g.rec,
             historial_corto: !U.historialCompleto(g),
             escalera: lista(g.pasos).map(function (s) {
@@ -400,8 +401,10 @@
   };
   function estadoJugador(g) {
     var e = g && g.est, x = e && ESTADOS[e];
-    if (!e) return { txt: 'Sin reporte', nivel: 'ok', ayuda: 'No figura en el reporte de lesiones: se lo da por sano. Confirmá la alineación antes del partido.', crudo: null };
-    return { txt: x ? x.txt : String(e), nivel: x ? x.nivel : 'medio', ayuda: x ? x.ayuda : 'Estado informado: ' + e + '.', crudo: e };
+    if (!e) return { txt: 'Sin reporte', nivel: 'ok', ayuda: 'No figura en el reporte de lesiones: se lo da por sano. Confirmá la alineación antes del partido.', crudo: null, fuente: null };
+    var fuente = g.est_f || null;
+    return { txt: x ? x.txt : String(e), nivel: x ? x.nivel : 'medio', crudo: e, fuente: fuente,
+      ayuda: (x ? x.ayuda : 'Estado informado: ' + e + '.') + (fuente ? ' Dato de ' + fuente + ', más reciente que el reporte de LudoProps.' : '') };
   }
   /* Quita tarjetas repetidas (mismas patas y líneas). */
   function unicas(tarjetas) {

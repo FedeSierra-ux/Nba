@@ -319,3 +319,21 @@ test('el prompt pide decir el estado de lesión junto al jugador', () => {
   const p = A.promptSistema(DATOS, 5);
   assert.ok(p.includes('estado_lesion') && p.includes('cuestionable') && p.includes('dudoso') && p.includes('probable'));
 });
+test('estadoJugador: si el estado lo puso ESPN (más reciente), se dice y la IA recibe la fuente', () => {
+  const e = A.estadoJugador({ est: 'Out', est_f: 'ESPN' });
+  assert.strictEqual(e.txt, 'Baja'); assert.strictEqual(e.fuente, 'ESPN'); assert.match(e.ayuda, /Dato de ESPN, más reciente que el reporte de LudoProps/);
+  assert.strictEqual(A.estadoJugador({ est: 'Out' }).fuente, null);
+  const m = mundo(), g = m.grupos.find((q) => q.j === 'Isaiah Hartenstein');
+  g.est = 'Out'; g.est_f = 'ESPN';
+  const r = A.crear(m).ejecutar('detalle_jugador', { jugador: 'Hartenstein' });
+  assert.strictEqual(r.mercados[0].estado_lesion, 'Out');
+  assert.match(r.mercados[0].estado_fuente, /ESPN/);
+});
+test('buscar_lineas: la fila trae estado_fuente cuando ESPN cambió el estado', () => {
+  const m = mundo(), g = m.grupos.find((q) => q.j === 'Isaiah Hartenstein');
+  g.est = 'Out'; g.est_f = 'ESPN';
+  const r = A.crear(m).ejecutar('buscar_lineas', { jugador: 'Hartenstein' });
+  const fila = (r.lineas || r.filas || r.resultados || [])[0];
+  assert.ok(fila, JSON.stringify(r).slice(0, 200));
+  assert.match(fila.estado_fuente, /ESPN/);
+});

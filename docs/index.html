@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <!-- Barlow + Barlow Condensed (números grandes). No bloquea el primer pintado: se aplica cuando llega; sin red, quedan las fuentes del sistema -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&amp;family=Barlow:wght@400;500;600;700&amp;display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="estilos.css?v=0.9.0">
+<link rel="stylesheet" href="estilos.css?v=0.10.0">
 <script>/* el JSON empieza a bajar ya, en paralelo con el CSS y los scripts. «no-cache» revalida con ETag (304 si no cambió) y nunca muestra datos viejos */
 window.__hoy = fetch('data/hoy.json', { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
 window.__hoy.catch(function () {});</script>
@@ -276,16 +276,16 @@ window.__hoy.catch(function () {});</script>
     </div>
   </aside>
 </main>
-<footer class="pie">NBA Semáforo v0.9.0 · <a href="#/metodo">Cómo se calcula</a> · Análisis estadístico, no garantiza resultados. Apostá con responsabilidad.</footer>
+<footer class="pie">NBA Semáforo v0.10.0 · <a href="#/metodo">Cómo se calcula</a> · Análisis estadístico, no garantiza resultados. Apostá con responsabilidad.</footer>
 <div class="sr-only" id="anuncio" aria-live="polite"></div>
-<script src="correlacion.js?v=0.9.0"></script>
-<script src="sugeridas.js?v=0.9.0"></script>
-<script src="calificar.js?v=0.9.0"></script>
-<script src="resultados.js?v=0.9.0"></script>
-<script src="apuestas.js?v=0.9.0"></script>
-<script src="vivo.js?v=0.9.0"></script>
-<script src="jugador.js?v=0.9.0"></script>
-<script src="asistente.js?v=0.9.0"></script>
-<script src="app.js?v=0.9.0"></script>
+<script src="correlacion.js?v=0.10.0"></script>
+<script src="sugeridas.js?v=0.10.0"></script>
+<script src="calificar.js?v=0.10.0"></script>
+<script src="resultados.js?v=0.10.0"></script>
+<script src="apuestas.js?v=0.10.0"></script>
+<script src="vivo.js?v=0.10.0"></script>
+<script src="jugador.js?v=0.10.0"></script>
+<script src="asistente.js?v=0.10.0"></script>
+<script src="app.js?v=0.10.0"></script>
 </body>
 </html>
