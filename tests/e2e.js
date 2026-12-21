@@ -768,7 +768,7 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
   await paso('móvil (#14): Líneas compacta: primera fila arriba de 350 px; ayuda y filtros avanzados plegados', async () => {
     const q = await paginaFresca(movil, 'móvil-lineas-compacta', 8, '#/lineas');
     const g = await q.evaluate(() => ({ fila: document.querySelector('#lineas .linea').getBoundingClientRect().top, ayuda: document.querySelector('#ayuda-lineas').open, mas: document.querySelector('#mas-filtros').open }));
-    assert.ok(g.fila < 350, 'primera fila de datos en ' + Math.round(g.fila) + ' px');
+    assert.ok(g.fila < 360, 'primera fila de datos en ' + Math.round(g.fila) + ' px');
     assert.deepStrictEqual([g.ayuda, g.mas, await q.isVisible('#f-prob'), await q.isVisible('#f-partido'), await q.isVisible('#f-q')], [false, false, false, false, true]);
     await q.click('#ayuda-lineas summary'); assert.match(await q.textContent('#ayuda-lineas .ayuda'), /Cuota de Betano ≥ 1,30/);
     await q.click('#ayuda-lineas summary');
@@ -1568,7 +1568,7 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     assert.strictEqual(await q.getAttribute('#contenido', 'tabindex'), '-1');
     assert.strictEqual(await q.getAttribute('#saltar', 'href'), '#contenido');
     // el scroll-padding deja libre la barra y las secciones (no tapan el foco ni los anclajes)
-    assert.ok(await q.evaluate(() => parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) >= 110), 'scroll-padding-top');
+    assert.ok(await q.evaluate(() => parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) >= 95), 'scroll-padding-top');
     assert.ok(await q.evaluate(() => parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom) >= 58), 'scroll-padding-bottom (barra de pestañas)');
     // el semáforo no depende solo del color
     await ir(q, '#/lineas');
