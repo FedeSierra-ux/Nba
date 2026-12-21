@@ -939,3 +939,12 @@ body[data-seccion="asistente"] { scroll-padding-bottom: 150px; }
 .cx-acc .btn { min-height: 44px; padding: 0 18px; border: 1px solid var(--borde-ctl); border-radius: var(--radio); }
 .cx-acc .btn.primario { flex: 1 1 200px; border-color: var(--acento); }
 .cx-vacia { margin: 0; color: var(--suave); }
+
+/* ===== R ===== reservas de altura para que el contenido que llega con hoy.json no empuje lo que ya está pintado (CLS) */
+#partidos:empty { min-height: 100vh; }
+@supports (height: 100svh) { #partidos:empty { min-height: 100svh; } }
+/* «Datos del … · actualizado hace …»: 2 renglones desde 375 px, 3 en pantallas más angostas (medido con el texto más largo: lesiones + escaleras) */
+#info-hoy { min-height: 2.9em; }
+@media (max-width: 374px) { #info-hoy { min-height: 4.35em; } }
+/* el rótulo «Partidos» espera a que lleguen los datos: si no, salta cuando aparece la sección de bajas (visibility:hidden no cuenta como cambio de diseño) */
+.sub-partidos:has(+ #partidos:empty) { visibility: hidden; }
