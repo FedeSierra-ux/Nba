@@ -196,7 +196,11 @@ test('conversar: bucle de herramientas, encabezados correctos y tarjetas', async
   assert.strictEqual(ult.content[0].tool_use_id, 'tu_1');
   assert.ok(JSON.parse(ult.content[0].content).ok);
   assert.strictEqual(c2.body.messages[c2.body.messages.length - 2].role, 'assistant');
-  assert.strictEqual(mensajes.length, 4);                                   // user, assistant(tool_use), user(tool_result), assistant
+  assert.strictEqual(mensajes.length, 2, 'de la pregunta ya respondida solo quedan el texto del usuario y la respuesta final');
+  assert.deepStrictEqual(mensajes.map((m) => m.role), ['user', 'assistant']);
+  assert.strictEqual(typeof mensajes[1].content, 'string');
+  assert.match(mensajes[1].content, /^Listo: \*\*2 patas\*\*\./);
+  assert.match(mensajes[1].content, /combinada con barras/, 'la IA puede retomar la combinada mostrada');
 });
 test('conversar: Haiku va sin fallbacks y un 400 por fallbacks se reintenta sin ellos', async () => {
   let n = 0;
@@ -208,7 +212,7 @@ test('conversar: Haiku va sin fallbacks y un 400 por fallbacks se reintenta sin 
 });
 test('conversar: errores de la API con mensajes en castellano y herramienta desconocida no rompe el bucle', async () => {
   await assert.rejects(A.conversar({ clave: 'mala', fetch: () => respuesta(401, { error: { message: 'invalid x-api-key' } }) }, [], 'x', mundo()), /clave de API no es válida/);
-  await assert.rejects(A.conversar({ clave: 'k', fetch: () => respuesta(429, {}) }, [], 'x', mundo()), /límite de uso/);
+  await assert.rejects(A.conversar({ clave: 'k', dormir: () => Promise.resolve(), fetch: () => respuesta(429, {}) }, [], 'x', mundo()), /límite de uso/);
   await assert.rejects(A.conversar({ clave: 'k', fetch: () => Promise.reject(new TypeError('Failed to fetch')) }, [], 'x', mundo()), /Failed to fetch/);
   let n = 0;
   const f = () => (++n === 1 ? respuesta(200, { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'a', name: 'nope', input: {} }] }) : respuesta(200, { stop_reason: 'end_turn', content: [{ type: 'text', text: 'sigo' }] }));
@@ -234,4 +238,84 @@ test('markdown escapa HTML y arma listas, negritas y tablas', () => {
   assert.ok(h.includes('<ul><li>uno</li><li>dos</li></ul>'));
   assert.ok(h.includes('<table>') && h.includes('<th>A</th>') && h.includes('<td>2</td>'));
   assert.ok(!/<a\b|href=/i.test(A.markdown('[x](javascript:alert(1))')));           // los enlaces no se convierten en <a>
+});
+
+// ------------------------------------------------------------------ v0.9: historial compacto, reintentos, barra de líneas, estado del jugador
+test('conversar: la segunda pregunta no reenvía herramientas viejas y una pregunta fallida no ensucia el historial', async () => {
+  const cuerpos = [];
+  let n = 0;
+  const f = (url, op) => {
+    const b = JSON.parse(op.body); cuerpos.push(b); n++;
+    if (n === 1) return respuesta(200, { stop_reason: 'tool_use', content: [{ type: 'thinking', thinking: 'x', signature: 's' }, { type: 'tool_use', id: 'a', name: 'partidos_del_dia', input: {} }] });
+    if (n === 2) return respuesta(200, { stop_reason: 'end_turn', content: [] });                      // respuesta vacía: no debe romper la pregunta siguiente
+    if (n === 3) return respuesta(400, { error: { message: 'algo raro' } });
+    return respuesta(200, { stop_reason: 'end_turn', content: [{ type: 'text', text: 'segunda' }] });
+  };
+  const hist = [], cfg = { clave: 'k', fetch: f, modelo: 'claude-haiku-5-5' };
+  const r1 = await A.conversar(cfg, hist, 'primera', mundo());
+  assert.strictEqual(r1.texto, 'No tengo una respuesta para eso.');
+  assert.deepStrictEqual(hist, [{ role: 'user', content: 'primera' }, { role: 'assistant', content: 'No tengo una respuesta para eso.' }]);
+  await assert.rejects(A.conversar(cfg, hist, 'tercera', mundo()), /400/);
+  assert.strictEqual(hist.length, 2, 'si falla, el historial queda como estaba');
+  const r2 = await A.conversar(cfg, hist, 'segunda', mundo());
+  assert.strictEqual(r2.texto, 'segunda');
+  const ult = cuerpos[cuerpos.length - 1].messages;
+  assert.deepStrictEqual(ult.map((m) => m.role), ['user', 'assistant', 'user']);
+  assert.ok(ult.every((m) => typeof m.content === 'string'), 'solo texto plano: nada de tool_use, thinking ni tool_result de turnos anteriores');
+  assert.strictEqual(hist.length, 4);
+});
+test('conversar: el historial se recorta y siempre empieza con un mensaje del usuario', async () => {
+  const f = () => respuesta(200, { stop_reason: 'end_turn', content: [{ type: 'text', text: 'ok' }] });
+  const hist = [];
+  for (let i = 0; i < 12; i++) await A.conversar({ clave: 'k', fetch: f }, hist, 'p' + i, mundo());
+  assert.ok(hist.length <= 16 && hist[0].role === 'user');
+  assert.strictEqual(hist[hist.length - 2].content, 'p11');
+});
+test('llamar: ante un 429 espera lo que pide la API, avisa y reintenta (hasta 2 veces)', async () => {
+  let n = 0; const esperas = [], avisos = [];
+  const f = () => {
+    n++;
+    if (n < 3) return Promise.resolve({ ok: false, status: 429, headers: { get: (k) => (k === 'retry-after' ? '7' : null) }, json: () => Promise.resolve({ error: { message: 'rate limit' } }) });
+    return respuesta(200, { stop_reason: 'end_turn', content: [{ type: 'text', text: 'listo' }] });
+  };
+  const r = await A.conversar({ clave: 'k', fetch: f, dormir: (ms) => { esperas.push(ms); return Promise.resolve(); } }, [], 'x', mundo(), { espera: (s) => avisos.push(s) });
+  assert.strictEqual(r.texto, 'listo');
+  assert.deepStrictEqual(esperas, [7000, 7000]);
+  assert.deepStrictEqual(avisos, [7, 7]);
+  n = 0;
+  const siempre = () => { n++; return respuesta(429, { error: { message: 'tokens per minute' } }); };
+  await assert.rejects(A.conversar({ clave: 'k', fetch: siempre, dormir: () => Promise.resolve() }, [], 'x', mundo()), /límite de uso.*Detalle: tokens per minute/);
+  assert.strictEqual(n, 3, 'un intento y dos reintentos');
+});
+test('escalera: solo pasos con cuota, de la línea más baja a la más alta', () => {
+  const g = { pasos: [{ L: 10.5, cu: 2, p: 0.5, c: 'rojo' }, { L: 6.5, cu: 1.3, p: 0.8, c: 'verde' }, { L: 8.5, cu: null, p: 0.6, c: 'verde' }, { L: 9.5, cu: 1.6, p: 0.65, c: 'amarillo' }] };
+  assert.deepStrictEqual(A.escalera(g).map((s) => s.L), [6.5, 9.5, 10.5]);
+  assert.deepStrictEqual(A.escalera(null), []);
+});
+test('totales: la cuota es el producto, sube con la línea y baja la probabilidad; con correlación', () => {
+  const m = mundo();
+  const g = m.grupos.find((x) => x.j === 'Kenrich Williams');
+  const bajo = A.totales([{ g, s: g.pasos[0] }], Corr), alto = A.totales([{ g, s: g.pasos[1] }], Corr);
+  assert.ok(Math.abs(bajo.cuota - 1.35) < 1e-9 && Math.abs(alto.cuota - 1.9) < 1e-9);
+  assert.ok(alto.p < bajo.p && alto.cuota > bajo.cuota);
+  const h = m.grupos.find((x) => x.j === 'Isaiah Hartenstein');
+  const dos = A.totales([{ g, s: g.pasos[1] }, { g: h, s: h.pasos[0] }], Corr);
+  assert.ok(Math.abs(dos.cuota - 1.9 * 1.55) < 1e-9);
+  assert.ok(dos.p > 0 && dos.p < alto.p && dos.uno >= 2);
+  assert.deepStrictEqual(A.totales([], Corr), { cuota: null, p: null, indep: null, corr: 0, uno: null });
+});
+test('estadoJugador: cuestionable, dudoso, probable, baja y sin reporte', () => {
+  assert.strictEqual(A.estadoJugador({ est: 'Questionable' }).txt, 'Cuestionable');
+  assert.strictEqual(A.estadoJugador({ est: 'Questionable' }).nivel, 'medio');
+  assert.strictEqual(A.estadoJugador({ est: 'Doubtful' }).txt, 'Dudoso');
+  assert.strictEqual(A.estadoJugador({ est: 'Doubtful' }).nivel, 'alto');
+  assert.strictEqual(A.estadoJugador({ est: 'Probable' }).nivel, 'bajo');
+  assert.strictEqual(A.estadoJugador({ est: 'Out' }).txt, 'Baja');
+  assert.strictEqual(A.estadoJugador({ est: 'Algo Nuevo' }).txt, 'Algo Nuevo');
+  const s = A.estadoJugador({ est: null });
+  assert.strictEqual(s.txt, 'Sin reporte'); assert.strictEqual(s.nivel, 'ok'); assert.strictEqual(s.crudo, null);
+});
+test('el prompt pide decir el estado de lesión junto al jugador', () => {
+  const p = A.promptSistema(DATOS, 5);
+  assert.ok(p.includes('estado_lesion') && p.includes('cuestionable') && p.includes('dudoso') && p.includes('probable'));
 });
