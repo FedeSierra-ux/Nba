@@ -313,7 +313,7 @@ test('estadoJugador: cuestionable, dudoso, probable, baja y sin reporte', () => 
   assert.strictEqual(A.estadoJugador({ est: 'Out' }).txt, 'Baja');
   assert.strictEqual(A.estadoJugador({ est: 'Algo Nuevo' }).txt, 'Algo Nuevo');
   const s = A.estadoJugador({ est: null });
-  assert.strictEqual(s.txt, 'Sin reporte'); assert.strictEqual(s.nivel, 'ok'); assert.strictEqual(s.crudo, null);
+  assert.strictEqual(s.txt, 'Sin lesión reportada'); assert.strictEqual(s.nivel, 'ok'); assert.strictEqual(s.crudo, null);
 });
 test('el prompt pide decir el estado de lesión junto al jugador', () => {
   const p = A.promptSistema(DATOS, 5);

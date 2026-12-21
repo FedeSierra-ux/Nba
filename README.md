@@ -2,7 +2,53 @@
 
 Página que toma las líneas de jugadores NBA del día, las cruza con spread, riesgo de blowout, back-to-back y lesiones, y les pone un **semáforo de riesgo**. Permite armar combinadas pata por pata viendo la cuota y la probabilidad en vivo.
 
-**Versión 0.10.0**
+**Versión 0.11.0**
+
+## Novedades de la 0.11.0: probabilidades calibradas, pantallas más claras y una sola tarjeta de combinada
+
+### Datos y modelo
+- **Probabilidades calibradas con tus propios resultados.** La `p` que se publica ya no es la mezcla cruda (55% acierto ponderado + 45% proyección) sino esa cifra calibrada: `logit(p) = a + b·logit(pi) + c·(logit(p_crudo) − logit(pi))`, con `pi` la probabilidad de Betano sin margen. Se contrae hacia la casa (el modelo agregaba poco) y se corrige el margen de las líneas altas.
+  - Con los datos del 2 al 20/12 (41.066 líneas): Brier 0,2117 → 0,2082 (casa 0,2087); fuera de muestra, 0,2121 → 0,2090. Verde: esperado 67,5% vs real 61,6% pasó a 65,7% vs 64,0%.
+  - **El ROI sigue en torno a −8%**: las probabilidades son honestas, pero el modelo no tiene ventaja real sobre Betano. Hay menos líneas verdes y amarillas, y la Segura de Sugeridas pide ≥ 68% (antes 72%).
+  - Los parámetros viven en `docs/data/calibrador.json`; los reajusta `scripts/resultados.py` en cada corrida completa (mínimo 5.000 líneas; si no, valores por defecto de `scripts/calibrador.py`). `calibracion.json` suma el bloque `calibrador` con el antes/después.
+- **Margen de la casa**: el overround de la línea principal (≈ 1,08) no es el de toda la escalera; crece con la altura de la línea (≈ 1,15 una línea arriba, ≈ 1,28 cuatro arriba). La calibración lo corrige; la fórmula de `pi` no cambió.
+- **Lado «menos»**: su `p` es `1 − p` del «más» ya calibrada, y su color no puede ser más verde que esa `p`.
+- **`hoy.json` siempre válido**: se escribe con `allow_nan=False`, se descartan filas/líneas/grupos con NaN, y antes de escribir `actualizar.py` corta con código 3 (sin tocar nada) si hay cuotas pero ningún grupo, si fallaron más del 30% de las fichas o si quedan menos del 50% de los grupos de la base del mismo día. El workflow valida además con `node scripts/validar_datos.js` antes de desplegar. Escritura atómica.
+- **`version.json`** (≈ 150 B, junto a `hoy.json`): la página lo consulta cada 10 min para avisar «hay datos nuevos» sin bajar todo `hoy.json` (con fallback).
+- **Historial liviano**: `historial/<fecha>.lite.json` (≈ 5 KB en vez de ≈ 1 MB) con lo que usa Resultados; la página cae al completo si falta.
+- **Corrida liviana**: la edad de la base se mide por `completo_en` (máximo 6 h; antes 12 h sobre `generado_en`).
+- **Workflow y CI**: `.github/workflows/ci.yml` corre Python y Node en cada PR (el e2e de Playwright sigue a mano). `actualizar.yml` ya no asume «legacy» si no puede consultar Pages: reintenta y falla con un mensaje claro; se puede fijar con la variable del repo `PAGES_MODO` (`workflow` o `legacy`). Las corridas completas y las livianas tienen concurrencia separada.
+- **`hoy.json` fuera de git** (lo genera el workflow y va a Pages). Para trabajar en local: `python3 scripts/actualizar.py`, o copiar `docs/data/hoy.ejemplo.json` a `docs/data/hoy.json`.
+- **Disparo externo para datos más frescos** (`scripts/DISPARO_EXTERNO.md`): el cron de GitHub corre ≈ 4,9 veces por día (mediana de antigüedad 3 h). La guía explica cómo llamar cada 15 min a `workflow_dispatch` con un token fine-grained. Requiere que el dueño cree el token y la cuenta; no está activado.
+
+### Pantallas
+- **Partidos**: franja resumen (partidos, líneas verdes, top 3 del día, acceso a la IA); cada tarjeta cuenta sus líneas verdes, explica el riesgo de paliza en simple y es clickeable entera. La explicación de las bajas quedó plegada.
+- **Líneas**: ayuda plegada, partido y probabilidad dentro de «Más filtros», **una fila por jugador** con «+N líneas», y las filas «revisá» ya no encabezan el orden por ventaja. Filtro «Ocultar dudosos y bajas».
+- **Guía de inicio** de 3 pasos (descartable) y **glosario** (semáforo, cuota, ventaja, paliza, Brier, ROI…) en «Cómo se calcula».
+- **Navegación y encabezado**: «Más» agrupado (Herramientas, Lo mío, Ayuda); mini-barra móvil de 44 px con punto de frescura; en escritorio una sola barra fija y la columna «Mi combinada» se oculta mientras está vacía.
+
+### Combinada y apuestas
+- **Una sola tarjeta con barra por línea** en Armá tu combinada, Sugeridas, Mi combinada y la IA (`docs/tarjeta.js`). Si el jugador tiene una sola línea publicada dice «única línea publicada».
+- **Veredicto honesto**: la combinada no es verde con ventaja > 50% ni con el mismo jugador en 3 patas o más; los avisos graves salen primero.
+- **Acierto real** junto al semáforo y en cada sugerida («Segura: 5 de 25 (20%)»); con muestra chica solo dice «muestra chica».
+- Mi combinada deja fijos arriba cuota, probabilidad, ventaja y semáforo. Al cargar una sugerida o de la IA con patas armadas pregunta Reemplazar / Sumar / Cancelar, con «Deshacer». Aviso al agregar una pata (respeta «reducir movimiento»).
+- **Un único «Registrar apuesta»**, sin cuadros del navegador; registrar dos veces lo mismo no duplica. Tu combinada del día anterior queda en «Combinadas guardadas» («sin registrar») y las apuestas abiertas se siguen en vivo pasada la medianoche ET.
+- **Estados unificados** en español (Cuestionable, Dudoso, Probable, Día a día, Baja, «Sin lesión reportada») en filas, ticket, jugador e IA.
+
+### Visual y accesibilidad
+- Semáforo con glifos (✓ ! ✕): ya no depende solo del color. Verde sólido solo para la acción principal; cuota y probabilidad de cada pata con el color de su semáforo. Tokens de altura/radio/tamaño; insignias ≥ 11 px.
+- Estados vacíos con acción (Reintentar, Limpiar filtros, Ir a Líneas, Ver sugeridas), esqueletos de carga, Resultados con titular y miles en es-AR, Sugeridas con las «no se pudo armar» al final, panel de clave de la IA compacto.
+- Accesibilidad: enlace «Saltar al contenido», `h1`, `scroll-padding` para las barras fijas, contraste forzado, objetivos de 44 px en pantallas táctiles, barras del gráfico del jugador con teclado, avisos acotados para lectores de pantalla en la barra de la IA, `lang="en"` en términos en inglés.
+
+### Rendimiento
+- El salto de diseño al cargar (CLS) bajó de ~0,14–0,27 a ~0,01. El pedido de `hoy.json` arranca antes que el CSS y las fuentes; Sugeridas se calcula con el navegador libre; al cambiar L5/L10/L20 solo se repinta esa columna. Fuentes: 3 archivos en vez de 5 (el peso 600 se ve como 700) y `preconnect` a `cdn.nba.com`.
+- No hecho (requiere decisión): miniaturas propias de fotos, minificado/bundle, service worker/offline, CDN.
+
+### Claves de `localStorage` (por navegador, todo queda en el dispositivo)
+`nba_semaforo_ticket_v2` (combinada en armado), `nba_semaforo_guardadas_v2` (guardadas), `nba_semaforo_nombres_v1`, `nba_semaforo_acierto_v1` (ventana de acierto), `nba_semaforo_apuestas_v1` (Mis apuestas), `nba_semaforo_casa_v1`, `nba_semaforo_guia_v1` (guía de inicio descartada) y `nba_semaforo_ia_v1` (clave y modelo de la IA).
+
+### Pruebas
+`python3 -m unittest discover -s tests` y `SKIP_DATOS_REALES=1 node --test tests/*.test.js`; el e2e (`tests/e2e.js`, Playwright) se corre a mano.
 
 ## Novedades de la 0.10.0: estado de los jugadores cruzado con ESPN
 

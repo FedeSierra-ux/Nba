@@ -8,7 +8,9 @@ que todavía no tenga resultados completos, baja de LudoProps:
 y escribe docs/data/resultados/<fecha>.json. Revisa como mucho los últimos 7 días por corrida y reintenta
 los días incompletos en las corridas siguientes.
 
-Después recalcula docs/data/calibracion.json con todos los días calificados.
+Después recalcula docs/data/calibracion.json con todos los días calificados, reajusta la calibración de las
+probabilidades del modelo (scripts/calibrador.py → docs/data/calibrador.json, que lee scripts/actualizar.py) y genera
+docs/data/historial/<fecha>.lite.json: la versión chica de cada foto con lo único que necesita la sección Resultados.
 
 Reglas de calificación (todas las líneas son «más de»):
   * gana si el valor supera la línea; con líneas x,5 no hay empate. Con una línea entera, el empate se anula
@@ -27,6 +29,9 @@ Solo usa la librería estándar de Python (>= 3.9).
 """
 import argparse, datetime as dt, glob, json, math, os, sys, time, urllib.parse, urllib.request
 from zoneinfo import ZoneInfo
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))     # con «python -I» el directorio del script no entra solo
+import calibrador                                                   # noqa: E402
 
 LUDO = "https://ludoprops.com/api/"
 UA = "NbaSemaforo/1.0 (uso personal; consultas espaciadas)"
@@ -160,6 +165,7 @@ def calibracion(dias, actualizado=None):
     esc_roi = {c: Apuesta() for c in COLORES}
     brier_m = brier_k = 0.0
     n_brier = 0
+    filas_cal = []                       # (fecha, pi, p_crudo, y) de la escalera: material de calibrador.py
     sug = {k: {"apuesta": Apuesta(), "perdidas": 0, "con_anuladas": 0, "suma_p": 0.0, "n_p": 0} for k in NIVELES}
     fechas = []
     for fecha, foto, res in sorted(dias, key=lambda d: d[0]):
@@ -188,6 +194,8 @@ def calibracion(dias, actualizado=None):
                 if x.get("cu"):
                     esc_roi[x["c"]].sumar(r, x["cu"])
             esc_tramo[tramo(x["p"])].sumar(x["p"], r)
+            if r != ANULADA and x.get("pi") is not None and x.get("pe") is not None and x.get("pp") is not None:
+                filas_cal.append((fecha, x["pi"], calibrador.p_crudo(x["pe"], x["pp"]), 1.0 if r == GANADA else 0.0))
         for c in foto.get("sugeridas") or []:
             if c.get("id") not in sug:
                 continue
@@ -233,7 +241,85 @@ def calibracion(dias, actualizado=None):
             "roi": {c: v.dict() for c, v in esc_roi.items()},
         },
         "sugeridas": sugeridas,
+        "calibrador": bloque_calibrador(filas_cal),
     }
+
+
+def bloque_calibrador(filas_cal):
+    """Reajusta la calibración (calibrador.ajustar) con las líneas de la escalera calificadas y mide qué tanto mejora.
+    filas_cal: [(fecha, pi, p_crudo, y)]. Devuelve el bloque «calibrador» de calibracion.json:
+      a, b, c, origen ('resultados' si hubo líneas suficientes; si no, los valores por defecto), n y los Brier
+      (crudo = modelo sin calibrar, calibrado, casa = pi) dentro de la muestra y fuera de ella (se ajusta con los
+      primeros 2/3 de los días y se mide en el último tercio, que el ajuste no vio)."""
+    filas = [(pi, pc, y) for _, pi, pc, y in filas_cal]
+    ajuste = calibrador.ajustar(filas)
+    usados = ajuste or dict(calibrador.DEFECTO)
+    dias = sorted({f for f, _, _, _ in filas_cal})
+    out = {"origen": "resultados" if ajuste else "defecto", "n": len(filas), "dias": len(dias),
+           "min_filas": calibrador.MIN_FILAS,
+           "a": _r(usados["a"]), "b": _r(usados["b"]), "c": _r(usados["c"]),
+           "dentro_de_muestra": calibrador.metricas(filas, usados)}
+    if len(dias) >= 6:
+        corte = dias[len(dias) * 2 // 3]
+        ent = [(pi, pc, y) for f, pi, pc, y in filas_cal if f < corte]
+        sal = [(pi, pc, y) for f, pi, pc, y in filas_cal if f >= corte]
+        aj = calibrador.ajustar(ent)
+        if aj and sal:
+            out["fuera_de_muestra"] = dict(calibrador.metricas(sal, aj), entrenado_con=len(ent), corte=corte)
+    return out
+
+
+# =========================================================================== versión liviana del historial
+# Lo único que lee docs/resultados.js de una foto (cargarDia/pintarDia):
+#   * las combinadas sugeridas (con sus patas: id, gid, m, per, L, cu, p);
+#   * las líneas principales VERDES (id, nombre, equipo, partido, mercado, línea, p y color);
+#   * el nombre y el equipo de cada jugador de las patas sugeridas (solo id, j, eq y gid: sin «c», no cuentan como verdes).
+# La escalera entera y el resto de las líneas principales (casi todo el archivo) no se usan.
+CLAVES_LINEA_LITE = ("id", "j", "eq", "gid", "m", "per", "L", "p", "c")
+
+
+def foto_liviana(foto):
+    """Foto del historial reducida a lo que usa la sección Resultados (menos del 2 % del tamaño)."""
+    lineas = foto.get("lineas") or []
+    sug = foto.get("sugeridas") or []
+    en_patas = {l.get("id") for c in sug if isinstance(c, dict) for l in c.get("legs") or [] if isinstance(l, dict)}
+    verdes = [x for x in lineas if x.get("c") == "verde" and not x.get("per")]
+    ids_verdes = {x.get("id") for x in verdes}
+    out_lineas = [{k: x.get(k) for k in CLAVES_LINEA_LITE if k in x} for x in verdes]
+    vistos = set()
+    for x in lineas:                      # nombre y equipo de quienes están en una pata sugerida y no son verdes
+        i = x.get("id")
+        if i in en_patas and i not in ids_verdes and i not in vistos:
+            vistos.add(i)
+            out_lineas.append({k: x.get(k) for k in ("id", "j", "eq", "gid") if k in x})
+    out = {"fecha": foto.get("fecha"), "lineas": out_lineas}
+    if "sugeridas" in foto:
+        out["sugeridas"] = foto["sugeridas"]
+    return out
+
+
+def generar_livianas(dir_hist):
+    """Escribe historial/<fecha>.lite.json de cada foto (solo si cambió, para no ensuciar git). Devuelve cuántas escribió."""
+    n = 0
+    for ruta in sorted(glob.glob(os.path.join(dir_hist, "*.json"))):
+        if ruta.endswith(".lite.json"):
+            continue
+        foto = leer(ruta)
+        if not isinstance(foto, dict):
+            continue
+        destino = ruta[:-5] + ".lite.json"
+        txt = json.dumps(foto_liviana(foto), ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+        try:
+            with open(destino, encoding="utf-8") as fh:
+                if fh.read() == txt:
+                    continue
+        except OSError:
+            pass
+        with open(destino + ".tmp", "w", encoding="utf-8") as fh:
+            fh.write(txt)
+        os.replace(destino + ".tmp", destino)
+        n += 1
+    return n
 
 
 # =========================================================================== armado del día (sin red)
@@ -367,6 +453,8 @@ def main():
 
     fotos = {}
     for ruta in sorted(glob.glob(os.path.join(dir_hist, "*.json"))):
+        if ruta.endswith(".lite.json"):
+            continue
         fecha = os.path.basename(ruta)[:-5]
         try:
             d = dt.date.fromisoformat(fecha)
@@ -407,6 +495,16 @@ def main():
             dias.append((fecha, foto, res))
     cal = calibracion(dias)
     escribir(os.path.join(a.datos, "calibracion.json"), cal)
+    cb = cal["calibrador"]
+    if cb["origen"] == "resultados":            # con pocas líneas no se escribe: actualizar.py usa los valores por defecto
+        escribir(os.path.join(a.datos, calibrador.NOMBRE_ARCHIVO),
+                 {"actualizado": cal["actualizado"], "a": cb["a"], "b": cb["b"], "c": cb["c"], "n": cb["n"], "dias": cb["dias"]})
+    print(f"calibrador ({cb['origen']}, {cb['n']} líneas): a={cb['a']} b={cb['b']} c={cb['c']}; Brier crudo "
+          f"{cb['dentro_de_muestra']['brier']['crudo']} → calibrado {cb['dentro_de_muestra']['brier']['calibrado']} "
+          f"(casa {cb['dentro_de_muestra']['brier']['casa']})")
+    n_lite = generar_livianas(dir_hist)
+    if n_lite:
+        print(f"historial liviano: {n_lite} archivo(s) escritos")
     lc = cal["lineas"]["por_color"]
     print(f"calibración: {len(cal['dias'])} días; líneas principales " +
           ", ".join(f"{c} {v['aciertos']}/{v['n']}" for c, v in lc.items()) +

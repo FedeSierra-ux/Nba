@@ -14,7 +14,10 @@ const path = require('node:path');
 
 const BASE = `http://localhost:${process.env.PORT || 8783}/`;
 const SHOTS = process.env.SHOTS || '';
-const DATOS = JSON.parse(fs.readFileSync(path.join(__dirname, '../docs/data/hoy.json'), 'utf8'));
+// hoy.json no está en git (lo genera el workflow): sin él se usa el de ejemplo (docs/data/hoy.ejemplo.json), copiado a hoy.json (ignorado por git)
+const RUTA_HOY = path.join(__dirname, '../docs/data/hoy.json');
+if (!fs.existsSync(RUTA_HOY)) { fs.copyFileSync(path.join(__dirname, '../docs/data/hoy.ejemplo.json'), RUTA_HOY); console.log('docs/data/hoy.json no existía: se copió hoy.ejemplo.json'); }
+const DATOS = JSON.parse(fs.readFileSync(RUTA_HOY, 'utf8'));
 const CL_TICKET = 'nba_semaforo_ticket_v2', CL_GUARDADAS = 'nba_semaforo_guardadas_v2', CL_ACIERTO = 'nba_semaforo_acierto_v1';
 const U = require('../docs/app.js');
 // lo mismo que la página: sin oreb/dreb y sin líneas que paguen menos de 1,30 (con la recomendada recalculada)
@@ -32,7 +35,7 @@ const numAR = (t) => parseFloat(String(t).replace(/[^\d,]/g, '').replace(',', '.
 const clon = () => JSON.parse(JSON.stringify(DATOS));
 const gkey = (g) => g.id + '|' + g.m + '|' + (g.per || '');
 
-let ok = 0; const fallas = [];
+let ok = 0; const fallas = []; const DIALOGOS = [];
 // SOLO=expresión corre solo los pasos cuyo título coincide (para depurar; algunos pasos dependen de los anteriores).
 // DETALLE=1 muestra el error completo.
 async function paso(nombre, fn) {
@@ -47,14 +50,19 @@ async function paso(nombre, fn) {
 const esPrincipal = (g) => PRINCIPALES.includes(g.m) && !g.per;
 const TODOS = () => true;
 // cantidad esperada de jugadores con probabilidad mínima numérica (la misma regla que elegirPaso), con el chip de mercado «grupo»
+// F-flujo: la lista agrupa por jugador (una fila por jugador, el resto de sus líneas en «+N líneas»): el contador cuenta jugadores
 const esperados = (minP, colores = ['verde', 'amarillo'], filtro = () => true, grupo = esPrincipal) =>
-  GRUPOS.filter(grupo).filter(filtro).filter((g) => g.pasos.some((s) => colores.includes(s.c) && s.p >= minP)).length;
+  new Set(GRUPOS.filter(grupo).filter(filtro).filter((g) => g.pasos.some((s) => colores.includes(s.c) && s.p >= minP)).map((g) => g.id)).size;
+// filas «líder» (visibles) de Líneas, sin las que están plegadas en «+N líneas»
+const LID = '#lineas .linea:not(.jug-resto .linea)';
+// pata N (1, 2…) de Líneas entre las filas visibles
+const FILA = (n) => `#lineas .linea >> visible=true >> nth=${n - 1}`
 
 async function nuevaPagina(ctx, errores, etiqueta) {
   const p = await ctx.newPage();
   p.on('pageerror', (e) => errores.push(etiqueta + ' pageerror: ' + e.message));
   p.on('console', (m) => { if (m.type() === 'error') errores.push(etiqueta + ' console: ' + m.text()); });
-  p.on('dialog', (d) => d.accept(d.type() === 'prompt' ? 'Prueba <b>e2e</b>' : undefined));
+  p.on('dialog', (d) => { DIALOGOS.push(d.type() + ': ' + d.message().slice(0, 60)); d.accept(d.type() === 'prompt' ? 'Prueba <b>e2e</b>' : undefined); });
   return p;
 }
 // Carga nueva de la página (un goto que solo cambia el hash no recarga: se pasa por about:blank).
@@ -63,11 +71,14 @@ const ir = async (p, hash = '') => {
   await p.waitForFunction(() => !/Cargando/.test(document.querySelector('#info-actualizado').textContent));
 };
 const abrirMasFiltros = (p) => p.evaluate(() => { document.querySelector('#mas-filtros').open = true; });
+// v0.11: «Partido» y «Probabilidad mínima» viven dentro de «Más filtros» (plegado en el celular)
+const selMas = async (p, sel, v) => { await abrirMasFiltros(p); return p.selectOption(sel, v); };
 const esperar = (p, ms = 120) => p.waitForTimeout(ms);
 // sin fuentes de Google ni ESPN: nunca sale a internet
 async function rutasBase(ctx, fotos = 'png') {
   await ctx.route(FUENTES, (r) => r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
   await ctx.route(ESPN_RE, (r) => r.fulfill({ json: espnEstado('pre') }));
+  await ctx.route('**/data/version.json', (r) => r.fulfill({ json: { generado_en: DATOS.generado_en } }));   // la vigilancia mira este archivito (no está en git)
   if (fotos === 'png') await ctx.route(FOTOS, (r) => r.fulfill({ status: 200, contentType: 'image/png', body: PNG }));
   else await ctx.route(FOTOS, (r) => r.fulfill({ status: 404, contentType: 'text/plain', body: 'no' }));
 }
@@ -76,7 +87,7 @@ const st = (p) => p.evaluate(() => ({
   hash: location.hash, titulo: document.title, seccion: document.body.dataset.seccion,
   visibles: [...document.querySelectorAll('.vista')].filter((e) => !e.hidden).map((e) => e.dataset.vista),
   actual: (document.querySelector('#nav-secciones [aria-current="page"]') || {}).dataset?.vista,
-  filas: document.querySelectorAll('#lineas .linea').length, contador: document.querySelector('#contador').textContent,
+  filas: [...document.querySelectorAll('#lineas .linea')].filter((e) => !e.closest('.jug-resto')).length, contador: document.querySelector('#contador').textContent,
   foco: document.activeElement && (document.activeElement.id || document.activeElement.tagName),
   patas: +document.querySelector('#ticket-n').textContent, badge: document.querySelector('#tab-ticket').hidden ? 0 : +document.querySelector('#tab-ticket-n').textContent,
   ancho: document.documentElement.scrollWidth, anuncio: document.querySelector('#anuncio').textContent,
@@ -84,8 +95,19 @@ const st = (p) => p.evaluate(() => ({
 }));
 const ticketGuardado = (p) => p.evaluate((k) => JSON.parse(localStorage.getItem(k) || 'null'), CL_TICKET);
 const numContador = (s) => parseInt(s.contador, 10);
+// «Guardar para después»: formulario chico en la página (sin window.prompt)
+async function guardarConNombre(p, nombre) {
+  await p.click('#t-guardar'); await esperar(p, 80);
+  await p.fill('#t-guardar-nombre', nombre); await p.click('#t-guardar-form button[type="submit"]'); await esperar(p);
+}
 async function captura(p, nombre) { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: path.join(SHOTS, nombre + '.png') }); } }
-async function sinScrollHorizontal(p, donde) { const w = await p.evaluate(() => document.documentElement.scrollWidth); assert.ok(w <= 390, `${donde}: scrollWidth ${w} > 390`); }
+async function sinScrollHorizontal(p, donde) {
+  const w = await p.evaluate(() => document.documentElement.scrollWidth);
+  if (w > 390) {
+    const quien = await p.evaluate(() => { const out = []; document.querySelectorAll('body *').forEach((e) => { if (getComputedStyle(e).display === 'none') return; const d = e.style.display; e.style.display = 'none'; if (document.documentElement.scrollWidth <= 390) { out.push(e.tagName + '.' + e.className + '#' + e.id); if (out.length > 4) out.shift(); } e.style.display = d; }); return out; });
+    assert.fail(`${donde}: scrollWidth ${w} > 390 (${quien.join(' | ')})`);
+  }
+}
 
 // ---------------------------------------------------------------- v0.6: fixtures (tests/fixtures) servidas con page.route
 const FX = (f) => JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', f), 'utf8'));
@@ -100,6 +122,7 @@ const espnEstado = (estado) => {                                   // el resumen
 async function rutasResultados(q) {
   await q.route('**/data/calibracion.json', (r) => r.fulfill({ json: FX('calibracion.json') }));
   await q.route('**/data/historial/2026-11-12.json', (r) => r.fulfill({ json: FX('historial/2026-11-12.json') }));
+  await q.route('**/data/historial/2026-11-12.lite.json', (r) => r.fulfill({ json: FX('historial/2026-11-12.lite.json') }));   // la versión liviana que usa Resultados
   await q.route('**/data/resultados/2026-11-12.json', (r) => r.fulfill({ json: FX('resultados/2026-11-12.json') }));
 }
 const apuestasGuardadas = (p) => p.evaluate((k) => JSON.parse(localStorage.getItem(k) || '[]'), CL_APUESTAS);
@@ -140,7 +163,7 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
       assert.strictEqual(s.foco, { lineas: 'h-lineas', sugeridas: 'h-sug', combinada: 'h-ticket', partidos: 'h-partidos' }[v]);
       await sinScrollHorizontal(p, v);
     }
-    assert.ok(await p.locator('#sug-dia .comb').count() >= 1, 'sugeridas pintadas');
+    assert.ok(await p.locator('#sug-dia .cx').count() >= 1, 'sugeridas pintadas');
   });
 
   await paso('móvil: secciones por hash y botón Atrás', async () => {
@@ -160,7 +183,8 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
   await paso('móvil: tarjeta de partido → Líneas filtradas; Atrás vuelve con la tarjeta marcada', async () => {
     await ir(p);
     const gid = DATOS.partidos[3].gid;
-    await p.evaluate(() => scrollTo(0, 700)); await esperar(p, 80);
+    await p.evaluate((g) => { const r = document.querySelector(`.partido[data-gid="${g}"]`).getBoundingClientRect(); scrollTo(0, scrollY + r.top - 160); }, gid); await esperar(p, 80);
+    const y0 = await p.evaluate(() => scrollY); assert.ok(y0 > 300, 'la tarjeta está bien abajo: ' + y0);
     await p.click(`.partido[data-gid="${gid}"] .p-sel`); await esperar(p, 250);
     let s = await st(p);
     assert.strictEqual(s.hash, '#/lineas?partido=' + gid);
@@ -172,10 +196,10 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     s = await st(p);
     assert.deepStrictEqual(s.visibles, ['partidos']);
     assert.ok(await p.locator(`.partido.sel[data-gid="${gid}"]`).count() === 1);
-    assert.ok(Math.abs(await p.evaluate(() => scrollY) - 700) < 5, 'conserva el scroll');
+    assert.ok(Math.abs(await p.evaluate(() => scrollY) - y0) < 5, 'conserva el scroll');
     await p.click('#nav-secciones a[data-vista="lineas"]'); await esperar(p);
     assert.strictEqual(await p.inputValue('#f-partido'), gid, 'la pestaña recuerda el partido');
-    await p.selectOption('#f-partido', ''); await esperar(p);
+    await selMas(p, '#f-partido', ''); await esperar(p);
     s = await st(p);
     assert.strictEqual(s.hash, '#/lineas');
     assert.strictEqual(numContador(s), esperados(MIN_P));
@@ -184,22 +208,22 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
   await paso('móvil: filtros (probabilidad, semáforo, grupos, búsqueda con tildes, partido, más filtros)', async () => {
     await ir(p, '#/lineas');
     assert.strictEqual(numContador(await st(p)), esperados(MIN_P));
-    await p.selectOption('#f-prob', '0.55'); await esperar(p);
+    await selMas(p, '#f-prob', '0.55'); await esperar(p);
     assert.strictEqual(numContador(await st(p)), esperados(0.55));
     await p.click('#f-color [data-c="rojo"]'); await esperar(p);
     assert.strictEqual(numContador(await st(p)), esperados(0.55, ['verde', 'amarillo', 'rojo']));
     assert.strictEqual(await p.getAttribute('#f-color [data-c="rojo"]', 'aria-pressed'), 'true');
     // Recomendada: contadores = lista (cada jugador cuenta una vez, por el color de su línea recomendada)
-    await p.selectOption('#f-prob', 'rec'); await esperar(p);
+    await selMas(p, '#f-prob', 'rec'); await esperar(p);
     const n = await p.evaluate(() => ['verde', 'amarillo', 'rojo'].map((c) => +document.querySelector('#n-' + c).textContent));
-    assert.strictEqual(numContador(await st(p)), n[0] + n[1] + n[2]);
     assert.strictEqual(n[0] + n[1] + n[2], GRUPOS.filter(esPrincipal).length);
+    assert.strictEqual(numContador(await st(p)), new Set(GRUPOS.filter(esPrincipal).map((g) => g.id)).size, 'el contador cuenta jugadores');
     await p.click('#f-color [data-c="verde"]'); await p.click('#f-color [data-c="amarillo"]'); await esperar(p);
-    assert.strictEqual(numContador(await st(p)), n[2], 'solo rojo: la lista coincide con el contador rojo');
+    assert.ok(numContador(await st(p)) > 0 && numContador(await st(p)) <= n[2], 'solo rojo: jugadores con una línea recomendada roja (≤ filas rojas)');
     assert.ok(await p.evaluate(() => [...document.querySelectorAll('#lineas .linea')].every((e) => e.classList.contains('c-rojo'))));
     // vuelve a lo de arranque: verde y amarillo, 60 %
     await p.click('#f-color [data-c="verde"]'); await p.click('#f-color [data-c="amarillo"]'); await p.click('#f-color [data-c="rojo"]');
-    await p.selectOption('#f-prob', '0.60'); await esperar(p);
+    await selMas(p, '#f-prob', '0.60'); await esperar(p);
     assert.deepStrictEqual(await p.$$eval('#f-color .sem', (b) => b.map((x) => x.getAttribute('aria-pressed'))), ['true', 'true', 'false']);
     assert.strictEqual(numContador(await st(p)), esperados(MIN_P));
     // grupos: arranca en «Principales» (los mercados con registro de la temporada)
@@ -235,10 +259,11 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     }
     // partido
     const gid = DATOS.partidos[1].gid;
-    await p.selectOption('#f-partido', gid); await esperar(p);
+    await selMas(p, '#f-partido', gid); await esperar(p);
     assert.strictEqual((await st(p)).hash, '#/lineas?partido=' + gid);
-    await p.selectOption('#f-partido', ''); await esperar(p);
-    // más filtros
+    await selMas(p, '#f-partido', ''); await esperar(p);
+    // más filtros (página nueva: las pruebas de arriba lo abrieron para llegar a Partido y Probabilidad)
+    await ir(p, '#/lineas');
     assert.strictEqual(await p.evaluate(() => document.querySelector('#mas-filtros').open), false, 'en el celular «Más filtros» arranca cerrado');
     await p.click('#mas-filtros > summary');
     assert.strictEqual(await p.evaluate(() => document.querySelector('#mas-filtros').open), true);
@@ -253,7 +278,7 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     assert.match(await p.textContent('#mas-filtros-n'), /2 activos/);
     assert.strictEqual(numContador(await st(p)), esperados(MIN_P, undefined, (g) => g.m === 'reb' && g.mod === 'completo', TODOS));
     await p.uncheck('#f-completo');
-    await p.selectOption('#f-mercado', ''); await p.selectOption('#f-orden', 'edge'); await p.selectOption('#f-prob', '0.60'); await esperar(p);
+    await p.selectOption('#f-mercado', ''); await p.selectOption('#f-orden', 'edge'); await selMas(p, '#f-prob', '0.60'); await esperar(p);
     await sinScrollHorizontal(p, 'Líneas con filtros');
   });
 
@@ -261,12 +286,12 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     await ir(p, '#/lineas');
     await p.evaluate(() => scrollTo(0, 500)); await esperar(p, 80);
     // un jugador de puntos con registro (tg) y escalera, para probar todo
-    const fila = await p.evaluate(() => [...document.querySelectorAll('#lineas .linea')].map((x) => x.dataset.k));
+    const fila = await p.evaluate(() => [...document.querySelectorAll('#lineas .linea')].filter((x) => !x.closest('.jug-resto')).map((x) => x.dataset.k));
     const k = fila.find((x) => { const g = GRUPOS_K[x]; return g && g.tg && g.tg.length >= 10 && g.pasos.length >= 3; }) || fila[0];
     const g = GRUPOS.find((x) => gkey(x) === k);
     const sel = `#lineas .linea[data-k="${k}"]`;
     const Lfila = +(await p.getAttribute(`${sel} .col-acc .add`, 'data-l'));
-    await p.locator(sel).scrollIntoViewIfNeeded();
+    await p.locator(sel + ' .apuesta').scrollIntoViewIfNeeded();      // lo que se toca, no la fila entera: así el click no mueve el scroll y se mide el que de verdad se guarda
     const scrollLineas = await p.evaluate(() => scrollY);
     await p.click(`${sel} .apuesta`); await esperar(p, 250);
     let s = await st(p);
@@ -383,7 +408,7 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
       await p.click(`#jugador .jtab[data-mk="${gkey(g2)}"]`); await esperar(p);
       assert.strictEqual((await st(p)).hash, U.hrefJugador(g2.id, g2.m, g2.per, U.lineaInicial(g2, null)));
       assert.strictEqual(await p.getAttribute(`#jugador .lchip[data-l="${U.lineaInicial(g2, null)}"]`, 'aria-pressed'), 'true');
-      assert.strictEqual(await p.locator('#jugador .lchip').count(), g2.pasos.length);
+      assert.strictEqual(await p.locator('#jugador .lchip').count(), g2.pasos.length > 1 ? g2.pasos.length : 0, 'con una sola línea no hay selector de línea');
     }
     await sinScrollHorizontal(p, 'Página del jugador (después de todo)');
     // «Volver» usa el historial: Líneas con su scroll
@@ -419,7 +444,7 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
   await paso('móvil: cuota «1,85» y apuesta «1500,5» con coma decimal', async () => {
     await ir(p, '#/lineas');
     // dos filas cuya cuota de Betano no sea justo 1,85 (si no, escribir «1,85» no sería una edición)
-    const filas = await p.$$eval('#lineas .linea', (e) => e.map((x) => [x.dataset.k, +x.querySelector('.col-acc .add').dataset.l]));
+    const filas = await p.$$eval(LID, (e) => e.map((x) => [x.dataset.k, +x.querySelector('.col-acc .add').dataset.l]));
     const dos = filas.filter(([k, L]) => GRUPOS_K[k].pasos.find((x) => x.L === L).cu !== 1.85).slice(0, 2);
     for (const [k] of dos) await p.click(`#lineas .linea[data-k="${k}"] .col-acc .add`);
     await esperar(p, 150);
@@ -427,7 +452,7 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     await p.fill('#ticket-cuerpo [data-cuota="0"]', '1,85'); await esperar(p);
     let t = await ticketGuardado(p);
     assert.strictEqual(t.legs[0].cuota, 1.85);
-    assert.match(await p.textContent('#ticket-cuerpo .pata:nth-child(1) .pata-cuota span'), /^editada/);
+    assert.match(await p.textContent('#ticket-cuerpo .cx-pata:nth-child(1) .cx-cuota-ed span'), /^editada/);
     await p.fill('#stake', '1500,5'); await esperar(p);
     t = await ticketGuardado(p);
     assert.strictEqual(t.stake, 1500.5);
@@ -453,12 +478,12 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     await p.click('#nav-secciones a[data-vista="combinada"]'); await esperar(p);
     assert.strictEqual(await p.evaluate(() => document.activeElement.id), 'h-ticket');
     const seq = [];
-    for (let i = 0; i < 8; i++) { await p.keyboard.press('Tab'); seq.push(await p.evaluate(() => document.activeElement.id || document.activeElement.className || document.activeElement.tagName)); }
-    assert.ok(seq.includes('quitar') && seq.includes('stake') && seq.includes('t-guardar'), seq.join(','));
+    for (let i = 0; i < 40 && !seq.includes('t-guardar'); i++) { await p.keyboard.press('Tab'); seq.push(await p.evaluate(() => document.activeElement.id || document.activeElement.className || document.activeElement.tagName)); }
+    assert.ok(seq.includes('cx-quitar') && seq.includes('stake') && seq.includes('t-registrar') && seq.includes('t-guardar'), seq.join(','));
   });
 
   await paso('móvil: guardar, vaciar, cargar y borrar una combinada guardada', async () => {
-    await p.click('#t-guardar'); await esperar(p);
+    await guardarConNombre(p, 'Prueba <b>e2e</b>');
     assert.strictEqual(await p.locator('#guardadas .guardada').count(), 1);
     assert.match(await p.textContent('#guardadas .guardada b'), /Prueba <b>e2e<\/b>/, 'el nombre se muestra escapado');
     await p.click('#t-limpiar'); await esperar(p);
@@ -482,25 +507,29 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
   await paso('móvil: cargar una combinada sugerida (y Atrás vuelve a Sugeridas)', async () => {
     await p.click('#nav-secciones a[data-vista="sugeridas"]'); await esperar(p);
     await captura(p, 'm-sugeridas');
-    const n = await p.locator('#sug-dia .comb:nth-child(1) .comb-patas li').count();
+    const n = await p.locator('#sug-dia .cx:nth-child(1) .cx-pata').count();
     await p.click('#sug-dia [data-comb="0"]'); await esperar(p, 200);
+    // ya hay patas en Mi combinada: pregunta (barra no modal, sin window.confirm) y recién ahí carga
+    assert.strictEqual(await p.isVisible('#confirmar-carga'), true, 'pregunta antes de pisar la combinada');
+    assert.strictEqual((await st(p)).patas, 2, 'todavía no tocó la combinada');
+    await p.click('#confirmar-carga [data-c="reemplazar"]'); await esperar(p, 200);
     let s = await st(p);
     assert.strictEqual(s.hash, '#/combinada'); assert.strictEqual(s.patas, n); assert.strictEqual(s.foco, 'h-ticket');
     // el nombre de cada pata de la combinada lleva a la página del jugador
-    const lnk = await p.getAttribute('#ticket-cuerpo .pata .lnk-jug', 'href');
+    const lnk = await p.getAttribute('#ticket-cuerpo .cx-pata .lnk-jug', 'href');
     assert.match(lnk, /^#\/jugador\/\d+\?m=\w+&L=[\d.]+$/);
     await p.goBack(); await esperar(p);
     s = await st(p);
     assert.deepStrictEqual(s.visibles, ['sugeridas']);
-    // variantes: las que hoy no se pueden armar dicen por qué (la Segura exige verdes de 72% o más)
+    // variantes: las que hoy no se pueden armar dicen por qué (la Segura exige verdes de 68% o más)
     const libres = GRUPOS.filter((g) => !DATOS.partidos.some((x) => x.gid === g.gid && x.estado > 1));
     const hechas = Sug.todas(libres).map((c) => c.id + c.n);
     const variantes = Sug.NIVELES.flatMap((nv) => nv.variantes.map((n) => nv.id + n));
-    assert.strictEqual(await p.locator('#sug-dia .comb').count(), variantes.length);
+    assert.strictEqual(await p.locator('#sug-dia .cx, #sug-dia .comb-vacia').count(), variantes.length);
     assert.strictEqual(await p.locator('#sug-dia .comb-vacia').count(), variantes.length - hechas.length);
     if (hechas.length < variantes.length) assert.match(await p.textContent('#sug-dia .comb-vacia'), /No se pudo armar hoy/);
     // tocar el nombre de una pata sugerida abre la página del jugador; Atrás vuelve a Sugeridas
-    const a = p.locator('#sug-dia .comb-patas .lnk-jug').first(), j = await a.textContent();
+    const a = p.locator('#sug-dia .cx-pata .lnk-jug').first(), j = await a.textContent();
     await a.click(); await esperar(p, 200);
     assert.deepStrictEqual((await st(p)).visibles, ['jugador']); assert.strictEqual(await p.textContent('#h-jugador'), j);
     assert.strictEqual(await p.getAttribute('#nav-secciones a[data-vista="sugeridas"]', 'aria-current'), 'true', 'marca la pestaña de origen');
@@ -510,9 +539,9 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
 
   await paso('móvil: sin desborde horizontal con una combinada larga en la píldora', async () => {
     await ir(p, '#/lineas');
-    await p.selectOption('#f-prob', '0.55');
+    await selMas(p, '#f-prob', '0.55');
     await p.click('#f-color [data-c="rojo"]'); await esperar(p);
-    for (let i = 1; i <= 12; i++) await p.click(`#lineas .linea:nth-child(${i}) .col-acc .add:not(.en-ticket)`).catch(() => {});
+    for (let i = 1; i <= 12; i++) await p.click(`#lineas .linea >> visible=true >> nth=${i - 1} >> .col-acc .add:not(.en-ticket)`).catch(() => {});
     await esperar(p, 200);
     assert.ok((await st(p)).patas >= 10);
     for (const v of ['partidos', 'lineas', 'sugeridas', 'combinada', 'mas', 'resultados', 'apuestas', 'metodo']) { await ir(p, '#/' + v); await sinScrollHorizontal(p, v + ' con 12 patas'); }
@@ -535,9 +564,9 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
       assert.strictEqual(await p.isHidden('#aviso'), true, 'sin aviso de error');
       assert.strictEqual(s.patas, 0);
       assert.ok(!(await p.textContent('#ticket-resumen')).includes('NaN'));
-      await p.click('#lineas .linea:nth-child(1) .col-acc .add'); await esperar(p);
+      await p.click('#lineas .linea >> visible=true >> nth=0 >> .col-acc .add'); await esperar(p);
       await p.click('#nav-secciones a[data-vista="combinada"]'); await esperar(p);
-      await p.click('#t-guardar'); await esperar(p);
+      await guardarConNombre(p, 'x');
       assert.ok(await p.locator('#guardadas .guardada').count() >= 1, 'se puede guardar');
       assert.ok(!(await p.textContent('#ticket')).includes('NaN'));
       await p.evaluate(() => localStorage.clear());
@@ -546,7 +575,7 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
 
   await paso('móvil: filtros en sincronía al volver con Atrás desde otra página', async () => {
     await ir(p, '#/lineas');
-    await p.selectOption('#f-prob', '0.55');
+    await selMas(p, '#f-prob', '0.55');
     await abrirMasFiltros(p); await p.check('#f-completo'); await p.selectOption('#f-orden', 'p'); await esperar(p);
     await p.goto(BASE + 'data/hoy.json'); await p.goBack({ waitUntil: 'networkidle' }); await esperar(p, 400);
     const v = await p.inputValue('#f-prob'), c = await p.textContent('#contador');
@@ -569,10 +598,10 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     await ir(q, '#/lineas?partido=' + empez[0].gid);
     assert.ok(await q.locator('#lineas .linea .estado-badge').count() > 0);
     assert.ok(await q.evaluate(() => [...document.querySelectorAll('#lineas .col-acc .add')].every((b) => b.disabled && /empezado/i.test(b.textContent + b.getAttribute('aria-label')))));
-    await q.click('#lineas .linea:nth-child(1) .col-acc .add', { force: true }); await esperar(q);
+    await q.click('#lineas .linea >> visible=true >> nth=0 >> .col-acc .add', { force: true }); await esperar(q);
     assert.strictEqual((await st(q)).patas, 0);
     await ir(q, '#/sugeridas');
-    const txt = await q.$$eval('#sug-dia .comb-patas small', (e) => e.map((x) => x.textContent.split(' · ')[0]));
+    const txt = await q.$$eval('#sug-dia .cx-quien small', (e) => e.map((x) => x.textContent.trim()));
     assert.ok(txt.length > 0);
     txt.forEach((t) => { const [eq, , riv] = t.split(' '); assert.ok(!equipos.has(eq) || !equipos.has(riv), 'sugerida con partido empezado: ' + t); });
     await q.close();
@@ -682,10 +711,155 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
   await paso('móvil: lector de pantalla: semáforo y rótulos de los % como texto (#12)', async () => {
     const q = await nuevaPagina(movil, errores, 'móvil-a11y');
     await ir(q, '#/lineas');
-    const txt = await q.textContent('#lineas .linea:nth-child(1)');
+    const txt = await q.textContent('#lineas .linea >> visible=true >> nth=0');
     assert.match(txt, /Semáforo (verde|amarillo|rojo)\./);
     assert.match(txt, /Probabilidad del modelo/); assert.match(txt, /Acierto en últimos 10/); assert.match(txt, /Ventaja contra Betano/);
     await q.close();
+  });
+
+  // ====================================================================== v0.11: pantallas (celular)
+  // datos con la corrida de hace «min» minutos, de hoy y sin avisos (el hoy.json del repo puede tener días)
+  const datosFrescos = (min = 8, extra = {}) => {
+    const hoyET = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date());
+    const d = clon(); d.fecha = hoyET; d.avisos = []; delete d.modo; delete d.completo_en;
+    d.generado_en = new Date(Date.now() - min * 60000).toISOString().replace(/\.\d+Z$/, 'Z');
+    return Object.assign(d, extra);
+  };
+  const paginaFresca = async (ctx, etiqueta, min = 8, hash = '') => {
+    const q = await nuevaPagina(ctx, errores, etiqueta);
+    await q.route('**/data/hoy.json', (r) => r.fulfill({ json: datosFrescos(min) }));
+    await q.goto(BASE + 'data/hoy.json'); await q.evaluate(() => localStorage.removeItem('nba_semaforo_guia_v1'));   // el contexto comparte localStorage: la guía vuelve a aparecer
+    await ir(q, hash);
+    return q;
+  };
+
+  await paso('móvil (#12): franja resumen con partidos, líneas verdes y top 3; IA compacta; explicación de bajas plegada', async () => {
+    const q = await paginaFresca(movil, 'móvil-franja');
+    const esp = require('../docs/pantallas.js').resumenDia(DATOS.partidos, GRUPOS, U, () => 0);
+    assert.strictEqual((await q.textContent('#franja-cifras')).replace(/\s+/g, ' ').trim(), `${esp.partidos} partidos · ${esp.verdes} ${esp.verdes === 1 ? 'línea verde' : 'líneas verdes'}`);
+    const top = await q.$$eval('#franja-top li', (l) => l.map((x) => ({ j: x.querySelector('b').textContent, href: x.querySelector('a').getAttribute('href') })));
+    assert.deepStrictEqual(top.map((x) => x.j), esp.top.map((x) => x.g.j));
+    assert.ok(top.length >= 1 && top.length <= 3);
+    top.forEach((x) => assert.match(x.href, /^#\/jugador\/\d+\?m=\w+&L=[\d.]+$/));
+    assert.match(await q.textContent('#franja-lab'), /Top 3 líneas del día/);
+    assert.strictEqual(await q.getAttribute('#ir-asistente', 'href'), '#/asistente');
+    const alto = await q.evaluate(() => document.querySelector('#ir-asistente').getBoundingClientRect().height);
+    assert.ok(alto <= 44, 'acceso a la IA compacto: ' + alto);
+    assert.ok(await q.evaluate(() => !document.querySelector('.bajas-como').open), 'explicación de bajas plegada');
+    assert.ok(!(await q.isVisible('.bajas-como .ayuda')));
+    await q.click('.bajas-como summary'); assert.ok(await q.isVisible('.bajas-como .ayuda'));
+    assert.match(await q.textContent('#info-hoy'), /^Datos del \d\d\/\d\d\/\d{4} · actualizado hace 8 min/);
+    // el resumen va arriba de la lista de partidos: la primera tarjeta empieza antes de los 800 px
+    await q.click('#onboard-ok');
+    assert.ok(await q.evaluate(() => document.querySelector('.partido').getBoundingClientRect().top < 800));
+    await sinScrollHorizontal(q, 'Partidos con franja'); await captura(q, 'm-partidos-franja');
+    await q.close();
+  });
+
+  await paso('móvil (#13): tarjeta con líneas verdes y paliza explicada; toda la tarjeta lleva a Líneas (mouse y teclado) sin interactivos anidados', async () => {
+    const q = await paginaFresca(movil, 'móvil-tarjeta');
+    const esp = require('../docs/pantallas.js').resumenDia(DATOS.partidos, GRUPOS, U, () => 0);
+    const tarjetas = await q.$$eval('#partidos .partido', (l) => l.map((x) => ({ gid: x.dataset.gid, verdes: (x.querySelector('.p-verdes') || {}).textContent, paliza: (x.querySelector('.blowout .tag') || {}).textContent, expl: !!x.querySelector('.paliza-txt'),
+      anidados: x.querySelectorAll('a a, a button, button a, button button, details a, a details').length, enlaces: x.querySelectorAll('a').length })));
+    assert.strictEqual(tarjetas.length, DATOS.partidos.length);
+    tarjetas.forEach((t) => {
+      const n = esp.porPartido[t.gid];
+      assert.strictEqual(parseInt(t.verdes, 10) || 0, n, 'verdes del partido ' + t.gid + ': ' + t.verdes);
+      assert.match(t.verdes, n ? /línea(s)? verde(s)?/ : /Sin líneas verdes/);
+      assert.match(t.paliza || 'Paliza poco probable · 0%', /^(Riesgo de )?Paliza (poco probable|posible|probable) · \d+%$/);
+      assert.strictEqual(t.anidados, 0); assert.strictEqual(t.enlaces, 1, 'un solo enlace por tarjeta');
+    });
+    const gid = DATOS.partidos[1].gid;
+    await q.click('#onboard-ok');
+    await q.evaluate((g) => { const r = document.querySelector(`.partido[data-gid="${g}"]`).getBoundingClientRect(); scrollTo(0, scrollY + r.top - 120); }, gid); await esperar(q, 80);
+    const pt = await q.evaluate((g) => { const r = document.querySelector(`.partido[data-gid="${g}"] .p-cab`).getBoundingClientRect(); return [r.left + 20, r.top + r.height / 2]; }, gid);
+    assert.ok(await q.evaluate(([x, y]) => !!document.elementFromPoint(x, y).closest('.p-sel'), pt), 'el enlace cubre la tarjeta');
+    await q.mouse.click(pt[0], pt[1]); await esperar(q, 250);                                 // un punto cualquiera de la tarjeta, no el texto del enlace
+    assert.strictEqual((await st(q)).hash, '#/lineas?partido=' + gid);
+    await q.goBack(); await esperar(q, 200);
+    await q.focus(`.partido[data-gid="${gid}"] .p-sel`); await q.keyboard.press('Enter'); await esperar(q, 250);
+    assert.strictEqual((await st(q)).hash, '#/lineas?partido=' + gid, 'Enter sobre el enlace de la tarjeta');
+    await q.goBack(); await esperar(q, 200);
+    const conLes = await q.$(`.partido .p-les summary`);
+    if (conLes) { const h = await q.evaluate(() => location.hash); await conLes.click(); await esperar(q, 100); assert.strictEqual(await q.evaluate(() => location.hash), h, 'abrir lesiones no navega'); assert.ok(await q.evaluate(() => !!document.querySelector('.partido .p-les[open]'))); }
+    await q.close();
+  });
+
+  await paso('móvil (#14): Líneas compacta: primera fila arriba de 350 px; ayuda y filtros avanzados plegados', async () => {
+    const q = await paginaFresca(movil, 'móvil-lineas-compacta', 8, '#/lineas');
+    // la nota «Acierto real» (F-flujo, debajo del semáforo) ocupa su propio alto: se descuenta para medir la compacidad del resto
+    const g = await q.evaluate(() => ({ fila: document.querySelector('#lineas .linea').getBoundingClientRect().top - (() => { const n = document.querySelector('#real-semaforo'); return n && !n.hidden ? n.getBoundingClientRect().height + 6 : 0; })(), ayuda: document.querySelector('#ayuda-lineas').open, mas: document.querySelector('#mas-filtros').open }));
+    assert.ok(g.fila < 360, 'primera fila de datos en ' + Math.round(g.fila) + ' px');
+    assert.deepStrictEqual([g.ayuda, g.mas, await q.isVisible('#f-prob'), await q.isVisible('#f-partido'), await q.isVisible('#f-q')], [false, false, false, false, true]);
+    await q.click('#ayuda-lineas summary'); assert.match(await q.textContent('#ayuda-lineas .ayuda'), /Cuota de Betano ≥ 1,30/);
+    await q.click('#ayuda-lineas summary');
+    // con un partido elegido, «Más filtros» lo dice y el contador también
+    await q.click('#mas-filtros summary'); await selMas(q, '#f-partido', DATOS.partidos[0].gid); await esperar(q);
+    assert.match(await q.textContent('#mas-filtros-n'), /\(1 activo\)/);
+    assert.match(await q.textContent('#contador'), new RegExp(DATOS.partidos[0].visita + ' @ ' + DATOS.partidos[0].local));
+    await sinScrollHorizontal(q, 'Líneas compacta'); await captura(q, 'm-lineas-compacta');
+    await q.close();
+  });
+
+  await paso('móvil (#15): guía de 3 pasos descartable (localStorage) y glosario en Cómo se calcula', async () => {
+    const q = await paginaFresca(movil, 'móvil-guia');
+    assert.ok(await q.isVisible('#onboard')); assert.strictEqual(await q.locator('#onboard .onboard-pasos li').count(), 3);
+    const t = await q.textContent('#onboard');
+    assert.match(t, /semáforo/i); assert.match(t, /combinada/i); assert.match(t, /ventaja/i);
+    await sinScrollHorizontal(q, 'guía'); await captura(q, 'm-guia');
+    await q.click('#onboard-ok'); await esperar(q, 100);
+    assert.ok(!(await q.isVisible('#onboard')));
+    await ir(q); await q.route('**/data/hoy.json', (r) => r.fulfill({ json: datosFrescos() }));
+    assert.ok(!(await q.isVisible('#onboard')), 'descartada: no vuelve al recargar');
+    await ir(q, '#/metodo');
+    for (const termino of ['Brier', 'ROI', 'Paliza', 'Ventaja', 'Cuota']) assert.ok((await q.locator('#glosario dt').allTextContents()).some((x) => x.includes(termino)), 'glosario: ' + termino);
+    await q.click('a[href="#glosario"]'); await esperar(q, 700);
+    assert.ok(await q.evaluate(() => { const r = document.querySelector('#h-glosario').getBoundingClientRect(); return r.top >= 40 && r.top < 300; }), 'el glosario queda a la vista debajo de la barra');
+    assert.deepStrictEqual((await st(q)).visibles, ['metodo']);
+    await captura(q, 'm-glosario');
+    await q.click('#ver-guia'); await esperar(q, 250);
+    assert.deepStrictEqual((await st(q)).visibles, ['partidos']); assert.ok(await q.isVisible('#onboard'), 'se puede volver a ver');
+    await q.close();
+  });
+
+  await paso('móvil (#16): «Más» ordena IA y herramientas, lo mío y ayuda; la IA sigue a un toque (Partidos y Más) y cuelga de «Más»', async () => {
+    const q = await paginaFresca(movil, 'móvil-nav', 8, '#/mas');
+    assert.deepStrictEqual(await q.$$eval('#vista-mas .hub-grupo', (h) => h.map((x) => x.textContent)), ['Herramientas', 'Lo mío', 'Ayuda']);
+    assert.deepStrictEqual(await q.$$eval('#vista-mas .hub-item', (a) => a.map((x) => x.getAttribute('href'))), ['#/asistente', '#/resultados', '#/apuestas', '#/metodo']);
+    assert.strictEqual(await q.isVisible('#abrir-ia'), false, 'en el celular la IA no suma botón al encabezado');
+    await q.click('#vista-mas a[href="#/asistente"]'); await esperar(q);
+    assert.strictEqual((await st(q)).hash, '#/asistente'); assert.strictEqual(await q.getAttribute('#nav-secciones a[data-vista="mas"]', 'aria-current'), 'true');
+    await captura(q, 'm-mas-grupos');
+    await q.close();
+  });
+
+  await paso('móvil (#17): encabezado de 44 px con hora de los datos, estado de frescura y píldora de la combinada', async () => {
+    const lee = async (min) => {
+      const q = await paginaFresca(movil, 'móvil-fresca', min);
+      const r = await q.evaluate(() => ({ alto: document.querySelector('.barra').getBoundingClientRect().height, txt: document.querySelector('#fresca-txt').textContent, estado: document.querySelector('#fresca').dataset.estado,
+        visible: document.querySelector('#fresca').offsetParent !== null, ticket: document.querySelector('#abrir-ticket').getBoundingClientRect().height, ancho: document.documentElement.scrollWidth,
+        cabe: [...document.querySelectorAll('.barra > :not(.barra-info):not(.btn-ia):not(.btn-metodo):not(.secciones)')].every((x) => x.getBoundingClientRect().right <= 390.5) }));
+      await captura(q, 'm-barra-' + min); await q.close();
+      return r;
+    };
+    let r = await lee(8);
+    assert.ok(r.alto <= 48, 'barra baja: ' + r.alto); assert.ok(r.visible && r.cabe && r.ancho <= 390, JSON.stringify(r));
+    assert.match(r.txt, /^Datos de las \d\d:\d\d · hace 8 min$/, r.txt); assert.strictEqual(r.estado, 'ok');
+    assert.ok(r.ticket >= 32, 'píldora tocable: ' + r.ticket);
+    r = await lee(90); assert.strictEqual(r.estado, 'viejo'); assert.match(r.txt, /hace 1 h$/);
+    r = await lee(150); assert.strictEqual(r.estado, 'muy-viejo');
+    // con una combinada la píldora ensancha y todo sigue entrando; tocarla abre Combinada
+    const q = await nuevaPagina(movil, errores, 'móvil-fresca-patas');
+    await q.route('**/data/hoy.json', (x) => x.fulfill({ json: datosFrescos(8) }));
+    await q.goto(BASE + 'data/hoy.json');
+    const gs = GRUPOS.filter((g) => g.pasos.some((s) => s.c === 'verde')).slice(0, 4).map((g) => [g, g.pasos.find((s) => s.c === 'verde')]);
+    await q.evaluate(([k, v]) => { localStorage.clear(); localStorage.setItem(k, v); }, [CL_TICKET, JSON.stringify({ fecha: datosFrescos().fecha, legs: patasDeTicket(gs), stake: 1000 })]);
+    await ir(q);
+    const c = await q.evaluate(() => [...document.querySelectorAll('.barra > :not(.barra-info):not(.btn-ia):not(.btn-metodo):not(.secciones)')].map((x) => Math.round(x.getBoundingClientRect().right)));
+    assert.ok(c.every((x) => x <= 391) && (await st(q)).ancho <= 390, 'con patas: ' + c);
+    await q.click('#abrir-ticket'); await esperar(q);
+    assert.strictEqual((await st(q)).seccion, 'combinada');
+    await q.evaluate(() => localStorage.clear()); await q.close();
   });
 
   // ====================================================================== v0.6 (celular)
@@ -780,7 +954,7 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     const q = await nuevaPagina(movil, errores, 'móvil-registrar');
     await ir(q); await q.evaluate(() => localStorage.clear());
     await ir(q, '#/lineas');
-    await q.click('#lineas .linea:nth-child(1) .col-acc .add'); await q.click('#lineas .linea:nth-child(2) .col-acc .add'); await esperar(q, 150);
+    await q.click('#lineas .linea >> visible=true >> nth=0 >> .col-acc .add'); await q.click('#lineas .linea >> visible=true >> nth=1 >> .col-acc .add'); await esperar(q, 150);
     await q.click('#nav-secciones a[data-vista="combinada"]'); await esperar(q);
     const total = (await ticketGuardado(q)).legs.reduce((a, l) => a * l.cuota, 1);
     await q.click('#t-registrar'); await esperar(q);
@@ -795,7 +969,7 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     const a = await apuestasGuardadas(q);
     assert.strictEqual(a.length, 1);
     assert.deepStrictEqual([a[0].casa, a[0].monto, a[0].cuota, a[0].fecha, a[0].manual, a[0].legs.length], ['Stake', 1500, 1.85, DATOS.fecha, null, 2]);
-    assert.deepStrictEqual(Object.keys(a[0].legs[0]).sort(), ['L', 'c', 'cu', 'eq', 'gid', 'id', 'j', 'lado', 'm', 'mn', 'p', 'per', 'riv'].sort());
+    assert.deepStrictEqual(Object.keys(a[0].legs[0]).sort(), ['L', 'c', 'cu', 'eq', 'espn', 'gid', 'id', 'j', 'lado', 'loc', 'm', 'mn', 'p', 'per', 'riv', 'utc'].sort());
     assert.match(await q.textContent('#registrar .reg-ok'), /Apuesta registrada: Stake, \$1\.500 @1,85/);
     assert.match((await st(q)).anuncio, /Apuesta registrada/);
     await sinScrollHorizontal(q, 'Registrar apuesta'); await captura(q, 'm-registrada');
@@ -938,20 +1112,20 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     assert.strictEqual(await q.inputValue('#a-cuota'), '3,00'); assert.strictEqual(await q.inputValue('#a-n'), '3'); assert.strictEqual(await q.inputValue('#a-pmin'), '0.65');
     await captura(q, 'm-armar-form');
     const leerCard = () => q.evaluate(() => {
-      const c = document.querySelector('#armar-res .comb'); if (!c) return null;
-      return { cuota: parseFloat(c.querySelector('.comb-nums b').textContent.replace('@', '').replace(',', '.')),
-        patas: [...c.querySelectorAll('.comb-patas li')].map((li) => ({ j: li.querySelector('b').textContent, txt: li.textContent, small: li.querySelector('small').textContent })) };
+      const c = document.querySelector('#armar-res .cx'); if (!c) return null;
+      return { cuota: parseFloat(c.querySelector('.cx-cuota').textContent.replace('@', '').replace(',', '.')),
+        patas: [...c.querySelectorAll('.cx-pata')].map((li) => ({ j: li.querySelector('.lnk-jug').textContent, txt: li.querySelector('.cx-linea').textContent.trim().replace(/\s+/g, ' '),
+          partido: li.querySelector('.cx-quien small').textContent.trim().split(' ').slice(0, 3).join(' '), prob: parseInt(li.querySelector('[data-t="pp"]').textContent, 10), color: li.dataset.color })) };
     });
     await q.fill('#a-cuota', '3'); await q.click('#armar .armar-btn'); await esperar(q, 300);
     const r1 = await leerCard();
     if (!r1) assert.fail('sin resultado: ' + await q.textContent('#armar-res'));
     assert.ok(r1.cuota >= 3, 'cuota ' + r1.cuota); assert.strictEqual(r1.patas.length, 3);
     r1.patas.forEach((x) => {
-      const [partido, prob, , color] = x.small.split(' · ');
-      assert.ok(parseInt(prob, 10) >= 65, x.small); assert.ok(/verde|amarillo/.test(color), x.small);
-      assert.ok(/^Más de /.test(x.txt.split(' · ')[1]), x.txt);
+      assert.ok(x.prob >= 65, JSON.stringify(x)); assert.ok(/verde|amarillo/.test(x.color), JSON.stringify(x));
+      assert.ok(/^Más de /.test(x.txt), x.txt);
     });
-    const partidos = r1.patas.map((x) => x.small.split(' · ')[0].split(/ vs | @ /).sort().join('-'));
+    const partidos = r1.patas.map((x) => x.partido.split(/ vs | @ /).sort().join('-'));
     assert.strictEqual(new Set(partidos).size, 3, 'máximo 1 por partido: ' + partidos);
     await esperar(q, 800); await captura(q, 'm-armar');
     // solo rebotes, 2 patas
@@ -966,7 +1140,7 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     const a1 = (await leerCard()).patas.map((x) => x.j);
     await q.click('#armar-res [data-propia="otra"]'); await esperar(q, 300);
     const r2 = await leerCard();
-    if (r2) { assert.ok(r2.patas.every((x) => !a1.includes(x.j)), 'otra opción repite jugadores'); assert.ok(r2.cuota >= 3); assert.match(await q.textContent('#armar-res .comb-tipo'), /opción 2/); }
+    if (r2) { assert.ok(r2.patas.every((x) => !a1.includes(x.j)), 'otra opción repite jugadores'); assert.ok(r2.cuota >= 3); assert.match(await q.textContent('#armar-res .cx-tit'), /opción 2/); }
     else assert.match(await q.textContent('#armar-res'), /No hay otra opción/);
     // cargar en mi combinada y después «evitar jugadores que ya están»
     await q.click('#armar .armar-btn'); await esperar(q, 300);
@@ -989,7 +1163,7 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     await q.fill('#a-cuota', '3'); await q.selectOption('#a-n', '10'); await q.selectOption('#a-pmin', '0.8'); await q.selectOption('#a-porjuego', '1'); await q.click('#armar .armar-btn'); await esperar(q);
     if (imp.error === 'pocas') assert.match(await q.textContent('#armar-res .armar-msg'), new RegExp('No hay suficientes líneas que cumplan .*alcanzan para ' + imp.alcanza + ' de 10 patas. Probá bajar la probabilidad mínima'));
     else if (imp.error === 'cuota') assert.match(await q.textContent('#armar-res .armar-msg'), /la cuota más alta posible/);
-    else assert.strictEqual(await q.locator('#armar-res .comb-patas li').count(), 10);
+    else assert.strictEqual(await q.locator('#armar-res .cx-pata').count(), 10);
     await q.selectOption('#a-pmin', '0.65');
     await esperar(q, 800); await captura(q, 'm-armar-imposible');
     await q.selectOption('#a-n', '2'); await q.fill('#a-cuota', '900'); await q.click('#armar .armar-btn'); await esperar(q);
@@ -1075,17 +1249,19 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     // la cabecera queda pegada arriba al desplazarse
     await q.evaluate(() => scrollTo(0, 1500)); await esperar(q, 80);
     const top = await q.evaluate(() => document.querySelector('.cab-tabla').getBoundingClientRect().top);
-    assert.ok(Math.abs(top - 56) <= 2, 'cabecera pegada debajo de la barra: ' + top);
+    const altoBarra = await q.evaluate(() => document.querySelector('.barra').getBoundingClientRect().height);
+    assert.ok(altoBarra <= 48, 'barra de celular baja (mini-barra): ' + altoBarra);
+    assert.ok(Math.abs(top - altoBarra) <= 2, 'cabecera pegada debajo de la barra: ' + top + ' vs ' + altoBarra);
     await captura(q, 'm-lineas-cabecera');
     // barras de la temporada pasada (más apagadas): tantas como ult.length − n
     const gp = GRUPOS.find((x) => x.ult && x.ult.length === 10 && x.n < 10 && x.pasos.some((y) => y.c !== 'rojo'));
     if (gp) {
-      await q.selectOption('#f-prob', 'rec'); await q.click('#f-color [data-c="rojo"]'); await q.fill('#f-q', gp.j); await esperar(q, 300);
+      await selMas(q, '#f-prob', 'rec'); await q.click('#f-color [data-c="rojo"]'); await q.fill('#f-q', gp.j); await esperar(q, 300);
       assert.strictEqual(await q.locator(`#lineas .linea[data-k="${gkey(gp)}"] svg.mini rect.prev`).count(), 10 - gp.n);
     }
     // tocar la fila (no el «+») abre la página del jugador
     await ir(q, '#/lineas');
-    await q.click('#lineas .linea:nth-child(2) .col-barras'); await esperar(q, 200);
+    await q.click('#lineas .linea >> visible=true >> nth=1 >> .col-barras'); await esperar(q, 200);
     assert.match((await st(q)).hash, /^#\/jugador\/\d+\?m=/);
     await q.close();
   });
@@ -1098,31 +1274,34 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     const baja = (a) => a.every((x, i) => i === 0 || x <= a[i - 1] + 1e-9);
     assert.strictEqual(await q.inputValue('#f-orden'), 'edge', 'por defecto: ventaja');
     assert.strictEqual(await q.getAttribute('.cab-tabla [data-orden="edge"]', 'aria-pressed'), 'true');
-    let e = await col('#lineas .col-edge b');
-    assert.ok(e.length >= 10 && baja(e), 'ventaja de mayor a menor: ' + e.slice(0, 12));
+    // por defecto las filas «revisá» (ventaja > +15) van al final: primero las confiables de mayor a menor, después las dudosas
+    const bajaTramos = (a) => { const i = a.findIndex((x) => x > 15); return i < 0 ? baja(a) : baja(a.slice(0, i)) && baja(a.slice(i)) && a.slice(i).every((x) => x > 15); };
+    let e = await col(LID + ' .col-edge b');
+    assert.ok(e.length >= 10 && bajaTramos(e), 'ventaja de mayor a menor, las «revisá» al final: ' + e.slice(0, 12));
+    assert.ok(e.slice(0, 5).every((x) => x <= 15), 'arriba no hay filas «revisá»: ' + e.slice(0, 5));
     // la misma lista que ordena la página con los datos: los primeros 10 jugadores coinciden
     const res = GRUPOS.filter(esPrincipal).filter((g) => g.pasos.some((s) => ['verde', 'amarillo'].includes(s.c) && s.p >= MIN_P)).map((g) => ({ g, s: g.pasos.filter((s) => ['verde', 'amarillo'].includes(s.c) && s.p >= MIN_P).reduce((a, b) => (b.L > a.L ? b : a)) }));
-    assert.deepStrictEqual(await q.$$eval('#lineas .linea', (r) => r.slice(0, 10).map((x) => x.dataset.k)), U.ordenarLista(res, 'edge', 'l10').slice(0, 10).map((x) => gkey(x.g)));
+    assert.deepStrictEqual(await q.$$eval(LID, (r) => r.slice(0, 10).map((x) => x.dataset.k)), U.agruparPorJugador(U.ordenarLista(res, 'edge', 'l10')).slice(0, 10).map((o) => gkey(o.lider.g)));
     await q.click('.cab-tabla [data-orden="p"]'); await esperar(q);
     assert.strictEqual(await q.inputValue('#f-orden'), 'p');
-    assert.ok(baja(await col('#lineas .col-prob b')), 'modelo de mayor a menor');
+    assert.ok(baja(await col(LID + ' .col-prob b')), 'modelo de mayor a menor');
     assert.match((await st(q)).anuncio, /Ordenado por modelo/);
     await q.selectOption('#f-acierto', 'l5'); await q.selectOption('#f-orden', 'hit'); await esperar(q);
     assert.strictEqual(await q.getAttribute('.cab-tabla [data-orden="p"]', 'aria-pressed'), 'false');
-    assert.ok(baja(await col('#lineas .col-hit b', (t) => (t === '—' ? -1 : numAR(t)))), 'acierto L5 de mayor a menor');
+    assert.ok(baja(await col(LID + ' .col-hit b', (t) => (t === '—' ? -1 : numAR(t)))), 'acierto L5 de mayor a menor');
     await q.selectOption('#f-orden', 'cuota'); await esperar(q);
-    assert.ok(baja(await col('#lineas .pill-cuota b', numAR)), 'cuota de mayor a menor');
+    assert.ok(baja(await col(LID + ' .pill-cuota b', numAR)), 'cuota de mayor a menor');
     await q.selectOption('#f-orden', 'min'); await esperar(q);
-    const ks = await q.$$eval('#lineas .linea', (r) => r.map((x) => x.dataset.k));
+    const ks = await q.$$eval(LID, (r) => r.map((x) => x.dataset.k));
     assert.ok(baja(ks.map((k) => GRUPOS_K[k].min)), 'minutos de mayor a menor');
     await q.click('.cab-tabla [data-orden="edge"]'); await esperar(q);
-    assert.ok(baja(await col('#lineas .col-edge b')));
+    assert.ok(bajaTramos(await col(LID + ' .col-edge b')));
     // más filas al llegar al final (paginado automático) sin perder el orden
-    const n0 = await q.locator('#lineas .linea').count();
+    const n0 = await q.locator(LID).count();
     await q.evaluate(() => document.querySelector('#ver-mas').scrollIntoView()); await esperar(q, 300);
-    const n1 = await q.locator('#lineas .linea').count();
+    const n1 = await q.locator(LID).count();
     assert.ok(n1 > n0 || n0 === numContador(await st(q)), `paginado: ${n0} → ${n1}`);
-    assert.ok(baja(await col('#lineas .col-edge b')));
+    assert.ok(bajaTramos(await col(LID + ' .col-edge b')));
     await q.evaluate(() => localStorage.clear());
     await q.close();
   });
@@ -1131,7 +1310,7 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     const q = await nuevaPagina(movil, errores, 'móvil-acierto');
     await ir(q); await q.evaluate(() => localStorage.clear());
     await ir(q, '#/lineas');
-    const leer = () => q.$$eval('#lineas .linea', (rs) => rs.slice(0, 15).map((r) => ({ k: r.dataset.k, L: +r.querySelector('.col-acc [data-add]').dataset.l, v: r.querySelector('.col-hit b').textContent, kn: r.querySelector('.col-hit small').textContent, sr: r.querySelector('.col-hit .sr-only').textContent })));
+    const leer = () => q.$$eval(LID, (rs) => rs.slice(0, 15).map((r) => ({ k: r.dataset.k, L: +r.querySelector('.col-acc [data-add]').dataset.l, v: r.querySelector('.col-hit b').textContent, kn: r.querySelector('.col-hit small').textContent, sr: r.querySelector('.col-hit .sr-only').textContent })));
     const esperado = (x, v) => { const s = GRUPOS_K[x.k].pasos.find((y) => y.L === x.L); return s.h[v] != null ? U.fP(s.h[v]) : '—'; };
     let filas = await leer();
     filas.forEach((x) => { assert.strictEqual(x.v, esperado(x, 'l10'), x.k); assert.match(x.sr, /últimos 10/); });
@@ -1165,9 +1344,9 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     q.on('pageerror', (e) => errores.push('móvil-sin-foto pageerror: ' + e.message));
     q.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) propios.push(m.text()); });   // el 404 de la foto es esperado
     await ir(q, '#/lineas');
-    await q.waitForSelector('#lineas .linea:nth-child(1) .foto-ini');
-    await q.waitForFunction(() => [...document.querySelectorAll('#lineas .linea')].slice(0, 3).every((r) => r.querySelector('.foto-ini')));
-    const r = await q.$$eval('#lineas .linea', (rs) => rs.slice(0, 3).map((x) => {
+    await q.waitForSelector('#lineas .linea >> visible=true >> nth=0 >> .foto-ini');
+    await q.waitForFunction(() => [...document.querySelectorAll('#lineas .linea')].filter((r) => !r.closest('.jug-resto')).slice(0, 3).every((r) => r.querySelector('.foto-ini')));
+    const r = await q.$$eval(LID, (rs) => rs.slice(0, 3).map((x) => {
       const f = x.querySelector('.foto-ini'), cs = getComputedStyle(f), b = f.getBoundingClientRect();
       return { nombre: x.querySelector('.nombre').textContent, ini: f.textContent, radio: cs.borderRadius, w: Math.round(b.width), h: Math.round(b.height), img: x.querySelectorAll('img').length, oculto: f.getAttribute('aria-hidden') };
     }));
@@ -1176,13 +1355,13 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
       assert.strictEqual(x.radio, '50%'); assert.strictEqual(x.w, 40); assert.strictEqual(x.h, 40); assert.strictEqual(x.oculto, 'true');
     });
     // al repintar la fila (sumarla a la combinada) no vuelve a pedir la foto: directamente las iniciales
-    await q.click('#lineas .linea:nth-child(1) .col-acc .add'); await esperar(q);
-    assert.strictEqual(await q.locator('#lineas .linea:nth-child(1) img').count(), 0);
+    await q.click('#lineas .linea >> visible=true >> nth=0 >> .col-acc .add'); await esperar(q);
+    assert.strictEqual(await q.locator('#lineas .linea >> visible=true >> nth=0 >> img').count(), 0);
     // y en la página del jugador, la foto grande también son las iniciales
-    await q.click('#lineas .linea:nth-child(1) .nombre'); await esperar(q, 200);
+    await q.click('#lineas .linea >> visible=true >> nth=0 >> .nombre'); await esperar(q, 200);
     assert.strictEqual(await q.locator('#jugador .jcab .foto-ini').count(), 1);
     await q.goBack(); await esperar(q, 200);
-    await q.locator('#lineas .linea:nth-child(1) .col-jug').screenshot({ path: SHOTS ? path.join(SHOTS, 'm-foto-iniciales.png') : path.join(require('node:os').tmpdir(), 'nba-foto.png') });
+    await q.locator('#lineas .linea >> visible=true >> nth=0 >> .col-jug').screenshot({ path: SHOTS ? path.join(SHOTS, 'm-foto-iniciales.png') : path.join(require('node:os').tmpdir(), 'nba-foto.png') });
     assert.deepStrictEqual(propios, []);
     await ctx.close();
   });
@@ -1191,7 +1370,7 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     const q = await nuevaPagina(movil, errores, 'móvil-cuota-min');
     await ir(q); await q.evaluate(() => localStorage.clear());
     await ir(q, '#/lineas');
-    await q.selectOption('#f-prob', '0.55'); await q.click('#f-color [data-c="rojo"]'); await q.selectOption('#f-orden', 'p'); await esperar(q);   // las más probables son las de cuota más baja
+    await selMas(q, '#f-prob', '0.55'); await q.click('#f-color [data-c="rojo"]'); await q.selectOption('#f-orden', 'p'); await esperar(q);   // las más probables son las de cuota más baja
     const cuotas = await q.$$eval('#lineas .pill-cuota b', (b) => b.map((x) => x.textContent));
     assert.ok(cuotas.length >= 20, 'filas: ' + cuotas.length);
     cuotas.forEach((c) => assert.ok(numAR(c) >= 1.3, 'cuota ' + c));
@@ -1211,11 +1390,11 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     assert.strictEqual(await q.locator(`#jugador .lchip[data-l="${g0.pasos[0].L}"]`).count(), 0, 'la línea de 1,15 no aparece');
     await q.unroute('**/data/hoy.json');
     await ir(q, '#/sugeridas');
-    const sug = await q.$$eval('#sug-dia .comb-patas small', (e) => e.map((x) => x.textContent.match(/@([\d,]+) Betano/)[1]));
+    const sug = await q.$$eval('#sug-dia .cx-pata [data-t="cu"]', (e) => e.map((x) => x.textContent.match(/@([\d,]+)/)[1]));
     assert.ok(sug.length >= 3);
     sug.forEach((c) => assert.ok(numAR(c) >= 1.3, 'sugerida @' + c));
     await q.fill('#a-cuota', '2'); await q.selectOption('#a-n', '2'); await q.selectOption('#a-pmin', '0.7'); await q.click('#armar .armar-btn'); await esperar(q, 300);
-    const arm = await q.$$eval('#armar-res .comb-patas small', (e) => e.map((x) => x.textContent.match(/@([\d,]+) Betano/)[1]));
+    const arm = await q.$$eval('#armar-res .cx-pata [data-t="cu"]', (e) => e.map((x) => x.textContent.match(/@([\d,]+)/)[1]));
     if (arm.length) arm.forEach((c) => assert.ok(numAR(c) >= 1.3, 'armá @' + c));
     assert.match(await q.textContent('#armar-res'), /cuota de cada pata ≥ 1,30/);
     await q.evaluate(() => localStorage.clear());
@@ -1228,17 +1407,355 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     const justa = /\bjustas?\b/i;
     const sinJusta = async (donde) => { const t = await q.evaluate(() => document.body.innerText); assert.ok(!justa.test(t), donde + ': ' + (t.match(/.{0,40}\bjusta.{0,40}/i) || [''])[0]); };
     await ir(q, '#/lineas'); await sinJusta('Líneas');
-    await q.click('#lineas .linea:nth-child(1) .nombre'); await esperar(q, 200);
+    await q.click('#lineas .linea >> visible=true >> nth=0 >> .nombre'); await esperar(q, 200);
     await q.check('#j-menos').catch(() => {}); await esperar(q);
     await sinJusta('Página del jugador'); await q.goBack(); await esperar(q, 200);
-    await q.click('#lineas .linea:nth-child(1) .col-acc .add'); await q.click('#lineas .linea:nth-child(2) .col-acc .add'); await esperar(q);
+    await q.click('#lineas .linea >> visible=true >> nth=0 >> .col-acc .add'); await q.click('#lineas .linea >> visible=true >> nth=1 >> .col-acc .add'); await esperar(q);
     await ir(q, '#/sugeridas'); await q.click('#armar .armar-btn'); await esperar(q, 300); await sinJusta('Sugeridas y armá');
     await q.click('#nav-secciones a[data-vista="combinada"]'); await esperar(q); await sinJusta('Combinada');
-    assert.deepStrictEqual(await q.$$eval('#t-totales .total span', (s) => s.map((x) => x.textContent)), ['Cuota total', 'Probabilidad', 'Ventaja estimada']);
+    { const rot = await q.$$eval('#ticket-cuerpo .cx-num span', (s) => s.map((x) => x.textContent)); assert.ok(rot[0] === 'cuota total' && rot[2] === 'ventaja', rot.join('|')); }
     for (const v of ['metodo', 'resultados', 'apuestas', 'partidos']) { await ir(q, '#/' + v); await esperar(q, 200); await sinJusta(v); }
     await q.evaluate(() => localStorage.clear());
     await q.close();
   });
+
+  // ====================================================================== F-flujo (celular): flujo de combinada, acierto real y estados
+  // Ayudantes: una página nueva con la combinada ya armada con estas patas (la primera línea de cada grupo)
+  const MULTI = () => GRUPOS.filter((g) => esPrincipal(g) && U.escalera(g).length >= 2);
+  const UNICA = () => GRUPOS.filter((g) => esPrincipal(g) && U.escalera(g).length < 2);
+  const distintos = (gs) => { const v = new Set(); return gs.filter((g) => !v.has(g.id) && v.add(g.id)); };
+  async function paginaConTicket(ctx, etiqueta, gs, extra = {}) {
+    const q = await nuevaPagina(ctx, errores, etiqueta);
+    await q.goto(BASE + 'data/hoy.json');
+    await q.evaluate(([k, v]) => { localStorage.clear(); localStorage.setItem(k, v); }, [CL_TICKET, JSON.stringify(Object.assign({ fecha: DATOS.fecha, legs: patasDeTicket(gs.map((g) => [g, g.pasos[0]])), stake: 1000 }, extra))]);
+    return q;
+  }
+
+  await paso('móvil: acierto real junto al semáforo y en Sugeridas (muestra grande con %, muestra chica sin %, sin datos no se muestra)', async () => {
+    const cal = FX('calibracion.json');
+    const esp = (x, min) => U.txtHitReal(U.hitReal(x, min));
+    // con la calibración de fixture: verde 66 de 96 (69%), Segura con muestra chica
+    let q = await nuevaPagina(movil, errores, 'móvil-real');
+    await rutasResultados(q);
+    await ir(q, '#/lineas');
+    const nota = await q.textContent('#real-semaforo');
+    assert.match(nota, /Acierto real en 3 días/);
+    assert.ok(nota.includes('Verde ' + esp(cal.lineas.por_color.verde, U.MUESTRA_LINEAS)), nota);
+    assert.match(nota, /Verde 66 de 96 \(69%\)/);
+    assert.ok(nota.includes('Rojo ' + esp(cal.lineas.por_color.rojo, U.MUESTRA_LINEAS)), nota);
+    assert.strictEqual(await q.getAttribute('#real-semaforo a', 'href'), '#/resultados');
+    await sinScrollHorizontal(q, 'Líneas con acierto real');
+    await ir(q, '#/sugeridas');
+    const reales = await q.$$eval('#sug-dia .cx[data-nivel]', (c) => c.map((x) => ({ nv: x.dataset.nivel, txt: x.querySelector('.cx-real').textContent, vis: !x.querySelector('.cx-real').hidden, href: (x.querySelector('.cx-real a') || {}).getAttribute && x.querySelector('.cx-real a').getAttribute('href') })));
+    assert.ok(reales.length >= 1, 'hay sugeridas con acierto real');
+    reales.forEach((r) => {
+      const h = cal.sugeridas[r.nv]; assert.ok(r.vis, r.nv);
+      assert.ok(r.txt.includes(esp(h, U.MUESTRA_COMBS)), r.nv + ': ' + r.txt);
+      assert.strictEqual(r.href, '#/resultados');
+      if (h.n < U.MUESTRA_COMBS) assert.ok(!/%/.test(r.txt) && /muestra chica/.test(r.txt), 'muestra chica: sin porcentaje: ' + r.txt);
+    });
+    await q.close();
+    // la calibración de verdad: «Segura: 5 de 25 (20%)»
+    const cal2 = JSON.parse(JSON.stringify(cal)); cal2.sugeridas.segura = { n: 25, ganadas: 5, perdidas: 20, tasa: 0.2 };
+    q = await nuevaPagina(movil, errores, 'móvil-real-2');
+    await q.route('**/data/calibracion.json', (r) => r.fulfill({ json: cal2 }));
+    await ir(q, '#/sugeridas');
+    const seg = await q.$$eval('#sug-dia .cx[data-nivel="segura"] .cx-real', (c) => c.map((x) => x.textContent));
+    seg.forEach((t) => assert.match(t, /Segura.*5 de 25 \(20%\)/));
+    await q.close();
+    // sin calibración (404): no se muestra nada ni se rompe
+    q = await movil.newPage();                                   // sin el registro de errores de consola: un 404 de red es justo lo que se prueba
+    await q.route('**/data/calibracion.json', (r) => r.fulfill({ status: 404, contentType: 'text/plain', body: 'no' }));
+    await ir(q, '#/lineas');
+    assert.strictEqual(await q.locator('#real-semaforo:not([hidden])').count(), 0);
+    await ir(q, '#/sugeridas');
+    assert.strictEqual(await q.locator('#sug-dia .cx-real:not([hidden])').count(), 0);
+    await q.close();
+  });
+
+  await paso('móvil: Líneas agrupa por jugador («+N líneas» se expande) y las «revisá» no encabezan la lista', async () => {
+    const q = await nuevaPagina(movil, errores, 'móvil-grupos');
+    await ir(q); await q.evaluate(() => localStorage.clear());
+    await ir(q, '#/lineas');
+    const ids = await q.$$eval(LID, (r) => r.map((x) => x.dataset.k.split('|')[0]));
+    assert.ok(ids.length >= 10 && new Set(ids).size === ids.length, 'una sola fila visible por jugador');
+    assert.match(await q.textContent('#contador'), /jugadores/);
+    const mas = await q.$$eval('#lineas .mas-lineas', (b) => b.map((x) => ({ id: x.dataset.expandir, txt: x.textContent.replace(/\s+/g, ' ').trim(), exp: x.getAttribute('aria-expanded'), ctl: x.getAttribute('aria-controls'), n: document.getElementById(x.getAttribute('aria-controls')).querySelectorAll('.linea').length, oculto: document.getElementById(x.getAttribute('aria-controls')).hidden })));
+    assert.ok(mas.length >= 3, 'hay jugadores con más de una línea: ' + mas.length);
+    mas.forEach((m) => { assert.match(m.txt, new RegExp('^\\+' + m.n + ' líneas? de ')); assert.strictEqual(m.exp, 'false'); assert.ok(m.oculto); });
+    const m0 = mas[0], c0 = await q.textContent('#contador');
+    await q.click(`#lineas .mas-lineas[data-expandir="${m0.id}"]`); await esperar(q, 100);
+    assert.strictEqual(await q.getAttribute(`#lineas .mas-lineas[data-expandir="${m0.id}"]`, 'aria-expanded'), 'true');
+    assert.strictEqual(await q.locator(`#${m0.ctl} .linea:visible`).count(), m0.n, 'se ven las otras líneas del jugador');
+    assert.match(await q.textContent(`#lineas .mas-lineas[data-expandir="${m0.id}"]`), /^Ocultar \d+ líneas?/);
+    assert.strictEqual(await q.textContent('#contador'), c0, 'el contador cuenta jugadores, no filas');
+    await sinScrollHorizontal(q, 'Líneas con un jugador expandido');
+    await captura(q, 'm-lineas-expandido');
+    await q.click(`#lineas .mas-lineas[data-expandir="${m0.id}"]`); await esperar(q, 100);
+    assert.strictEqual(await q.getAttribute(`#lineas .mas-lineas[data-expandir="${m0.id}"]`, 'aria-expanded'), 'false');
+    assert.strictEqual(await q.locator(`#${m0.ctl} .linea:visible`).count(), 0);
+    // orden por defecto: arriba nada con ventaja de «revisá» (> +15)
+    const rev = await q.$$eval(LID, (r) => r.map((x) => !!x.querySelector('.col-edge .edge-rev')));
+    const i = rev.indexOf(true);
+    assert.ok(i < 0 || i >= 5, 'las «revisá» no encabezan la lista: ' + rev.slice(0, 12));
+    await q.close();
+  });
+
+  await paso('móvil: tarjeta compartida: «única línea publicada» en vez de una barra muerta, y la barra mueve la línea en Mi combinada', async () => {
+    const mul = distintos(MULTI()).slice(0, 2), uni = distintos(UNICA()).filter((g) => !mul.some((m) => m.id === g.id))[0];
+    assert.ok(mul.length === 2 && uni, 'hacen falta jugadores con una y con varias líneas');
+    const q = await paginaConTicket(movil, 'móvil-tarjeta', [mul[0], uni, mul[1]]);
+    await ir(q, '#/combinada');
+    const patas = await q.$$eval('#ticket-cuerpo .cx-pata', (l) => l.map((x) => ({ barra: !!x.querySelector('.cx-barra'), uni: (x.querySelector('.cx-uni') || {}).textContent || '', pasos: x.querySelectorAll('[data-paso]').length })));
+    assert.deepStrictEqual(patas.map((x) => x.barra), [true, false, true]);
+    assert.deepStrictEqual(patas.map((x) => x.uni), ['', 'única línea publicada', '']);
+    assert.strictEqual(patas[1].pasos, 0, 'sin botones − / + muertos');
+    const L0 = (await ticketGuardado(q)).legs[0].L, cuota0 = numAR(await q.textContent('#ticket-cuerpo .cx-cuota'));
+    await q.focus('#ticket-cuerpo .cx-barra >> nth=0'); await q.keyboard.press('ArrowRight'); await esperar(q, 150);
+    const t = await ticketGuardado(q);
+    assert.notStrictEqual(t.legs[0].L, L0, 'la barra cambia la línea de la pata en la combinada');
+    assert.notStrictEqual(numAR(await q.textContent('#ticket-cuerpo .cx-cuota')), cuota0, 'y la cuota total');
+    assert.strictEqual(numAR(await q.textContent('#ticket-resumen')) > 0, true);
+    // las otras superficies usan el mismo componente
+    await ir(q, '#/sugeridas');
+    assert.ok(await q.locator('#sug-dia .cx').count() >= 1);
+    await q.fill('#a-cuota', '3'); await q.click('#armar .armar-btn'); await esperar(q, 300);
+    assert.ok(await q.locator('#armar-res .cx').count() === 1 || /Probá|No hay/.test(await q.textContent('#armar-res')));
+    await q.close();
+  });
+
+  await paso('móvil: Mi combinada: totales fijos arriba (se quedan a la vista al bajar) y patas compactas', async () => {
+    const gs = distintos(MULTI().concat(UNICA())).slice(0, 8);
+    assert.ok(gs.length >= 6);
+    const q = await paginaConTicket(movil, 'móvil-totales', gs);
+    await ir(q, '#/combinada');
+    const r = await q.evaluate(() => { const t = document.querySelector('#ticket-cuerpo .cx-tot'); return { pos: getComputedStyle(t).position, n: [...t.querySelectorAll('.cx-num span')].map((x) => x.textContent), ver: !!t.querySelector('.cx-ver:not([hidden])') }; });
+    assert.strictEqual(r.pos, 'sticky'); assert.strictEqual(r.n[0], 'cuota total'); assert.strictEqual(r.n[2], 'ventaja'); assert.ok(r.ver, 'el veredicto va con los totales');
+    await q.evaluate(() => document.querySelector('#ticket-cuerpo .cx-pata:last-child').scrollIntoView({ block: 'end' })); await esperar(q, 150);
+    const top = await q.evaluate(() => { const b = document.querySelector('#ticket-cuerpo .cx-tot').getBoundingClientRect(); return { top: b.top, bottom: b.bottom }; });
+    assert.ok(top.top >= 0 && top.top < 120 && top.bottom < 330, 'los totales siguen arriba: ' + JSON.stringify(top));
+    const alto = await q.$$eval('#ticket-cuerpo .cx-pata', (l) => Math.max(...l.map((x) => x.getBoundingClientRect().height)));
+    assert.ok(alto < 200, 'patas compactas: ' + alto);
+    await sinScrollHorizontal(q, 'Mi combinada con 8 patas'); await captura(q, 'm-combinada-fija');
+    await q.close();
+  });
+
+  await paso('móvil: veredicto honesto: un jugador repetido o una ventaja enorme no son verdes y los avisos graves van primero', async () => {
+    const porId = {}; GRUPOS.filter(esPrincipal).forEach((g) => { (porId[g.id] = porId[g.id] || []).push(g); });
+    const rep = Object.values(porId).find((a) => a.length >= 3);
+    assert.ok(rep, 'un jugador con 3 mercados principales');
+    const q = await paginaConTicket(movil, 'móvil-veredicto', rep.slice(0, 3));
+    await ir(q, '#/combinada');
+    const v = await q.getAttribute('#ticket-cuerpo .cx-ver', 'class');
+    assert.ok(!/verde/.test(v) && /(amarillo|rojo)/.test(v), 'con el jugador 3 veces no hay verde: ' + v);
+    assert.match(await q.textContent('#ticket-cuerpo .cx-ver'), new RegExp(rep[0].j.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' está en 3 patas'));
+    const av = await q.$$eval('#ticket-cuerpo .cx-avisos li', (l) => l.map((x) => ({ c: x.className, t: x.textContent })));
+    assert.match(av[0].c, /cx-av-alto/);
+    assert.ok(av.some((x) => /cx-av-alto/.test(x.c) && /aparece 3 veces/.test(x.t)), 'aviso grave del jugador repetido: ' + JSON.stringify(av));
+    assert.ok(av.findIndex((x) => /cx-av-medio/.test(x.c)) < 0 || av.findIndex((x) => /cx-av-alto/.test(x.c)) < av.findIndex((x) => /cx-av-medio/.test(x.c)));
+    await q.close();
+  });
+
+  await paso('móvil: cargar una combinada con patas ya armadas pregunta (Reemplazar / Sumar / Cancelar), sin window.confirm, y se puede deshacer', async () => {
+    const antes = DIALOGOS.length;
+    const ya = distintos(MULTI()).slice(0, 2);
+    const q = await paginaConTicket(movil, 'móvil-carga', ya);
+    await ir(q, '#/sugeridas');
+    const n = await q.locator('#sug-dia [data-comb="0"]').count();
+    assert.strictEqual(n, 1);
+    const nuevas = await q.locator('#sug-dia .cx:has([data-comb="0"]) .cx-pata').count();
+    // cancelar (botón) y Escape no tocan la combinada
+    await q.click('#sug-dia [data-comb="0"]'); await esperar(q, 100);
+    assert.strictEqual(await q.isVisible('#confirmar-carga'), true);
+    assert.deepStrictEqual(await q.$$eval('#confirmar-carga button', (b) => b.map((x) => x.dataset.c)), ['reemplazar', 'sumar', 'cancelar']);
+    assert.strictEqual(await q.getAttribute('#confirmar-carga', 'role'), 'group');
+    assert.strictEqual(await q.evaluate(() => document.activeElement.dataset.c), 'reemplazar', 'el foco entra a la barra');
+    await q.click('#confirmar-carga [data-c="cancelar"]'); await esperar(q, 100);
+    assert.strictEqual(await q.isHidden('#confirmar-carga'), true); assert.strictEqual((await st(q)).patas, 2);
+    assert.strictEqual((await st(q)).hash, '#/sugeridas', 'cancelar no navega');
+    await q.click('#sug-dia [data-comb="0"]'); await q.keyboard.press('Escape'); await esperar(q, 100);
+    assert.strictEqual(await q.isHidden('#confirmar-carga'), true); assert.strictEqual((await st(q)).patas, 2);
+    assert.strictEqual(await q.evaluate(() => document.activeElement.getAttribute('data-comb')), '0', 'Escape devuelve el foco al botón');
+    // sumar
+    await q.click('#sug-dia [data-comb="0"]'); await q.click('#confirmar-carga [data-c="sumar"]'); await esperar(q, 150);
+    let s = await st(q);
+    assert.strictEqual(s.hash, '#/combinada'); assert.ok(s.patas > 2 && s.patas <= 2 + nuevas, 'sumó: ' + s.patas);
+    assert.match(await q.textContent('#toast'), /Sumada/);
+    // deshacer: vuelve a las 2 patas de antes
+    await q.click('#toast [data-toast]'); await esperar(q, 150);
+    assert.strictEqual((await st(q)).patas, 2); assert.strictEqual(await q.isHidden('#toast'), true);
+    // reemplazar y deshacer
+    await ir(q, '#/sugeridas');
+    await q.click('#sug-dia [data-comb="0"]'); await q.click('#confirmar-carga [data-c="reemplazar"]'); await esperar(q, 150);
+    assert.strictEqual((await st(q)).patas, nuevas);
+    await q.click('#toast [data-toast]'); await esperar(q, 150);
+    assert.strictEqual((await st(q)).patas, 2);
+    assert.deepStrictEqual((await ticketGuardado(q)).legs.map((l) => l.gkey), ya.map(gkey), 'deshacer restaura exactamente las patas de antes');
+    await sinScrollHorizontal(q, 'Confirmar carga');
+    // sin patas armadas no pregunta
+    await q.click('#t-limpiar').catch(() => {});
+    await q.evaluate(([k, v]) => localStorage.setItem(k, v), [CL_TICKET, JSON.stringify({ fecha: DATOS.fecha, legs: [], stake: 1000 })]);
+    await ir(q, '#/sugeridas');
+    await q.click('#sug-dia [data-comb="0"]'); await esperar(q, 150);
+    assert.strictEqual(await q.locator('#confirmar-carga:not([hidden])').count(), 0, 'combinada vacía: carga directo');
+    assert.strictEqual((await st(q)).patas, nuevas);
+    assert.deepStrictEqual(DIALOGOS.slice(antes), [], 'ningún cuadro del navegador');
+    await q.close();
+  });
+
+  await paso('móvil: aviso al agregar una pata (cuota y «Ver»), con animación mínima que respeta prefers-reduced-motion', async () => {
+    const q = await nuevaPagina(movil, errores, 'móvil-toast');
+    await ir(q); await q.evaluate(() => localStorage.clear());
+    await ir(q, '#/lineas');
+    await q.click(`${FILA(1)} >> .col-acc .add`); await esperar(q, 100);
+    assert.strictEqual(await q.isVisible('#toast'), true);
+    assert.match(await q.textContent('#toast .toast-txt'), /^Agregada: .+ @\d+,\d\d · 1 pata$/);
+    assert.strictEqual(await q.getAttribute('#toast', 'role'), null, 'sin role vivo: se anuncia por la región de avisos');
+    assert.match((await st(q)).anuncio, /Agregada|combinada/i);
+    assert.notStrictEqual(await q.evaluate(() => getComputedStyle(document.querySelector('#toast')).animationName), 'none', 'animación mínima de entrada');
+    const caja = await q.evaluate(() => { const t = document.querySelector('#toast').getBoundingClientRect(), n = document.querySelector('#nav-secciones').getBoundingClientRect(); return { abajoToast: t.bottom, arribaNav: n.top, ancho: t.width }; });
+    assert.ok(caja.abajoToast <= caja.arribaNav + 1 && caja.ancho <= 390, 'el aviso no tapa la barra de pestañas: ' + JSON.stringify(caja));
+    await captura(q, 'm-toast');
+    await q.click('#toast [data-toast]'); await esperar(q, 150);
+    assert.strictEqual((await st(q)).hash, '#/combinada', '«Ver» lleva a la combinada');
+    assert.strictEqual(await q.isHidden('#toast'), true);
+    await q.close();
+    const quieto = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'es-AR', reducedMotion: 'reduce' });
+    await rutasBase(quieto);
+    const r = await nuevaPagina(quieto, errores, 'móvil-sin-movimiento');
+    await ir(r, '#/lineas');
+    await r.click(`${FILA(1)} >> .col-acc .add`); await esperar(r, 100);
+    assert.strictEqual(await r.isVisible('#toast'), true);
+    assert.strictEqual(await r.evaluate(() => getComputedStyle(document.querySelector('#toast')).animationName), 'none', 'con «reducir movimiento» no hay animación');
+    await quieto.close();
+  });
+
+  await paso('móvil: un solo botón «Registrar apuesta», formulario chico sin window.prompt y sin doble registro', async () => {
+    const antes = DIALOGOS.length;
+    const gs = distintos(MULTI()).slice(0, 2);
+    const q = await paginaConTicket(movil, 'móvil-reg', gs);
+    await ir(q, '#/combinada');
+    assert.deepStrictEqual(await q.$$eval('#t-totales .acciones .primario', (b) => b.map((x) => x.id)), ['t-registrar'], 'un solo botón principal');
+    assert.strictEqual(await q.textContent('#t-registrar'), 'Registrar apuesta');
+    assert.deepStrictEqual(await q.$$eval('#t-totales .acciones button', (b) => b.map((x) => x.id)), ['t-registrar', 't-guardar', 't-copiar', 't-limpiar']);
+    // «Copiar» sin portapapeles: una caja de texto para copiar a mano, no un prompt
+    await q.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true }); });
+    await q.click('#t-copiar'); await esperar(q, 150);
+    await captura(q, 'm-copiar');
+    assert.ok(await q.locator('#t-copia-txt').count() === 1 || await q.locator('#toast').isVisible(), 'copia manual o aviso');
+    // registrar: doble toque rápido = una sola apuesta
+    await q.click('#t-registrar'); await esperar(q, 100);
+    await q.selectOption('#reg-casa', 'Stake'); await q.fill('#reg-monto', '1.000'); await q.fill('#reg-cuota', '2,50');
+    await q.evaluate(() => { const f = document.querySelector('#registrar form'); f.requestSubmit(); f.requestSubmit(); }); await esperar(q, 200);
+    assert.strictEqual((await apuestasGuardadas(q)).length, 1, 'dos envíos seguidos: una sola apuesta');
+    assert.match(await q.textContent('#registrar .reg-ok'), /Apuesta registrada/);
+    // la misma otra vez: no se duplica (id por contenido)
+    await q.click('#t-registrar'); await esperar(q, 100);
+    await q.selectOption('#reg-casa', 'Stake'); await q.fill('#reg-monto', '1.000'); await q.fill('#reg-cuota', '2,50');
+    await q.click('#registrar button[type="submit"]'); await esperar(q, 150);
+    assert.strictEqual((await apuestasGuardadas(q)).length, 1);
+    assert.match(await q.textContent('#reg-error'), /Ya registraste esta misma apuesta/);
+    assert.strictEqual(await q.isDisabled('#registrar button[type="submit"]'), false, 'se puede corregir y volver a enviar');
+    // cambiando el monto ya es otra apuesta
+    await q.fill('#reg-monto', '2.000'); await q.click('#registrar button[type="submit"]'); await esperar(q, 150);
+    const a = await apuestasGuardadas(q);
+    assert.strictEqual(a.length, 2); assert.notStrictEqual(a[0].id, a[1].id);
+    assert.ok(a.every((x) => /^a\d{4}-\d{2}-\d{2}/.test(x.id) || /^a/.test(x.id)));
+    assert.ok(a[0].legs.every((l) => 'espn' in l && 'utc' in l && typeof l.loc === 'boolean'), 'cada pata guarda partido (ESPN, hora y local) para seguirla pasada la medianoche');
+    // guardar para después: formulario en la página, Escape cancela
+    await q.click('#t-guardar'); await esperar(q, 80);
+    assert.strictEqual(await q.getAttribute('#t-guardar', 'aria-expanded'), 'true');
+    assert.strictEqual(await q.evaluate(() => document.activeElement.id), 't-guardar-nombre');
+    await q.keyboard.press('Escape'); await esperar(q, 80);
+    assert.strictEqual(await q.locator('#t-guardar-form').count(), 0);
+    assert.deepStrictEqual(DIALOGOS.slice(antes), [], 'ningún window.prompt ni window.confirm');
+    await q.close();
+  });
+
+  await paso('móvil: la combinada de ayer se guarda (no se pierde) al cambiar el día, y las apuestas abiertas siguen pasada la medianoche ET', async () => {
+    const gs = distintos(MULTI()).slice(0, 2);
+    const ayer = U.sumarDias(DATOS.fecha, -1);
+    const q = await paginaConTicket(movil, 'móvil-ayer', gs, { fecha: ayer });
+    await ir(q, '#/combinada');
+    assert.strictEqual((await st(q)).patas, 0, 'hoy arranca vacía');
+    assert.strictEqual(await q.locator('#guardadas .guardada').count(), 1);
+    assert.match(await q.textContent('#guardadas .guardada'), /Combinada del \d\d\/\d\d/);
+    assert.match(await q.textContent('#guardadas .guardada .tag'), /sin registrar/);
+    assert.match(await q.textContent('#ticket-cuerpo .nota-ticket'), /quedó guardada/);
+    const g = (await q.evaluate((k) => JSON.parse(localStorage.getItem(k)), CL_GUARDADAS))[0];
+    assert.strictEqual(g.id, 'tk-' + ayer); assert.strictEqual(g.legs.length, 2); assert.strictEqual(g.fecha, ayer);
+    await q.reload({ waitUntil: 'networkidle' }); await esperar(q, 250);
+    assert.strictEqual(await q.locator('#guardadas .guardada').count(), 1, 'no se duplica al recargar');
+    // se puede volver a cargar
+    await q.click('#guardadas [data-cargar="0"]'); await esperar(q, 200);
+    assert.strictEqual((await st(q)).patas, 2);
+    await q.close();
+    // seguimiento en vivo: una apuesta del día anterior sigue abierta hasta ~14 h, y una de hace 3 días no
+    const quien = (fecha) => ({ id: 'ab-' + fecha, creada: fecha + 'T12:00:00.000Z', fecha, casa: 'Stake', monto: 1000, cuota: 2, manual: null,
+      legs: [{ id: 5, j: 'Jugador X', m: 'pts', mn: 'Puntos', per: null, L: 20.5, lado: 'mas', gid: 'g1', eq: 'AAA', riv: 'BBB', cu: 2, p: 0.5, c: 'verde', loc: true, espn: '401', utc: fecha + 'T23:00:00Z' }] });
+    const d = clon(); d.fecha = U.sumarDias(DATOS.fecha, 1);                          // llegaron los datos del día siguiente
+    const r = await movil.newPage();                              // los 404 de resultados de un día futuro no cuentan como error de consola
+    r.on('pageerror', (x) => errores.push('móvil-medianoche pageerror: ' + x.message));
+    await r.clock.install({ time: new Date(d.fecha + 'T06:30:00Z') });                // 01:30 ET del día nuevo
+    await r.route('**/data/hoy.json', (x) => x.fulfill({ json: d }));
+    await r.goto(BASE + 'data/hoy.json');
+    await r.evaluate(([k, v]) => { localStorage.clear(); localStorage.setItem(k, v); }, [CL_APUESTAS, JSON.stringify([quien(DATOS.fecha), quien(U.sumarDias(DATOS.fecha, -2))])]);
+    await ir(r, '#/apuestas');
+    const abiertas = await r.evaluate((f) => window.NbaApuestas.patasAbiertas(f).length, d.fecha);
+    assert.strictEqual(abiertas, 1, 'la del día anterior (ET) sigue; la de hace 3 días no');
+    // el panel «En vivo» la sigue aunque el partido ya no esté en el hoy.json del día nuevo (usa el id de ESPN y la hora guardados)
+    await r.route(ESPN, (x) => x.fulfill({ json: espnEstado('in') }));
+    await ir(r, '#/combinada');
+    await r.waitForSelector('#vivo:not([hidden]) .vivo-pata', { timeout: 8000 });
+    assert.strictEqual(await r.locator('#vivo .vivo-pata').count(), 1);
+    await r.close();
+  });
+
+  await paso('móvil: estado del jugador visible en cada fila, en español (diccionario único), y «Ocultar dudosos y bajas»', async () => {
+    const d = clon();
+    const ps = distintos(GRUPOS.filter(esPrincipal)).filter((g) => g.pasos.some((s) => ['verde', 'amarillo'].includes(s.c) && s.p >= MIN_P)).slice(0, 4);
+    d.grupos.forEach((g) => { delete g.est; });
+    const marcar = (j, est) => d.grupos.forEach((g) => { if (g.id === j.id) g.est = est; });
+    marcar(ps[0], 'Questionable'); marcar(ps[1], 'Out'); marcar(ps[2], 'Probable');
+    const q = await nuevaPagina(movil, errores, 'móvil-estados');
+    await q.route('**/data/hoy.json', (r) => r.fulfill({ json: d }));
+    await ir(q, '#/lineas');
+    await q.fill('#f-q', ''); await esperar(q, 100);
+    const buscar = async (t) => { await q.fill('#f-q', t); await esperar(q, 300); };
+    const fila = (j) => q.locator(LID).filter({ has: q.locator('.nombre', { hasText: j.j }) });
+    const chip = async (j) => { await buscar(j.j); return (await fila(j).first().locator('.est-chip').textContent()).trim(); };
+    assert.match(await chip(ps[0]), /Cuestionable/); assert.match(await chip(ps[1]), /Baja|Descartado/i); assert.match(await chip(ps[2]), /Probable/);
+    await buscar('');
+    const sin = await q.$$eval(LID, (r) => r.map((x) => (x.querySelector('.est-chip') || {}).textContent));
+    assert.ok(sin.every((t) => t && t.trim()), 'todas las filas muestran el estado');
+    assert.ok(sin.some((t) => /Sin lesión reportada/.test(t)), 'sin reporte = «Sin lesión reportada»');
+    assert.ok(!sin.some((t) => /Questionable|Doubtful|Out\b|Sin reporte/.test(t)), 'nada en inglés ni «Sin reporte»');
+    const cont0 = numContador(await st(q));
+    assert.strictEqual(await q.isChecked('#f-ocultar-bajas'), false, 'arranca destildado');
+    await q.click('#mas-filtros > summary'); await q.check('#f-ocultar-bajas'); await esperar(q, 150);
+    assert.ok(cont0 - numContador(await st(q)) >= 2, 'oculta al cuestionable y a la baja');
+    assert.match(await q.textContent('#mas-filtros-n'), /1 activo/);
+    await buscar(ps[0].j); assert.strictEqual(await fila(ps[0]).count(), 0);
+    await buscar(ps[1].j); assert.strictEqual(await fila(ps[1]).count(), 0);
+    await buscar(ps[2].j); assert.ok(await fila(ps[2]).count() >= 1, 'deja a los probables');
+    await q.uncheck('#f-ocultar-bajas'); await buscar(''); await esperar(q, 100);
+    assert.strictEqual(numContador(await st(q)), cont0);
+    // el mismo diccionario en la página del jugador y en la combinada
+    await buscar(ps[0].j); await fila(ps[0]).first().locator('.nombre').click(); await esperar(q, 250);
+    assert.match(await q.textContent('#jugador .jcab'), /Cuestionable/);
+    await q.close();
+    const c = await paginaConTicket(movil, 'móvil-estados-ticket', [ps[0], ps[1]]);
+    await c.route('**/data/hoy.json', (r) => r.fulfill({ json: d }));
+    await ir(c, '#/combinada');
+    const ests = await c.$$eval('#ticket-cuerpo .cx-est', (e) => e.map((x) => x.textContent));
+    assert.ok(/Cuestionable/.test(ests[0]) && !/Questionable/.test(ests[0]), ests.join('|'));
+    assert.match((await c.textContent('#ticket-cuerpo .cx-avisos')), /confirmá si juega/);
+    await c.close();
+  });
+
+  {   // lo que dejaron estas pruebas en el almacenamiento del navegador no tiene que pasar a las siguientes
+    const l = await movil.newPage(); await l.goto(BASE + 'data/hoy.json'); await l.evaluate(() => localStorage.clear()); await l.close();
+  }
 
   // ====================================================================== ESCRITORIO 1360×900
   const escritorio = await browser.newContext({ viewport: { width: 1360, height: 900 }, locale: 'es-AR' });
@@ -1295,10 +1812,33 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
       if (n > 1) d.generado_en = new Date(new Date(DATOS.generado_en).getTime() + 30 * 60e3).toISOString();
       r.fulfill({ json: d });
     });
+    // lo que mira la vigilancia es data/version.json (≈ 150 B), no hoy.json (varios MB)
+    let nv = 0;
+    await q.route('**/data/version.json', (r) => {
+      nv++;
+      r.fulfill({ json: { generado_en: nv > 1 ? new Date(new Date(DATOS.generado_en).getTime() + 30 * 60e3).toISOString() : DATOS.generado_en } });
+    });
     await ir(q, '#/partidos');
     await q.waitForFunction(() => /Hay datos nuevos/.test(document.querySelector('#aviso').textContent), null, { timeout: 8000 });
     assert.match(await q.textContent('#aviso'), /Hay datos nuevos \(de hace/);
     assert.strictEqual(await q.locator('#aviso button').count(), 1);
+    assert.strictEqual(n, 1, 'hoy.json se baja una sola vez (al abrir): la vigilancia usa version.json');
+    await q.close();
+  });
+
+  await paso('móvil: sin version.json (despliegue anterior) la vigilancia cae a hoy.json', async () => {
+    const q = await nuevaPagina(movil, [], 'móvil-vigila-sin-version');          // el 404 de version.json deja un error en la consola: no cuenta
+    await q.addInitScript(() => { window.__vigilaMs = 400; });
+    await q.route('**/data/version.json', (r) => r.fulfill({ status: 404, contentType: 'text/plain', body: 'no' }));
+    let n = 0;
+    await q.route('**/data/hoy.json', (r) => {
+      const d = clon(); n++;
+      if (n > 1) d.generado_en = new Date(new Date(DATOS.generado_en).getTime() + 30 * 60e3).toISOString();
+      r.fulfill({ json: d });
+    });
+    await ir(q, '#/partidos');
+    await q.waitForFunction(() => /Hay datos nuevos/.test(document.querySelector('#aviso').textContent), null, { timeout: 8000 });
+    assert.ok(n >= 2);
     await q.close();
   });
 
@@ -1338,7 +1878,7 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     const cuota = numAR(await q.textContent('.ia-combs .cx-cuota'));
     assert.ok(cuota >= 2.5, 'la tarjeta cumple la cuota pedida: ' + cuota);
     assert.strictEqual(await q.locator('.ia-combs .cx-est').count(), 2, 'cada pata muestra el estado del jugador');
-    assert.match(await q.textContent('.ia-combs .cx-est'), /Sin reporte|Cuestionable|Dudoso|Probable|Día a día|Baja/);
+    assert.match(await q.textContent('.ia-combs .cx-est'), /Sin lesión reportada|Cuestionable|Dudoso|Probable|Día a día|Baja/);
     // la barra de la primera pata sube la línea: más cuota y menos probabilidad; bajar vuelve; «Volver a la propuesta» restablece
     const pr0 = numAR(await q.textContent('.ia-combs .cx-num b >> nth=1'));
     const max = +(await q.getAttribute('.ia-combs .cx-barra >> nth=0', 'max')), v0 = +(await q.inputValue('.ia-combs .cx-barra >> nth=0'));
@@ -1355,6 +1895,12 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
       await q.focus('.ia-combs .cx-barra >> nth=0'); await q.keyboard.press('ArrowRight'); await q.click('.ia-combs [data-reset]');
       assert.strictEqual(numAR(await q.textContent('.ia-combs .cx-cuota')), cuota);
     }
+    // lectores de pantalla: el chat no es un role=log que relea todo; las anuncios van por una región aparte
+    assert.strictEqual(await q.getAttribute('#ia-chat', 'role'), 'group');
+    assert.strictEqual(await q.getAttribute('#ia-anuncio', 'role'), 'status');
+    assert.strictEqual(await q.getAttribute('#ia-nueva', 'aria-label'), 'Nueva conversación');
+    assert.strictEqual(await q.getAttribute('.ia-combs [data-paso="-1"] >> nth=0', 'aria-disabled'), 'true', 'en el piso el − queda aria-disabled (no pierde el foco)');
+    assert.strictEqual(await q.getAttribute('.ia-combs .cx-barra >> nth=0', 'aria-describedby').then((i) => q.locator('#' + i).count()), 1, 'la barra apunta al texto de la línea');
     // segunda pregunta: el historial viaja como texto plano (sin bloques de herramientas de la primera)
     await q.fill('#ia-txt', 'Otra más'); await q.press('#ia-txt', 'Enter');
     await q.waitForFunction(() => document.querySelectorAll('.ia-combs .cx').length === 2);
@@ -1362,6 +1908,8 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     assert.deepStrictEqual(llamadas[2].body.messages.map((m) => m.role), ['user', 'assistant', 'user']);
     assert.ok(llamadas[2].body.messages.every((m) => typeof m.content === 'string'), 'turnos viejos como texto');
     await q.click('.ia-combs .cx >> nth=0 >> [data-cargar]'); await esperar(q);
+    if (await q.isVisible('#confirmar-carga')) await q.click('#confirmar-carga [data-c="reemplazar"]');   // si ya había patas pregunta antes de pisarlas
+    await esperar(q);
     assert.strictEqual(await q.textContent('#ticket-n'), '2');
     assert.strictEqual((await st(q)).hash, '#/combinada');
     await q.reload(); await q.waitForFunction(() => !/Cargando/.test(document.querySelector('#info-actualizado').textContent));
@@ -1374,13 +1922,90 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     await q.close();
   });
 
-  await paso('escritorio: pestañas arriba, sin pestaña Combinada; columna siempre visible', async () => {
+  await paso('móvil: sistema visual y accesibilidad (h1, saltar, scroll-padding, glifos del semáforo, objetivos táctiles, gráfico con teclado, Sugeridas, Resultados)', async () => {
+    const c = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, locale: 'es-AR' });
+    await rutasBase(c);
+    const q = await nuevaPagina(c, errores, 'móvil-va');
+    await rutasResultados(q);
+    await ir(q, '#/partidos');
+    assert.strictEqual(await q.locator('h1').count(), 1, 'un solo h1');
+    assert.strictEqual(await q.getAttribute('#contenido', 'tabindex'), '-1');
+    assert.strictEqual(await q.getAttribute('#saltar', 'href'), '#contenido');
+    // el scroll-padding deja libre la barra y las secciones (no tapan el foco ni los anclajes)
+    assert.ok(await q.evaluate(() => parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) >= 95), 'scroll-padding-top');
+    assert.ok(await q.evaluate(() => parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom) >= 58), 'scroll-padding-bottom (barra de pestañas)');
+    // el semáforo no depende solo del color
+    await ir(q, '#/lineas');
+    assert.deepStrictEqual(await q.$$eval('#f-color .sem span[aria-hidden]', (e) => e.map((x) => x.textContent)), ['✓', '!', '✕']);
+    assert.notStrictEqual(await q.evaluate(() => getComputedStyle(document.querySelector('#lineas .linea .col-prob'), '::after').content), 'none', 'glifo bajo el número del modelo');
+    // objetivos táctiles de 44 px en pantalla táctil
+    const alto = await q.$eval('#lineas .linea .add', (b) => { const r = b.getBoundingClientRect(); return [r.width, r.height]; });
+    assert.ok(alto[0] >= 44 && alto[1] >= 44, 'botón «+» de 44 × 44: ' + alto);
+    // sin resultados: la salida es «Limpiar filtros»
+    await q.fill('#f-q', 'zzzzzz'); await esperar(q, 400);
+    assert.match(await q.textContent('#lineas'), /No hay líneas con estos filtros/);
+    await q.click('#lineas [data-limpiar]'); await esperar(q, 300);
+    assert.ok(await q.locator('#lineas .linea').count() > 0, 'vuelven las líneas');
+    assert.strictEqual(await q.inputValue('#f-q'), '');
+    assert.strictEqual(await q.inputValue('#f-prob'), '0.60');
+    // página del jugador: barras como botones que se recorren con flechas
+    const href = await q.getAttribute('#lineas a[href^="#/jugador/"]', 'href');
+    await q.evaluate((h) => { location.hash = h; }, href); await q.waitForSelector('#jugador .gb'); await esperar(q, 300);
+    assert.strictEqual(await q.evaluate(() => document.querySelector('#jugador .gb').tagName), 'BUTTON');
+    assert.ok(await q.getAttribute('#jugador .gb', 'aria-label').then((t) => /superó|no superó/.test(t)), 'la barra dice si superó la línea');
+    assert.strictEqual(await q.locator('#jugador .gb[tabindex="0"]').count(), 1, 'tabindex itinerante');
+    await q.focus('#jugador .gb[tabindex="0"]'); const antes = await q.evaluate(() => [...document.querySelectorAll('#jugador .gb')].indexOf(document.activeElement));
+    await q.keyboard.press('ArrowLeft'); const desp = await q.evaluate(() => [...document.querySelectorAll('#jugador .gb')].indexOf(document.activeElement));
+    assert.notStrictEqual(desp, antes, 'las flechas mueven el foco entre barras');
+    // Sugeridas: las que no se pudieron armar quedan al final
+    await ir(q, '#/sugeridas');
+    const orden = await q.$$eval('#sug-dia .comb', (e) => e.map((x) => x.classList.contains('comb-vacia')));
+    assert.deepStrictEqual(orden, [...orden].sort((a, b) => a - b), 'las «no se pudo armar» van al final');
+    assert.match(await q.textContent('#sug-resumen'), /combinadas|más segura/);
+    // armador: alerta en una región role=alert que ya está en la página
+    await q.fill('#a-cuota', 'xx'); await q.click('.armar-btn'); await esperar(q, 250);
+    assert.match(await q.textContent('#armar-alerta'), /cuota objetivo válida/);
+    assert.strictEqual(await q.getAttribute('#armar-alerta', 'role'), 'alert');
+    // combinada vacía: dos salidas
+    await ir(q, '#/combinada');
+    assert.match(await q.textContent('#ticket-cuerpo'), /Tu combinada está vacía/);
+    assert.strictEqual(await q.locator('#ticket-cuerpo .vacio-acc a').count(), 2);
+    // Resultados: titular y miles en es-AR
+    await ir(q, '#/resultados'); await q.waitForSelector('#resultados .res-titular');
+    assert.match(await q.textContent('#resultados .res-titular'), /%/);
+    assert.ok(!/\b\d{4,}\b/.test(await q.textContent('#resultados .res-tabla')), 'sin números de 4 cifras pegados: llevan punto de miles');
+    await sinScrollHorizontal(q, 'Resultados (VA)');
+    await q.close(); await c.close();
+  });
+
+  await paso('móvil: sin datos de hoy: aviso con «Reintentar» y sin esqueletos colgados', async () => {
+    const c = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'es-AR' });
+    await rutasBase(c);
+    await c.route('**/data/hoy.json', (r) => r.abort());
+    const q = await nuevaPagina(c, [], 'móvil-sin-datos');
+    await q.goto(BASE); await q.waitForFunction(() => document.querySelector('#info-actualizado').textContent === 'Sin datos');
+    assert.strictEqual(await q.locator('#sin-datos').isVisible(), true);
+    assert.strictEqual(await q.locator('#partidos .skel-card, #lineas .skel-fila').count(), 0, 'no quedan esqueletos de Partidos ni de Líneas');
+    assert.strictEqual(await q.locator('#reintentar-datos').count(), 1);
+    await q.close(); await c.close();
+  });
+
+  await paso('escritorio: una sola barra (marca, pestañas, frescura, IA y combinada); sin pestaña Combinada; columna oculta mientras está vacía', async () => {
     await ir(e);
     assert.strictEqual(await e.isVisible('#nav-secciones a[data-vista="combinada"]'), false);
+    const g = await e.evaluate(() => {
+      const r = (s) => document.querySelector(s).getBoundingClientRect(), b = r('.barra'), n = r('#nav-secciones'), pr = r('.principal');
+      return { barraAlto: b.height, barraTop: b.top, navDentro: n.top >= b.top - 1 && n.bottom <= b.bottom + 1, navIzq: n.left, ia: r('#abrir-ia').width, fresca: r('#fresca').width,
+        principalDer: pr.right, ancho: innerWidth, sticky: [...document.querySelectorAll('header, nav, .barra, .secciones')].filter((x) => getComputedStyle(x).position === 'sticky').length };
+    });
+    assert.ok(g.barraAlto <= 60 && g.navDentro, 'las pestañas están dentro de la única barra de 56 px: ' + JSON.stringify(g));
+    assert.strictEqual(g.sticky, 1, 'una sola barra pegajosa');
+    assert.ok(g.ia > 30 && g.fresca > 60, 'IA y frescura visibles: ' + JSON.stringify(g));
     for (const v of ['partidos', 'lineas', 'sugeridas']) {
       await e.click(`#nav-secciones a[data-vista="${v}"]`); await esperar(e);
       const s = await st(e);
-      assert.deepStrictEqual(s.visibles, [v]); assert.ok(s.ticketVisible);
+      assert.deepStrictEqual(s.visibles, [v]); assert.strictEqual(s.ticketVisible, false, 'sin patas la columna no deja hueco');
+      assert.strictEqual(await e.evaluate(() => document.querySelector('.layout').getBoundingClientRect().width > 0 && getComputedStyle(document.querySelector('.layout')).gridTemplateColumns.split(' ').length), 1, 'layout de una sola columna');
       await captura(e, 'd-' + v);
     }
     await e.click('.pie a[href="#/metodo"]'); await esperar(e);
@@ -1390,27 +2015,33 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     assert.deepStrictEqual((await st(e)).visibles, ['sugeridas']);
   });
 
-  await paso('escritorio: #/combinada vuelve a la última sección y enfoca la columna; la píldora enfoca', async () => {
+  await paso('escritorio: #/combinada y la píldora abren la columna aunque esté vacía (y la píldora la vuelve a cerrar)', async () => {
     await ir(e, '#/lineas');
+    assert.strictEqual((await st(e)).ticketVisible, false);
     await e.evaluate(() => { location.hash = '#/combinada'; }); await esperar(e, 200);
-    const s = await st(e);
-    assert.strictEqual(s.hash, '#/lineas'); assert.deepStrictEqual(s.visibles, ['lineas']); assert.strictEqual(s.foco, 'h-ticket');
+    let s = await st(e);
+    assert.strictEqual(s.hash, '#/lineas'); assert.deepStrictEqual(s.visibles, ['lineas']); assert.strictEqual(s.foco, 'h-ticket'); assert.strictEqual(s.ticketVisible, true);
+    await captura(e, 'd-columna-vacia');
+    await e.click('#abrir-ticket'); await esperar(e);                       // vacía y abierta a mano: el segundo toque la cierra
+    assert.strictEqual((await st(e)).ticketVisible, false);
+    assert.strictEqual(await e.getAttribute('#abrir-ticket', 'aria-expanded'), 'false');
     await e.focus('#f-q');
     await e.click('#abrir-ticket'); await esperar(e);
-    assert.strictEqual((await st(e)).foco, 'h-ticket');
-    assert.strictEqual((await st(e)).hash, '#/lineas');
+    s = await st(e);
+    assert.strictEqual(s.foco, 'h-ticket'); assert.strictEqual(s.ticketVisible, true); assert.strictEqual(s.hash, '#/lineas');
+    assert.strictEqual(await e.getAttribute('#abrir-ticket', 'aria-expanded'), 'true');
   });
 
   await paso('escritorio: agregar desde Líneas y desde la página del jugador actualiza la columna; cargar una sugerida', async () => {
-    await e.click('#lineas .linea:nth-child(1) .col-acc .add'); await esperar(e);
-    assert.strictEqual(await e.locator('#ticket-cuerpo .pata').count(), 1);
-    assert.strictEqual(await e.textContent('#lineas .linea:nth-child(1) .col-acc .add'), '✓ En combinada');
-    const k = await e.getAttribute('#lineas .linea:nth-child(2)', 'data-k');
-    await e.click('#lineas .linea:nth-child(2) .apuesta'); await esperar(e, 200);
+    await e.click('#lineas .linea >> visible=true >> nth=0 >> .col-acc .add'); await esperar(e);
+    assert.strictEqual(await e.locator('#ticket-cuerpo .cx-pata').count(), 1);
+    assert.strictEqual(await e.textContent('#lineas .linea >> visible=true >> nth=0 >> .col-acc .add'), '✓ En combinada');
+    const k = await e.getAttribute('#lineas .linea >> visible=true >> nth=1', 'data-k');
+    await e.click('#lineas .linea >> visible=true >> nth=1 >> .apuesta'); await esperar(e, 200);
     assert.deepStrictEqual((await st(e)).visibles, ['jugador']); assert.ok((await st(e)).ticketVisible, 'la columna sigue a la vista');
     const g = GRUPOS_K[k], L = g.pasos.map((x) => x.L).sort((a, b) => a - b)[0];
     await e.click(`#jugador .jtabla [data-add="mas"][data-l="${L}"]`); await esperar(e);
-    assert.strictEqual(await e.locator('#ticket-cuerpo .pata').count(), 2);
+    assert.strictEqual(await e.locator('#ticket-cuerpo .cx-pata').count(), 2);
     await e.fill('#ticket-cuerpo [data-cuota="0"]', '2,05'); await esperar(e);
     assert.strictEqual((await ticketGuardado(e)).legs[0].cuota, 2.05);
     await captura(e, 'd-jugador');
@@ -1418,6 +2049,7 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     await e.click('#nav-secciones a[data-vista="sugeridas"]'); await esperar(e);
     const n = await e.locator('#sug-dia [data-comb]').count();
     await e.click(`#sug-dia [data-comb="${n > 1 ? 1 : 0}"]`); await esperar(e);
+    await e.click('#confirmar-carga [data-c="sumar"]'); await esperar(e);     // ya había 2 patas: pregunta y esta vez se suman
     const s = await st(e);
     assert.strictEqual(s.hash, '#/sugeridas'); assert.strictEqual(s.foco, 'h-ticket');
     assert.ok(s.patas >= 3);
@@ -1430,14 +2062,14 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     await ir(e, '#/sugeridas');
     assert.strictEqual(await e.isVisible('#nav-secciones a[data-vista="mas"]'), true);
     await e.click('#armar .armar-btn'); await esperar(e, 300);
-    assert.ok(await e.locator('#armar-res .comb').count() === 1 || /Probá/.test(await e.textContent('#armar-res')));
+    assert.ok(await e.locator('#armar-res .cx').count() === 1 || /Probá/.test(await e.textContent('#armar-res')));
     await captura(e, 'd-armar');
     await e.click('#nav-secciones a[data-vista="mas"]'); await esperar(e);
     assert.deepStrictEqual((await st(e)).visibles, ['mas']); await captura(e, 'd-mas');
     await e.click('#vista-mas a[href="#/resultados"]');
     await e.waitForSelector('#r-dia-cuerpo .res-comb');
     assert.strictEqual(await e.getAttribute('#nav-secciones a[data-vista="mas"]', 'aria-current'), 'true');
-    assert.strictEqual((await st(e)).ticketVisible, true);
+    assert.strictEqual((await st(e)).ticketVisible, false, 'combinada vacía: sin columna');
     await captura(e, 'd-resultados');
     await e.evaluate(() => document.querySelector('#h-res-dia').scrollIntoView()); await captura(e, 'd-resultados-dia');
     await e.evaluate(([k, v]) => localStorage.setItem(k, v), [CL_APUESTAS, JSON.stringify(FX('apuestas.json').apuestas)]);
@@ -1468,9 +2100,9 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     await q.click('#t-registrar'); await esperar(q);
     await captura(q, 'd-vivo-registrar');
     await q.click('#registrar [data-reg-cancelar]');
-    await q.selectOption('#f-prob', 'rec'); await q.click('#f-color [data-c="rojo"]');
+    await selMas(q, '#f-prob', 'rec'); await q.click('#f-color [data-c="rojo"]');
     await q.fill('#f-q', g1.j); await esperar(q, 300);
-    await q.click(`#lineas .linea[data-k="${gkey(g1)}"] .nombre`); await esperar(q, 200);
+    await q.click(`${LID} >> nth=0 >> .nombre`); await esperar(q, 200);
     await q.waitForSelector('#jugador .contexto');
     assert.ok(await q.locator('#jugador .estado-badge').count() >= 1, 'el partido en juego se marca en la cabecera');
     assert.ok(await q.evaluate(() => [...document.querySelectorAll('#jugador .jtabla [data-add]')].every((b) => b.disabled || b.classList.contains('en-ticket'))), 'partido empezado: no se suman líneas nuevas');
@@ -1478,8 +2110,43 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     await q.evaluate(() => localStorage.clear());
     await q.close();
   });
+  await paso('escritorio (#16, #18): botón de IA propio en la barra; sin tabla angosta ni hueco cuando la combinada está vacía', async () => {
+    const q = await nuevaPagina(escritorio, errores, 'escritorio-ia');
+    await q.route('**/data/hoy.json', (r) => r.fulfill({ json: datosFrescos(8) }));
+    await ir(q, '#/lineas');
+    const g = await q.evaluate(() => { const t = document.querySelector('#vista-lineas .tabla').getBoundingClientRect(); return { izq: t.left, der: t.right, ancho: innerWidth }; });
+    assert.ok(g.izq > 100 && Math.abs((g.ancho - g.der) - g.izq) < 24, 'contenido centrado y sin columna vacía a la derecha: ' + JSON.stringify(g));
+    await q.click('#abrir-ia'); await esperar(q);
+    let s = await st(q);
+    assert.strictEqual(s.hash, '#/asistente'); assert.deepStrictEqual(s.visibles, ['asistente']); assert.strictEqual(s.foco, 'h-asistente');
+    assert.strictEqual(await q.getAttribute('#abrir-ia', 'aria-current'), 'page');
+    assert.strictEqual(await q.locator('#nav-secciones a[aria-current]').count(), 0, 'en escritorio ninguna pestaña cuelga de la IA');
+    await q.click('#nav-secciones a[data-vista="partidos"]'); await esperar(q);
+    assert.strictEqual(await q.getAttribute('#abrir-ia', 'aria-current'), null);
+    await captura(q, 'd-partidos-franja');
+    // agregar una pata: aparece la columna
+    await q.click('#nav-secciones a[data-vista="lineas"]'); await esperar(q);
+    await q.click('#lineas .linea:nth-child(1) .col-acc .add'); await esperar(q);
+    assert.strictEqual((await st(q)).ticketVisible, true); assert.strictEqual(await q.getAttribute('#abrir-ticket', 'aria-expanded'), 'true');
+    await captura(q, 'd-lineas-con-columna');
+    await q.click('#ticket-cuerpo .cx-quitar'); await esperar(q);
+    assert.strictEqual((await st(q)).ticketVisible, false, 'al vaciarla, la columna se va');
+    await q.evaluate(() => localStorage.clear()); await q.close();
+  });
+  await paso('escritorio: los totales de Mi combinada quedan fijos arriba de la columna mientras se desplazan las patas', async () => {
+    const gs = distintos(MULTI().concat(UNICA())).slice(0, 7);
+    const q = await paginaConTicket(escritorio, 'escritorio-totales', gs);
+    await ir(q, '#/lineas');
+    const r = await q.evaluate(() => { const t = document.querySelector('#ticket'); t.scrollTop = 700; const b = document.querySelector('#ticket-cuerpo .cx-tot').getBoundingClientRect(), c = t.getBoundingClientRect(); return { dentro: t.scrollHeight > t.clientHeight, arriba: b.top - c.top }; });
+    assert.ok(r.dentro, 'la columna se desplaza por dentro');
+    assert.ok(r.arriba >= -1 && r.arriba < 80, 'totales pegados arriba de la columna: ' + r.arriba);
+    await q.close();
+  });
   await e.close();
 
+  await paso('ningún window.prompt en todo el recorrido (el único window.confirm es el de borrar una apuesta)', async () => {
+    assert.deepStrictEqual(DIALOGOS.filter((d) => !/^confirm: ¿Borrar esta apuesta/.test(d)), []);
+  });
   await paso('sin errores de consola en todo el recorrido', async () => { assert.deepStrictEqual(errores, []); });
   await browser.close();
   console.log(`\n${ok} pasos ok, ${fallas.length} con fallas`);

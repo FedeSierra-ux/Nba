@@ -78,17 +78,30 @@
     if (!cuota) mal.push('escribí la cuota real con coma (por ejemplo 1,85)');
     ['reg-monto', 'reg-cuota'].forEach(function (id, i) { var el = $('#' + id); if (el) el.setAttribute('aria-invalid', (i ? !cuota : !(monto > 0)) ? 'true' : 'false'); });
     if (mal.length) { if (err) err.textContent = 'Revisá: ' + mal.join(' y ') + '.'; return; }
+    var enviar = $('#registrar button[type="submit"]'); if (enviar) enviar.disabled = true;     // un solo envío: no hay doble registro por doble toque
     var a = C.validarApuesta({
-      id: 'a' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36), creada: new Date().toISOString(), fecha: A.S.data.fecha,
+      creada: new Date().toISOString(), fecha: A.S.data.fecha,
       casa: casa, monto: monto, cuota: cuota, manual: null,
-      legs: legs.map(function (l) { return { id: l.id, j: l.j, m: l.m, mn: l.mn, per: l.per || null, L: l.L, lado: l.lado, gid: l.gid, eq: l.eq, riv: l.riv, cu: l.cuota, p: l.p, c: l.c }; })
+      legs: legs.map(function (l) {
+        var p = A.partidoDe(l.gid) || {};      // el id de ESPN y la hora de inicio permiten seguir la pata en vivo aunque hoy.json ya sea de otro día
+        return { id: l.id, j: l.j, m: l.m, mn: l.mn, per: l.per || null, L: l.L, lado: l.lado, gid: l.gid, eq: l.eq, riv: l.riv, cu: l.cuota, p: l.p, c: l.c, loc: !!l.loc, espn: p.espn, utc: p.utc };
+      })
     });
-    if (!a) { if (err) err.textContent = 'No pude registrar la apuesta: alguna pata está incompleta.'; return; }
-    cargarLista(); E.lista.unshift(a); ordenar(); guardarLista();
+    if (!a) { if (enviar) enviar.disabled = false; if (err) err.textContent = 'No pude registrar la apuesta: alguna pata está incompleta.'; return; }
+    a.id = A.U.firmaApuesta(a);                // idempotente: la misma combinada, casa, monto y cuota del mismo día da siempre el mismo id
+    cargarLista();
+    if (buscar(a.id) >= 0) {
+      if (enviar) enviar.disabled = false;
+      if (err) err.textContent = 'Ya registraste esta misma apuesta (' + casa + ', ' + din(monto) + ' @' + A.fC(cuota) + '). Si querés registrar otra igual, cambiá el monto, la cuota o la casa.';
+      return;
+    }
+    E.lista.unshift(a); ordenar(); guardarLista();
     A.guardar(CLAVE_CASA, casa);
     var reg = $('#registrar');
-    reg.innerHTML = '<div class="reg-ok" role="status"><span>Apuesta registrada: ' + A.esc(casa) + ', ' + din(monto) + ' @' + A.fC(cuota) + '. <a href="#/apuestas">Ver en Mis apuestas ›</a></span>' +
+    reg.innerHTML = '<div class="reg-ok" role="status" tabindex="-1"><span>Apuesta registrada: ' + A.esc(casa) + ', ' + din(monto) + ' @' + A.fC(cuota) + '. <a href="#/apuestas">Ver en Mis apuestas ›</a></span>' +
       '<button type="button" class="cerrar-aviso" data-reg-cerrar aria-label="Cerrar aviso">×</button></div>';
+    A.enfocar($('#registrar .reg-ok'));          // el botón que tenía el foco desapareció con el formulario: el foco pasa a la confirmación
+    var ver = reg.querySelector('.reg-ok a'); if (ver) { ver.style.pointerEvents = 'none'; setTimeout(function () { ver.style.pointerEvents = ''; }, 700); }   // un doble toque en «Registrar» no cae sobre el enlace nuevo
     A.anunciar('Apuesta registrada: ' + casa + ', ' + din(monto) + ' a cuota ' + A.fC(cuota) + '.');
     if (root.NbaVivo) root.NbaVivo.refrescar();
   }
@@ -218,11 +231,12 @@
     var hoy = A.S.data ? E.lista.filter(function (a) { return a.fecha === A.S.data.fecha && !a.manual; }).length : 0;
     return E.lista.length + (E.lista.length === 1 ? ' registrada' : ' registradas') + (hoy ? ' · ' + hoy + ' de hoy' : '') + '.';
   }
-  /* Patas de las apuestas de esa fecha que siguen abiertas (para el panel «En vivo»). */
+  /* Patas de las apuestas abiertas (de esa fecha o del día anterior, ver NbaUtil.sigueAbierta) para el panel «En vivo». */
   function patasAbiertas(fecha) {
     var out = [];
     E.lista.forEach(function (a) {
-      if (a.fecha !== fecha || a.manual) return;
+      // las del día de los datos y, pasada la medianoche ET, las del día ET anterior (los partidos de la noche terminan después)
+      if (a.manual || !A.U.sigueAbierta(a.fecha, fecha)) return;
       a.legs.forEach(function (l) { out.push(l); });
     });
     return out;

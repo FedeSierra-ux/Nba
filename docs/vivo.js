@@ -111,7 +111,7 @@
     var poner = function (l, origen) {
       var k = l.id + '|' + l.m + '|' + l.L + '|' + (l.lado || 'mas') + '|' + (l.per || '');
       if (vistos[k]) { if (vistos[k].origen.indexOf(origen) < 0) vistos[k].origen.push(origen); return; }
-      var x = { id: l.id, j: l.j, eq: l.eq, gid: l.gid, m: l.m, mn: l.mn, per: l.per, L: l.L, lado: l.lado || 'mas', origen: [origen] };
+      var x = { id: l.id, j: l.j, eq: l.eq, riv: l.riv, loc: l.loc, gid: l.gid, m: l.m, mn: l.mn, per: l.per, L: l.L, lado: l.lado || 'mas', origen: [origen], espn: l.espn, utc: l.utc };
       vistos[k] = x; out.push(x);
     };
     A.S.ticket.forEach(function (l) { poner(l, 'combinada'); });
@@ -123,11 +123,20 @@
     var gids = {}, out = [];
     ps.forEach(function (l) { gids[l.gid] = 1; });
     Object.keys(gids).forEach(function (gid) {
-      var p = A.partidoDe(gid); if (!p || !p.espn) return;
+      var p = partidoDe(gid, ps); if (!p || !p.espn) return;
       var e = A.estadoDe(gid), empezo = Date.now() >= Date.parse(p.utc);
       if (e === 2 || e === 3 || empezo) out.push(p);
     });
     return out;
+  }
+  var HORAS_SEGUIMIENTO = 14;
+  /* El partido de hoy.json o, si ya no está (la página cambió de día con el partido en juego), uno armado con lo que guardó la apuesta:
+     id de ESPN, hora de inicio y equipos. Solo mientras no pasaron HORAS_SEGUIMIENTO horas del inicio. */
+  function partidoDe(gid, ps) {
+    var p = A.partidoDe(gid); if (p) return p;
+    var l = ps.filter(function (x) { return x.gid === gid && x.espn && x.utc; })[0];
+    if (!l || !(Date.now() - Date.parse(l.utc) < HORAS_SEGUIMIENTO * 3600e3)) return null;
+    return { gid: gid, espn: l.espn, utc: l.utc, visita: l.loc ? l.riv : l.eq, local: l.loc ? l.eq : l.riv, anterior: true };
   }
   var terminado = function (p) { var d = E.datos[p.espn]; return !!(d && d.r && d.r.estado === 'post'); };
 

@@ -49,7 +49,7 @@ test('la Segura solo usa verdes con probabilidad alta; la Soñadora es la menos 
   const res = S.todas(grupos());
   const prob = (c) => C.conjunta(c.legs.map((l) => ({ id: l.g.id, eq: l.g.eq, gid: l.g.gid, m: l.g.m, lado: 'mas', p: l.s.p }))).conj;
   const segura = res.filter((c) => c.id === 'segura'), inter = res.filter((c) => c.id === 'intermedia'), sueno = res.filter((c) => c.id === 'sonadora');
-  segura.forEach((c) => c.legs.forEach((l) => { assert.strictEqual(l.s.c, 'verde'); assert.ok(l.s.p >= 0.72); }));
+  segura.forEach((c) => c.legs.forEach((l) => { assert.strictEqual(l.s.c, 'verde'); assert.ok(l.s.p >= 0.68); }));
   assert.ok(Math.max(...segura.map(prob)) > Math.max(...inter.map(prob)));
   assert.ok(Math.max(...inter.map(prob)) > Math.max(...sueno.map(prob)));
 });
