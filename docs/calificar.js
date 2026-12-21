@@ -68,7 +68,9 @@
     return { id: id, j: texto(l.j) || 'Jugador ' + id, m: l.m, mn: texto(l.mn), per: typeof l.per === 'string' && l.per ? texto(l.per, 10) : null,
       L: +l.L, lado: l.lado === 'menos' ? 'menos' : 'mas', gid: texto(l.gid, 20), eq: texto(l.eq, 5), riv: texto(l.riv, 5),
       cu: esNum(l.cu) && l.cu > 1 ? l.cu : null, p: esNum(l.p) && l.p >= 0 && l.p <= 1 ? l.p : null,
-      c: ['verde', 'amarillo', 'rojo'].indexOf(l.c) >= 0 ? l.c : null };
+      c: ['verde', 'amarillo', 'rojo'].indexOf(l.c) >= 0 ? l.c : null,
+      loc: typeof l.loc === 'boolean' ? l.loc : null, espn: /^\d{1,12}$/.test(String(l.espn || '')) ? String(l.espn) : null,
+      utc: typeof l.utc === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(l.utc) ? l.utc.slice(0, 30) : null };
   }
   /* Apuesta guardada (o importada) → apuesta limpia o null si no se puede usar. */
   function validarApuesta(a) {
