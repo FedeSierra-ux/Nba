@@ -523,6 +523,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
       }
     }, function (e) {
       $$('#info-actualizado').textContent = 'Sin datos';
+      $$('#partidos').innerHTML = ''; $$('#lineas').innerHTML = ''; $$('#partidos').removeAttribute('aria-busy');   // fuera los esqueletos
+      $$('#sin-datos').hidden = false;
       var a = $$('#aviso'); a.hidden = false;
       a.textContent = 'No pude cargar data/hoy.json (' + e.message + '). Si abriste el archivo con doble clic, servilo con: python3 -m http.server -d docs';
     });
@@ -636,7 +638,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
   // ----------------------------------------------------------------- partidos
   function partidos() {
     var d = S.data, cont = $$('#partidos');
-    if (!d.partidos.length) { cont.innerHTML = '<div class="vacio">Hoy no hay partidos.</div>'; return; }
+    cont.removeAttribute('aria-busy');
+    if (!d.partidos.length) { cont.innerHTML = '<div class="vacio vacio-accion"><b>Hoy no hay partidos.</b><p>Los datos se actualizan cada 30 minutos.</p><div class="vacio-acc"><a class="btn" href="#/resultados">Ver resultados de días anteriores</a></div></div>'; return; }
     cont.innerHTML = d.partidos.map(function (p) {
       var desc = p.descanso || {}, tags = [], est = estadoDe(p.gid), sp = p.spread == null || !isFinite(+p.spread) ? null : +p.spread;
       if (sp != null) tags.push('<span class="tag">' + (sp === 0 ? '<span lang="en">Pick\'em</span>' : p.fav ? esc(p.fav) + ' −' + fL(Math.abs(sp)) : '<span lang="en">Spread</span> ' + fL(Math.abs(sp))) + '</span>');
@@ -888,9 +891,19 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
   function pintarLista() {
     var cont = $$('#lineas'), vis = S.lista.slice(0, S.mostrar);
     cont.innerHTML = vis.length ? vis.map(tarjeta).join('') :
-      '<div class="vacio">No hay líneas con estos filtros. Probá bajar la probabilidad mínima, activar el semáforo rojo o quitar filtros.</div>';
+      '<div class="vacio vacio-accion"><b>No hay líneas con estos filtros.</b><p>Probá bajar la probabilidad mínima, activar el semáforo rojo o quitar filtros.</p><div class="vacio-acc"><button type="button" class="btn primario" data-limpiar>Limpiar filtros</button></div></div>';
     S.pintadas = new Set(S.ticket.map(function (x) { return x.gkey; }));
     contador();
+  }
+  /* «Limpiar filtros»: vuelve a los valores de arranque (todos los partidos, 60 %, Principales, verde y amarillo, sin búsqueda ni mercado). */
+  function limpiarFiltros() {
+    S.partido = ''; S.minP = 0.60; S.grupo = 'principales'; S.colores = new Set(['verde', 'amarillo']); S.q = ''; S.mercado = ''; S.soloCompleto = false; S.scroll.lineas = 0;
+    $$('#f-prob').value = '0.60'; $$('#f-q').value = ''; $$('#f-mercado').value = ''; $$('#f-completo').checked = false;
+    document.querySelectorAll('#f-grupo .chip').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.g === 'principales' ? 'true' : 'false'); });
+    document.querySelectorAll('#f-color .sem').forEach(function (b) { b.setAttribute('aria-pressed', S.colores.has(b.dataset.c) ? 'true' : 'false'); });
+    marcarPartido(); history.replaceState(null, '', hrefVista('lineas'));
+    aplicarFiltros(); anunciar('Filtros restablecidos: ' + S.lista.length + (S.lista.length === 1 ? ' jugador.' : ' jugadores.'));
+    enfocar($('#lineas .nombre') || $('#h-lineas'));
   }
   /* «Ver más» (o llegar al final de la lista): agrega solo las filas nuevas, sin volver a armar las que ya están. */
   function agregarFilas(desde) {
@@ -1023,7 +1036,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     $$('#tab-ticket').hidden = !n;
     var nota = S.notaTicket ? '<div class="nota-ticket" role="status"><span>' + esc(S.notaTicket) + '</span><button type="button" class="cerrar-aviso" data-cerrar-nota aria-label="Cerrar aviso">×</button></div>' : '';
     if (!n) {
-      cont.innerHTML = nota + '<p class="nota">Todavía no sumaste patas. Tocá «+ Agregar» en <a href="#/lineas">Líneas</a> o cargá una de las <a href="#/sugeridas">combinadas sugeridas</a>. Vas a ver la cuota y la probabilidad de la combinada a medida que sumás patas.</p>';
+      cont.innerHTML = nota + '<div class="vacio vacio-accion vacio-chico"><b>Tu combinada está vacía</b><p>Sumá patas con «+ Agregar» en Líneas o cargá una sugerida. Vas a ver la cuota y la probabilidad a medida que sumás.</p>' +
+        '<div class="vacio-acc"><a class="btn primario" href="#/lineas">Ir a Líneas</a><a class="btn" href="#/sugeridas">Ver sugeridas</a></div></div>';
       $$('#ticket-resumen').textContent = '—';
       $$('#abrir-ticket').classList.add('vacia');
       $$('#abrir-ticket').setAttribute('aria-label', 'Combinada 0 — · Mi combinada: vacía');
@@ -1114,25 +1128,28 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     });
     var cont = $$('#sug-dia');
     if (!COMBOS.length) {
-      cont.innerHTML = '<div class="vacio">' + (S.grupos.length && !libres.length ? 'Todos los partidos de hoy ya empezaron: no hay combinadas sugeridas.' : 'Hoy no hay suficientes líneas verdes o amarillas con cuota para armar combinadas sugeridas.') + '</div>';
+      cont.innerHTML = '<div class="vacio vacio-accion">' + (S.grupos.length && !libres.length ? 'Todos los partidos de hoy ya empezaron: no hay combinadas sugeridas.' : 'Hoy no hay suficientes líneas verdes o amarillas con cuota para armar combinadas sugeridas.') + ' <div class="vacio-acc"><a class="btn" href="#/lineas">Ver todas las líneas</a></div></div>';
       return;
     }
     // en el orden de los niveles; una variante que hoy no se pudo armar deja su lugar con la explicación
-    var html = [];
+    var html = [], vacias = [];
     window.Sugeridas.NIVELES.forEach(function (nv) {
       nv.variantes.forEach(function (n) {
         var i = COMBOS.findIndex(function (c) { return c.id === nv.id && c.n === n; });
         if (i >= 0) { html.push(htmlComb(COMBOS[i], 'comb-t-' + i, '<button type="button" class="btn secundario" data-comb="' + i + '">Cargar en mi combinada</button>')); return; }
         var pool = window.Sugeridas.candidatas(libres, nv, {}), jug = {}, jue = {};
         pool.forEach(function (x) { jug[x.g.id] = 1; jue[x.g.gid] = 1; });
-        html.push('<article class="comb comb-' + esc(nv.id) + ' comb-vacia"><div class="comb-cab"><h3 class="comb-tipo"><span class="comb-punto" aria-hidden="true"></span>' + esc(nv.nombre) + '</h3>' +
+        vacias.push('<article class="comb comb-' + esc(nv.id) + ' comb-vacia"><div class="comb-cab"><h3 class="comb-tipo"><span class="comb-punto" aria-hidden="true"></span>' + esc(nv.nombre) + '</h3>' +
           '<span class="comb-meta">' + n + ' patas · cuota ≥ ' + fC(nv.T) + '</span></div>' +
           '<p class="comb-nopudo"><b>No se pudo armar hoy.</b> Hacen falta ' + n + ' líneas ' + (nv.colores.length > 1 ? nv.colores.join(' o ') + 's' : nv.colores[0] + 's') + ' de ' + fP(nv.pmin) + ' o más, con cuota de al menos ' + fC(nv.cmin) +
           ', de jugadores distintos' + (nv.porJuego === 1 ? ' y partidos distintos' : '') + ', que lleguen a ' + fC(nv.T) + ' (y sin repetir jugadores de la otra variante). Hoy cumplen ' + Object.keys(jug).length +
           (Object.keys(jug).length === 1 ? ' jugador' : ' jugadores') + ' en ' + Object.keys(jue).length + (Object.keys(jue).length === 1 ? ' partido' : ' partidos') + '.</p></article>');
       });
     });
-    cont.innerHTML = html.join('');
+    // las que no se pudieron armar van al final, aparte, para que lo útil quede arriba
+    var tot = html.length + vacias.length, rs = $('#sug-resumen');
+    if (rs) rs.textContent = html.length === tot ? 'Armadas con las mejores líneas «más de» de hoy, de más segura a más soñadora.' : 'Hoy se pudieron armar ' + html.length + ' de ' + tot + ' combinadas, de más segura a más soñadora.';
+    cont.innerHTML = html.join('') + (vacias.length ? '<h3 class="sug-sub">No se pudieron armar hoy</h3>' + vacias.join('') : '');
   }
   /* Tarjeta de combinada (sugeridas del día y «Armá tu combinada»): c = {id, nombre, n, T, cuota, p, resumen, legs:[{g, s, cu}]}. */
   function htmlComb(c, idTit, botones) {
@@ -1385,6 +1402,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
       if (window.NbaJugador) window.NbaJugador.refrescar();
     });
     $$('#ver-mas').addEventListener('click', verMas);
+    $$('#reintentar-datos').addEventListener('click', function () { location.reload(); });
+    $$('#lineas').addEventListener('click', function (e) { if (e.target.closest('[data-limpiar]')) limpiarFiltros(); });
     observarFinal();
 
     // Partido dentro de Líneas. replaceState: cambiar el filtro no crea una entrada nueva en el historial.

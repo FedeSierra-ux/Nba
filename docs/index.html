@@ -59,6 +59,12 @@ window.__hoy.catch(function () {});</script>
 
 <main class="layout" id="contenido" tabindex="-1">
   <div class="principal">
+    <!-- Sin red o sin datos: lo muestra app.js cuando no llega data/hoy.json -->
+    <div class="vacio vacio-accion" id="sin-datos" role="alert" hidden>
+      <b>No pude cargar los datos de hoy</b>
+      <p>Puede ser la conexión o que la actualización todavía no se publicó. Probá de nuevo en un momento.</p>
+      <div class="vacio-acc"><button type="button" class="btn primario" id="reintentar-datos">Reintentar</button></div>
+    </div>
 
     <!-- Vista: Partidos -->
     <section class="vista" id="vista-partidos" data-vista="partidos" aria-labelledby="h-partidos">
@@ -80,7 +86,12 @@ window.__hoy.catch(function () {});</script>
         <button type="button" class="mas-btn" id="bajas-mas" hidden>Ver más</button>
       </section>
       <h3 class="sub-partidos">Partidos</h3>
-      <div id="partidos" class="partidos"></div>
+      <div id="partidos" class="partidos" aria-busy="true">
+        <!-- esqueletos mientras llega hoy.json (se reemplazan al pintar) -->
+        <div class="skel-card" aria-hidden="true"><i class="skel w30"></i><i class="skel w70 alto"></i><i class="skel w50"></i></div>
+        <div class="skel-card" aria-hidden="true"><i class="skel w30"></i><i class="skel w70 alto"></i><i class="skel w50"></i></div>
+        <div class="skel-card" aria-hidden="true"><i class="skel w30"></i><i class="skel w70 alto"></i><i class="skel w50"></i></div>
+      </div>
     </section>
 
     <!-- Vista: Líneas «más de» -->
@@ -159,7 +170,11 @@ window.__hoy.catch(function () {});</script>
           <button type="button" class="cab-orden cab-num" data-orden="edge" aria-pressed="true"><span class="sr-only">Ordenar por </span><span class="solo-ancho">Ventaja</span><span class="solo-angosto" aria-hidden="true">Vent.</span></button>
           <span class="cab-acc" aria-hidden="true"></span>
         </div>
-        <div id="lineas" class="lineas"></div>
+        <div id="lineas" class="lineas">
+          <div class="skel-fila" aria-hidden="true"><i class="skel foto-s"></i><span><i class="skel w50"></i><i class="skel w80"></i></span><i class="skel w60"></i></div>
+          <div class="skel-fila" aria-hidden="true"><i class="skel foto-s"></i><span><i class="skel w50"></i><i class="skel w80"></i></span><i class="skel w60"></i></div>
+          <div class="skel-fila" aria-hidden="true"><i class="skel foto-s"></i><span><i class="skel w50"></i><i class="skel w80"></i></span><i class="skel w60"></i></div>
+        </div>
       </div>
       <button type="button" class="mas-btn" id="ver-mas" hidden>Ver más jugadores</button>
     </section>
@@ -209,7 +224,10 @@ window.__hoy.catch(function () {});</script>
         <p id="armar-alerta" class="sr-only" role="alert"></p>
         <div id="armar-res" class="armar-res"></div>
       </section>
-      <h3 class="armador-tit sug-tit">Sugeridas del día</h3>
+      <div class="sug-cab">
+        <h3 class="armador-tit sug-tit">Sugeridas del día</h3>
+        <p class="ayuda sug-resumen" id="sug-resumen">Armadas con las mejores líneas «más de» de hoy, de más segura a más soñadora.</p>
+      </div>
       <div id="sug-dia" class="comb-grid"></div>
     </section>
 
@@ -246,7 +264,7 @@ window.__hoy.catch(function () {});</script>
     <section class="vista" id="vista-resultados" data-vista="resultados" aria-labelledby="h-res" hidden>
       <a class="volver" href="#/mas"><span aria-hidden="true">‹</span> Más</a>
       <div class="seccion-cab"><h2 id="h-res" tabindex="-1">Resultados y calibración</h2></div>
-      <div id="resultados" class="resultados"><p class="nota">Cargando…</p></div>
+      <div id="resultados" class="resultados"><div class="skel-card" aria-hidden="true"><i class="skel w30"></i><i class="skel w70 alto"></i><i class="skel w50"></i></div></div>
     </section>
 
     <!-- Vista: Mis apuestas -->

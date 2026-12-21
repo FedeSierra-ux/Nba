@@ -41,15 +41,17 @@
   var unid = function (x) { return signo(x, function (v) { return A.fC(v); }) + ' u'; };
   var dot = function (c) { return '<span class="dot ' + c + '" aria-hidden="true"></span>'; };
   var nombreColor = { verde: 'Verde', amarillo: 'Amarillo', rojo: 'Rojo' };
-  var cuenta = function (n, uno, varios) { return n + ' ' + (n === 1 ? uno : varios); };
+  var cuenta = function (n, uno, varios) { return mi(n) + ' ' + (n === 1 ? uno : varios); };
+  /* Miles con punto (es-AR): «20.851», no «20851». */
+  var mi = function (n) { return esNum(n) ? Number(n).toLocaleString('es-AR') : '—'; };
 
   function pintar() {
     var cont = $('#resultados'); if (!cont) return;
     if (E.error) {
-      cont.innerHTML = '<div class="vacio">' + A.esc(E.error) + ' <button type="button" class="btn" data-reintentar>Reintentar</button></div>';
+      cont.innerHTML = '<div class="vacio vacio-accion" role="alert"><b>No hay resultados para mostrar</b><p>' + A.esc(E.error) + '</p><div class="vacio-acc"><button type="button" class="btn primario" data-reintentar>Reintentar</button></div></div>';
       return;
     }
-    if (!E.cal) { cont.innerHTML = '<p class="nota">Cargando…</p>'; return; }
+    if (!E.cal) { cont.innerHTML = '<div role="status" aria-busy="true"><span class="sr-only">Cargando resultados…</span><div class="skel-card" aria-hidden="true"><i class="skel w30"></i><i class="skel w70 alto"></i><i class="skel w50"></i></div></div>'; return; }
     var cal = E.cal, dias = diasDe();
     if (!dias.length) {
       cont.innerHTML = '<div class="vacio res-vacio"><p><b>Todavía no hay días corregidos:</b> el primero aparece mañana, cuando terminen los partidos de hoy.</p>' +
@@ -66,7 +68,7 @@
     html += '<div class="seg" role="group" aria-label="Qué líneas medir">' +
       '<button type="button" class="chip" data-conjunto="lineas" aria-pressed="' + (E.conjunto === 'lineas') + '">Líneas principales</button>' +
       '<button type="button" class="chip" data-conjunto="escalera" aria-pressed="' + (E.conjunto === 'escalera') + '">Toda la escalera</button></div>';
-    html += '<div class="res-grid">' + tarjetaColores(conj) + tarjetaGrafico(conj) + (E.conjunto === 'lineas' ? tarjetaBrier(cal.lineas && cal.lineas.brier) : '') +
+    html += titular(conj, dias.length) + '<div class="res-grid">' + tarjetaColores(conj) + tarjetaGrafico(conj) + (E.conjunto === 'lineas' ? tarjetaBrier(cal.lineas && cal.lineas.brier) : '') +
       tarjetaRoi(cal.escalera && cal.escalera.roi) + tarjetaSugeridas(cal.sugeridas) + '</div>';
     html += '<section class="res-card res-dia" aria-labelledby="h-res-dia"><h3 id="h-res-dia">Día por día</h3>' +
       '<label class="campo res-sel">Día<select id="r-dia">' + dias.map(function (f) { return '<option value="' + f + '"' + (f === E.dia ? ' selected' : '') + '>' + A.diaMes(f) + ' · ' + diaSemana(f) + '</option>'; }).join('') + '</select></label>' +
@@ -78,15 +80,33 @@
     try { return new Intl.DateTimeFormat('es-AR', { weekday: 'long', timeZone: 'UTC' }).format(new Date(f + 'T12:00:00Z')); } catch (e) { return ''; }
   }
 
+  // ------------------------------------------------------------------ titular
+  /* Lo primero que se lee: cuánto acertó el verde frente a lo que prometía el modelo, y qué quiere decir esa diferencia. */
+  function titular(conj, nDias) {
+    var pc = conj.por_color || {}, v = pc.verde || {}, n = v.n || 0;
+    if (!n || !esNum(v.tasa)) return '';
+    var dif = esNum(v.p_media) ? Math.round((v.tasa - v.p_media) * 100) : null;
+    var veredicto = dif == null ? '' : Math.abs(dif) < 3 ? 'El modelo está bien calibrado: acierta lo que promete.' :
+      dif < 0 ? 'El modelo promete de más: las líneas verdes se cumplen menos de lo que dice.' : 'El modelo se queda corto: las líneas verdes se cumplen más de lo que dice.';
+    var otros = ['amarillo', 'rojo'].filter(function (c) { return pc[c] && pc[c].n && esNum(pc[c].tasa); }).map(function (c) {
+      return dot(c) + nombreColor[c] + ' <b>' + A.fP(pc[c].tasa) + '</b>';
+    }).join(' · ');
+    return '<section class="res-titular' + (n < CHICA ? ' chica' : '') + '" aria-labelledby="h-res-tit"><h3 id="h-res-tit">En resumen</h3>' +
+      '<p class="res-tit-fra">Las líneas verdes superaron la línea el <b class="res-tit-num">' + A.fP(v.tasa) + '</b> de las veces' +
+        (esNum(v.p_media) ? '; el modelo prometía <b>' + A.fP(v.p_media) + '</b>' : '') + '.</p>' +
+      '<p class="res-tit-det">' + (veredicto ? '<span class="' + (dif != null && Math.abs(dif) >= 3 ? (dif < 0 ? 'neg' : 'pos') : '') + '">' + (dif != null ? signo(dif, String) + ' pts. ' : '') + veredicto + '</span> ' : '') +
+        mi(v.aciertos || 0) + ' de ' + mi(n) + ' líneas verdes en ' + cuenta(nDias, 'día', 'días') + '.' + (otros ? ' ' + otros + '.' : '') + '</p></section>';
+  }
+
   // ------------------------------------------------------------------ tarjetas
   function tarjetaColores(conj) {
     var pc = conj.por_color || {};
     var filas = COLORES.map(function (c) {
       var x = pc[c] || {}, n = x.n || 0, dif = esNum(x.tasa) && esNum(x.p_media) ? x.tasa - x.p_media : null;
       return '<tr class="' + (n < CHICA ? 'chica' : '') + '"><th scope="row">' + dot(c) + nombreColor[c] + '</th><td>' + A.fP(x.p_media) + '</td><td><b>' + A.fP(x.tasa) + '</b>' +
-        '<small class="sub">' + (x.aciertos || 0) + '/' + n + (n < CHICA ? ' · <span class="chica-tag">muestra chica</span>' : '') + '</small></td>' +
+        '<small class="sub">' + mi(x.aciertos || 0) + '/' + mi(n) + (n < CHICA ? ' · <span class="chica-tag">muestra chica</span>' : '') + '</small></td>' +
         '<td class="' + (dif == null ? '' : Math.abs(dif) < 0.03 ? '' : dif > 0 ? 'pos' : 'neg') + '">' + (dif == null ? '—' : signo(Math.round(dif * 100), String) + ' pts') + '</td>' +
-        '<td>' + (x.anuladas || 0) + '</td></tr>';
+        '<td>' + mi(x.anuladas || 0) + '</td></tr>';
     }).join('');
     return '<section class="res-card" aria-labelledby="h-res-col"><h3 id="h-res-col">Por color: esperado vs. acertado</h3>' +
       '<div class="tabla-x"><table class="res-tabla"><thead><tr><th scope="col">Color</th><th scope="col">Esperado</th><th scope="col">Acertado <small>(de n)</small></th><th scope="col">Dif.</th><th scope="col"><abbr title="Anuladas">Anul.</abbr></th></tr></thead><tbody>' + filas + '</tbody></table></div>' +
@@ -119,23 +139,23 @@
       return cajas.some(function (c) { return b.x0 < c.x1 && b.x1 > c.x0 && b.y0 < c.y1 && b.y1 > c.y0; });
     };
     var puntos = pts.map(function (p) {
-      var t = p.t, txt = 'n=' + t.n + (p.chica ? '?' : ''), w = txt.length * 6.3, h = 12, lab = null;
+      var t = p.t, txt = 'n=' + mi(t.n) + (p.chica ? '?' : ''), w = txt.length * 6.3, h = 12, lab = null;
       [[p.x + p.r + 3, p.y + 4, 'start'], [p.x - p.r - 3, p.y + 4, 'end'], [p.x, p.y - p.r - 4, 'middle'], [p.x, p.y + p.r + 12, 'middle']].some(function (c) {
         var x0 = c[2] === 'start' ? c[0] : c[2] === 'end' ? c[0] - w : c[0] - w / 2, b = { x0: x0, x1: x0 + w, y0: c[1] - h + 2, y1: c[1] + 2 };
         if (choca(b)) return false;
         lab = c; cajas.push(b); return true;
       });
       if (!lab) lab = [p.x + p.r + 3, p.y + 4, 'start'];
-      var tit = 'Tramo ' + rango(t) + ': esperado ' + A.fP(t.p_media) + ', acertado ' + A.fP(t.tasa) + ' (' + t.aciertos + ' de ' + t.n + ')' + (p.chica ? ', muestra chica: poco confiable' : '');
+      var tit = 'Tramo ' + rango(t) + ': esperado ' + A.fP(t.p_media) + ', acertado ' + A.fP(t.tasa) + ' (' + mi(t.aciertos) + ' de ' + mi(t.n) + ')' + (p.chica ? ', muestra chica: poco confiable' : '');
       return '<g class="cal-pt' + (p.chica ? ' chica' : '') + '"><title>' + A.esc(tit) + '</title>' +
         '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="' + Math.max(p.r, 12).toFixed(1) + '" class="cal-hit"/>' +
         '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="' + p.r.toFixed(1) + '" class="cal-dot"/>' +
         '<text class="cal-n" x="' + lab[0].toFixed(1) + '" y="' + lab[1].toFixed(1) + '" text-anchor="' + lab[2] + '">' + txt + '</text></g>';
     }).join('');
-    var resumen = con.length ? con.map(function (t) { return rango(t) + ': esperado ' + A.fP(t.p_media) + ', acertado ' + A.fP(t.tasa) + ', n=' + t.n; }).join('; ') : 'sin datos';
+    var resumen = con.length ? con.map(function (t) { return rango(t) + ': esperado ' + A.fP(t.p_media) + ', acertado ' + A.fP(t.tasa) + ', n=' + mi(t.n); }).join('; ') : 'sin datos';
     var filas = tramos.map(function (t) {
       var chica = t.n < CHICA;
-      return '<tr class="' + (chica ? 'chica' : '') + '"><th scope="row">' + rango(t) + '</th><td>' + t.n + (t.n && chica ? ' <small>chica</small>' : '') + '</td><td>' + A.fP(t.p_media) + '</td><td>' + A.fP(t.tasa) + '</td><td>' + (t.anuladas || 0) + '</td></tr>';
+      return '<tr class="' + (chica ? 'chica' : '') + '"><th scope="row">' + rango(t) + '</th><td>' + mi(t.n) + (t.n && chica ? ' <small>chica</small>' : '') + '</td><td>' + A.fP(t.p_media) + '</td><td>' + A.fP(t.tasa) + '</td><td>' + mi(t.anuladas || 0) + '</td></tr>';
     }).join('');
     return '<section class="res-card" aria-labelledby="h-res-cal"><h3 id="h-res-cal">Calibración por tramo</h3>' +
       '<svg class="cal" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Gráfico de calibración. ' + A.esc(resumen) + '">' + ejes + puntos + '</svg>' +
@@ -150,12 +170,12 @@
     if (hay) {
       var d = b.casa - b.modelo;
       txt = Math.abs(d) < 0.005 ? 'Prácticamente iguales: con esta muestra no se puede decir que uno sea mejor.' :
-        d > 0 ? 'El modelo va un poco mejor que la casa' + (b.n < 300 ? ', pero con ' + b.n + ' líneas puede ser azar.' : '.') :
-          'La casa va mejor que el modelo' + (b.n < 300 ? ' (con ' + b.n + ' líneas puede ser azar).' : '.');
+        d > 0 ? 'El modelo va un poco mejor que la casa' + (b.n < 300 ? ', pero con ' + mi(b.n) + ' líneas puede ser azar.' : '.') :
+          'La casa va mejor que el modelo' + (b.n < 300 ? ' (con ' + mi(b.n) + ' líneas puede ser azar).' : '.');
     }
     var f = function (x) { return esNum(x) ? x.toLocaleString('es-AR', { minimumFractionDigits: 3, maximumFractionDigits: 3 }) : '—'; };
     return '<section class="res-card" aria-labelledby="h-res-brier"><h3 id="h-res-brier">Brier: modelo vs. casa</h3>' +
-      '<div class="res-nums"><div><b>' + f(b.modelo) + '</b><span>modelo</span></div><div><b>' + f(b.casa) + '</b><span title="Probabilidad de Betano sin su margen">casa</span></div><div><b>' + (b.n || 0) + '</b><span>líneas</span></div></div>' +
+      '<div class="res-nums"><div><b>' + f(b.modelo) + '</b><span>modelo</span></div><div><b>' + f(b.casa) + '</b><span title="Probabilidad de Betano sin su margen">casa</span></div><div><b>' + mi(b.n || 0) + '</b><span>líneas</span></div></div>' +
       '<p class="nota">Error cuadrático entre la probabilidad y lo que pasó: <b>más bajo es mejor</b> (0 = perfecto; 0,25 = tirar una moneda). Casa = probabilidad de Betano sin su margen. ' + A.esc(txt) + '</p></section>';
   }
 
@@ -163,7 +183,7 @@
     roi = roi || {};
     var filas = COLORES.map(function (c) {
       var x = roi[c] || {}, n = x.n || 0;
-      return '<tr class="' + (n < CHICA ? 'chica' : '') + '"><th scope="row">' + dot(c) + nombreColor[c] + '</th><td>' + n + '<small class="sub">' + (x.ganadas || 0) + ' ganadas</small></td><td>' + (x.anuladas || 0) + '</td>' +
+      return '<tr class="' + (n < CHICA ? 'chica' : '') + '"><th scope="row">' + dot(c) + nombreColor[c] + '</th><td>' + mi(n) + '<small class="sub">' + mi(x.ganadas || 0) + ' ganadas</small></td><td>' + mi(x.anuladas || 0) + '</td>' +
         '<td>' + (n ? unid(x.unidades) : '—') + '</td><td class="' + (esNum(x.roi) ? (x.roi >= 0 ? 'pos' : 'neg') : '') + '"><b>' + pct(x.roi) + '</b></td></tr>';
     }).join('');
     return '<section class="res-card" aria-labelledby="h-res-roi"><h3 id="h-res-roi">ROI de la escalera a cuota Betano</h3>' +
@@ -216,7 +236,7 @@
   function pintarDia() {
     var cont = $('#r-dia-cuerpo'); if (!cont) return;
     if (E.diaError) { cont.innerHTML = '<p class="nota">' + A.esc(E.diaError) + '</p>'; return; }
-    if (!E.diaDatos) { cont.innerHTML = '<p class="nota">Cargando el ' + A.esc(A.diaMes(E.dia)) + '…</p>'; return; }
+    if (!E.diaDatos) { cont.innerHTML = '<div role="status" aria-busy="true"><span class="sr-only">Cargando el ' + A.esc(A.diaMes(E.dia)) + '…</span><div class="skel-card" aria-hidden="true"><i class="skel w30"></i><i class="skel w70 alto"></i></div></div>'; return; }
     var foto = E.diaDatos.foto, res = E.diaDatos.res, gidDe = {}, nombres = {};
     ['lineas', 'escalera'].forEach(function (k) { A.lista(foto[k]).forEach(function (x) { if (x && x.gid) gidDe[x.id] = x.gid; if (x && x.j) nombres[x.id] = x; }); });
     var html = res ? (res.completo ? '' : '<p class="nota">Ese día todavía no terminó de corregirse: algunas patas siguen pendientes.</p>') :
