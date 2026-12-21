@@ -65,6 +65,64 @@ class AjusteBajas(unittest.TestCase):
         self.assertEqual(r["v"], -0.9)
 
 
+class EstadoConEspn(unittest.TestCase):
+    """Cruce del estado de LudoProps con las lesiones de ESPN (/injuries)."""
+    AHORA = act.dt.datetime(2026, 12, 21, 19, 0, tzinfo=act.dt.timezone.utc)
+
+    def resp(self, *items):
+        """items: (equipo, nombre, estado ESPN, fecha)."""
+        return {"injuries": [{"displayName": "X", "injuries": [
+            {"status": est, "date": fecha, "athlete": {"displayName": nom, "team": {"abbreviation": eq}}}
+            for eq, nom, est, fecha in items]}]}
+
+    def test_clave_nombre(self):
+        self.assertEqual(act.clave_nombre("Egor Dëmin"), act.clave_nombre("Egor Demin"))
+        self.assertEqual(act.clave_nombre("Trey Murphy III"), act.clave_nombre("Trey Murphy"))
+        self.assertEqual(act.clave_nombre("Jabari Smith Jr."), "jabari smith")
+        self.assertEqual(act.clave_nombre("Day'Ron Sharpe"), act.clave_nombre("Day Ron Sharpe"))
+        self.assertEqual(act.clave_nombre(None), "")
+
+    def test_baja_de_espn_pisa_cualquier_estado_menos_otra_baja(self):
+        out = {"estado": "Out", "fecha": "x"}
+        for previo in (None, "Probable", "Questionable", "Doubtful", "Day-To-Day"):
+            self.assertEqual(act.estado_con_espn(previo, out), ("Out", "ESPN"), previo)
+        self.assertEqual(act.estado_con_espn("Out", out), ("Out", None))
+        self.assertEqual(act.estado_con_espn("Suspension", out), ("Suspension", None))
+
+    def test_dia_a_dia_solo_completa_y_nunca_baja_la_gravedad(self):
+        dd = {"estado": "Day-To-Day", "fecha": "x"}
+        self.assertEqual(act.estado_con_espn(None, dd), ("Day-To-Day", "ESPN"))
+        for previo in ("Probable", "Questionable", "Doubtful", "Out", "Day-To-Day"):
+            self.assertEqual(act.estado_con_espn(previo, dd), (previo, None), previo)
+        self.assertEqual(act.estado_con_espn("Questionable", None), ("Questionable", None))
+
+    def test_lectura_de_la_respuesta(self):
+        r = self.resp(("OKC", "Alex Caruso", "Out", "2026-12-21T15:26Z"), ("NY", "Josh Hart", "Day-To-Day", "2026-12-21T17:00Z"),
+                      ("BOS", "Viejo Lesionado", "Out", "2026-12-01T10:00Z"),           # de hace 20 días: se descarta
+                      ("BOS", "Raro Estado", "Healthy", "2026-12-21T10:00Z"),          # estado que no se entiende: se descarta
+                      ("LAL", "Sin Fecha", "Out", None))
+        l = act.lesiones_espn(r, self.AHORA)
+        self.assertEqual(l[("OKC", "alex caruso")]["estado"], "Out")
+        self.assertEqual(l[("NYK", "josh hart")]["estado"], "Day-To-Day")          # NY → NYK
+        self.assertIn((None, "alex caruso"), l)
+        for nom in ("viejo lesionado", "raro estado", "sin fecha"):
+            self.assertNotIn((None, nom), l)
+        self.assertEqual(act.buscar_lesion(l, {"nombre": "Alex Caruso", "equipo": "OKC"})["estado"], "Out")
+        self.assertEqual(act.buscar_lesion(l, {"nombre": "Alex Caruso", "equipo": "CHI"})["estado"], "Out")     # cambio de equipo: por nombre
+        self.assertIsNone(act.buscar_lesion(l, {"nombre": "Nadie", "equipo": "OKC"}))
+
+    def test_nombres_repetidos_no_se_adivinan(self):
+        r = self.resp(("AAA", "Mismo Nombre", "Out", "2026-12-21T15:00Z"), ("BBB", "Mismo Nombre", "Day-To-Day", "2026-12-21T16:00Z"))
+        l = act.lesiones_espn(r, self.AHORA)
+        self.assertEqual(act.buscar_lesion(l, {"nombre": "Mismo Nombre", "equipo": "AAA"})["estado"], "Out")
+        self.assertEqual(act.buscar_lesion(l, {"nombre": "Mismo Nombre", "equipo": "BBB"})["estado"], "Day-To-Day")
+        self.assertIsNone(act.buscar_lesion(l, {"nombre": "Mismo Nombre", "equipo": "CCC"}), "equipo distinto y nombre ambiguo: no se adivina")
+
+    def test_respuesta_rota_no_rompe(self):
+        for r in (None, {}, {"injuries": None}, {"injuries": [None, {"injuries": [None, {"status": "Out"}]}]}):
+            self.assertEqual(act.lesiones_espn(r, self.AHORA), {})
+
+
 class Mercados(unittest.TestCase):
     def test_sin_rebotes_ofensivos_ni_defensivos(self):
         for m in ("oreb", "dreb"):
@@ -165,7 +223,7 @@ class CrudoSintetico:
                                                   "gameDate": "2026-11-30"}]}]}
         return {"events": [ev]}, resumen
 
-    def crudo(self, cru, tablero=None, ficha=True, espn=None, generado_en=None):
+    def crudo(self, cru, tablero=None, ficha=True, espn=None, generado_en=None, injuries=None):
         """Escribe en `cru` las respuestas de una corrida: sin `ficha`, una corrida liviana no puede pedirla
         (con --repetir, pedir una respuesta que falta es un error); sin `espn`, ESPN no tiene partidos."""
         os.makedirs(cru, exist_ok=True)
@@ -180,6 +238,8 @@ class CrudoSintetico:
             self.guardar(cru, espn_url + "scoreboard?dates=" + d, espn[0] if (espn and d == "20261202") else {"events": []})
         if espn:
             self.guardar(cru, espn_url + "summary?event=4010", espn[1])
+        if injuries is not False:                          # False: ESPN /injuries no está en la copia (simula que falló)
+            self.guardar(cru, espn_url + "injuries", injuries or {"injuries": []})
 
     def contrato(self, hoy, sin_tg=()):
         """Lo que la página lee de hoy.json (CLAVES_UI_*): lo cumplen las corridas completas y las livianas.
@@ -335,13 +395,42 @@ class CorridaLivianaSinRed(CrudoSintetico, unittest.TestCase):
         self.crudo(cru, ficha=False, **kw)
         return cru
 
+    # ------------------------------------------------------------------ estado cruzado con ESPN
+    def test_espn_baja_pisa_el_estado_y_la_fila_queda_roja(self):
+        inj = {"timestamp": "2026-12-02T23:00:00Z", "injuries": [{"displayName": "A", "injuries": [
+            {"status": "Out", "date": "2026-12-02T22:00Z", "athlete": {"displayName": "Jugador Siete", "team": {"abbreviation": "AAA"}}}]}]}
+        cru = self.crudo_liviano("crudo_espn", tablero=self.tablero_nuevo(), espn=self.espn(), injuries=inj)
+        hoy, urls, _ = self.correr(cru, self.ruta_base, salida=self.salida)
+        self.assertIn(act.ESPN + "injuries", urls)
+        self.assertTrue(hoy["grupos"])
+        for g in hoy["grupos"]:
+            if g["id"] == 7:
+                self.assertEqual(g["est"], "Out", g["m"])
+                self.assertEqual(g["est_f"], "ESPN")
+                self.assertTrue(any("lesión: Out" in x for x in g["fl"]), g["fl"])
+                self.assertEqual(g["pasos"][0]["c"], "rojo")
+        self.assertEqual(hoy["lesiones_espn"], {"hora": "2026-12-02T23:00:00Z", "filas_cambiadas": sum(1 for g in hoy["grupos"] if g["id"] == 7)})
+
+    def test_sin_cambio_de_espn_no_se_publica_est_f(self):
+        cru = self.crudo_liviano("crudo_sin_espn", tablero=self.tablero_nuevo(), espn=self.espn())
+        hoy, _, _ = self.correr(cru, self.ruta_base, salida=self.salida)
+        self.assertTrue(all("est_f" not in g for g in hoy["grupos"]))
+        self.assertEqual(hoy["lesiones_espn"]["filas_cambiadas"], 0)
+
+    def test_si_espn_falla_se_sigue_con_ludoprops_y_se_avisa(self):
+        cru = self.crudo_liviano("crudo_espn_caido", tablero=self.tablero_nuevo(), espn=self.espn(), injuries=False)
+        hoy, _, _ = self.correr(cru, self.ruta_base, salida=self.salida)
+        self.assertTrue(hoy["grupos"])
+        self.assertTrue([a for a in hoy["avisos"] if "ESPN lesiones" in a], hoy["avisos"])
+        self.assertEqual(hoy["lesiones_espn"], {"hora": None, "filas_cambiadas": 0})
+
     # ------------------------------------------------------------------ la corrida liviana
     def test_sin_ficha_con_datos_frescos_y_escaleras_de_la_base(self):
         foto_antes = self.bytes(self.ruta_foto)
         cru = self.crudo_liviano(tablero=self.tablero_nuevo(), espn=self.espn(spread=-6.5, lesion="Questionable"))
         hoy, urls, _ = self.correr(cru, self.ruta_base, salida=self.salida)
-        # solo version, tablero, 4 scoreboards y 1 resumen: 7 consultas y ninguna «ficha»
-        self.assertEqual(len(urls), 7, urls)
+        # solo version, tablero, 4 scoreboards, 1 resumen y las lesiones de ESPN: 8 consultas y ninguna «ficha»
+        self.assertEqual(len(urls), 8, urls)
         self.assertFalse([u for u in urls if "ficha" in u])
         self.assertFalse([a for a in hoy["avisos"] if "ficha" in a], hoy["avisos"])
         # modo y horas

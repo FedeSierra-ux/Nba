@@ -2,7 +2,19 @@
 
 Página que toma las líneas de jugadores NBA del día, las cruza con spread, riesgo de blowout, back-to-back y lesiones, y les pone un **semáforo de riesgo**. Permite armar combinadas pata por pata viendo la cuota y la probabilidad en vivo.
 
-**Versión 0.9.0**
+**Versión 0.10.0**
+
+## Novedades de la 0.10.0: estado de los jugadores cruzado con ESPN
+
+- **Dos fuentes para saber si juega.** El estado (`est`) sigue viniendo de LudoProps (reporte oficial de la NBA: Probable, Cuestionable, Dudoso, Baja, con su hora en `reporte_lesiones`). Ahora cada corrida, completa o liviana, pide además `https://site.api.espn.com/apis/site/v2/sports/basketball/nba/injuries` (**una sola consulta** a un host que el script ya usaba, sin leer HTML) y lo cruza por equipo y nombre (sin tildes, puntos ni Jr./III):
+  - Si ESPN dice **Baja** y LudoProps no la tiene, el jugador pasa a **Baja**: la fila queda roja (como siempre con una baja) y no entra en combinadas ni sugeridas.
+  - Si ESPN dice **día a día (GTD)** y LudoProps no tiene ningún estado, pasa a **Día a día**.
+  - **Nunca se baja la gravedad** de lo que ya había: un «Cuestionable» o «Dudoso» de LudoProps no se pisa con un «día a día» de ESPN, y una baja de LudoProps no se toca.
+  - ESPN no distingue Probable, Cuestionable y Dudoso (todo es «GTD»): por eso LudoProps sigue siendo la fuente principal.
+  - Se ignoran las anotaciones de ESPN de más de 7 días y los nombres repetidos entre jugadores (no se adivina). Si ESPN no responde, la corrida sigue solo con LudoProps y deja un aviso.
+- En `hoy.json`: cada grupo cuyo estado cambió ESPN trae `est_f: "ESPN"` (si no cambió nada, la clave no está) y la raíz trae `lesiones_espn: {hora, filas_cambiadas}`. La tarjeta de la IA lo indica en la ayuda del estado y la IA recibe `estado_fuente`.
+- Una corrida liviana pasa de 17 a 18 consultas.
+- Prueba real del 21/12: LudoProps tenía a Terrence Shannon Jr. «Cuestionable» y ESPN ya lo daba de baja; con el cruce pasa a Baja (21 filas, 4 con línea). Para el resto, LudoProps ya estaba al día: el cruce es una red de seguridad, no cambia todo.
 
 ## Novedades de la 0.9.0: la IA, más simple y con barras para mover las líneas
 

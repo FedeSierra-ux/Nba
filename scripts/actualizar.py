@@ -4,12 +4,13 @@
 Fuentes (todas públicas y sin clave):
   * LudoProps  (https://ludoprops.com/api/...)  -> líneas, promedios, minutos, lesiones, cuotas de Betano
   * ESPN       (site.api.espn.com)               -> spread, total, moneyline, partidos de días previos (back-to-back)
+                                                    y lesiones (/injuries: una consulta, se cruza con el estado de LudoProps)
 
 Dos velocidades (el workflow corre la liviana cada 30 min y la completa cada 3 h):
   * COMPLETA (por defecto): todo, incluida la escalera de Betano y los últimos 50 partidos de cada jugador
     (≈ 1 consulta a LudoProps por jugador y mercado: ≈ 430 por corrida).
   * LIVIANA (--liviano): solo lo que cambia rápido (versión y tablero de LudoProps, ESPN: spread, total, moneyline,
-    lesiones, últimos 5 y estado de los partidos; ≈ 17 consultas). Las escaleras y los registros de partidos
+    lesiones, últimos 5 y estado de los partidos; ≈ 18 consultas). Las escaleras y los registros de partidos
     se reutilizan del hoy.json anterior (--base). Si esa base no sirve, hace una corrida completa.
 
 Uso:
@@ -19,7 +20,7 @@ Uso:
 
 Solo usa la librería estándar de Python (>= 3.9).
 """
-import argparse, datetime as dt, gzip, hashlib, json, math, os, re, statistics as st, sys, threading, time, urllib.parse, urllib.request
+import argparse, datetime as dt, gzip, hashlib, json, math, os, re, statistics as st, sys, threading, time, unicodedata, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from zoneinfo import ZoneInfo
 
@@ -287,6 +288,78 @@ def contexto_partidos(fecha, partidos_ludo, avisos):
     return info
 
 
+# --------------------------------------------------------------------------- estado del jugador: cruce con las lesiones de ESPN
+ESPN_MAX_DIAS = 7        # una anotación de ESPN más vieja que esto no se usa: puede ser un dato que quedó sin actualizar
+ESTADOS_BAJA = {"Out", "Suspension", "Suspended", "Inactive"}
+_SUFIJOS = {"jr", "sr", "ii", "iii", "iv", "v"}
+
+
+def clave_nombre(nombre):
+    """Nombre sin tildes, mayúsculas, puntos ni sufijos (Jr., III): 'Egor Dëmin' y 'Egor Demin' coinciden."""
+    t = unicodedata.normalize("NFD", str(nombre or ""))
+    t = "".join(c for c in t if unicodedata.category(c) != "Mn").lower()
+    t = re.sub(r"[.'’`,\-]", " ", t)
+    return " ".join(w for w in t.split() if w not in _SUFIJOS)
+
+
+def _fecha_espn(texto):
+    """'2026-12-21T15:26Z' (ESPN, sin segundos) -> datetime UTC; None si no se puede leer."""
+    for fmt in ("%Y-%m-%dT%H:%MZ", "%Y-%m-%dT%H:%M:%SZ"):
+        try:
+            return dt.datetime.strptime(texto, fmt).replace(tzinfo=dt.timezone.utc)
+        except (TypeError, ValueError):
+            pass
+    return None
+
+
+def lesiones_espn(datos, ahora, max_dias=ESPN_MAX_DIAS):
+    """Respuesta de ESPN /injuries -> {(equipo, nombre): reg, (None, nombre): reg}.
+    reg = {"estado": "Out" | "Day-To-Day", "fecha": 'AAAA-MM-DDTHH:MMZ'}. Se descartan las anotaciones de más de `max_dias`,
+    las que no se entienden y los nombres repetidos (si dos jugadores se llaman igual, no se adivina). (None, nombre) sirve
+    para cuando el equipo no coincide (cambio reciente de equipo) y solo existe si el nombre es único en toda la liga."""
+    por_eq, por_nom, repetidos = {}, {}, set()
+    for bloque in (datos or {}).get("injuries") or []:
+        for i in (bloque or {}).get("injuries") or [] if isinstance(bloque, dict) else []:
+            if not isinstance(i, dict):
+                continue
+            at = i.get("athlete") or {}
+            nom = clave_nombre(at.get("displayName"))
+            est = i.get("status")
+            if not nom or est not in ("Out", "Day-To-Day") and est not in ESTADOS_BAJA:
+                continue
+            f = _fecha_espn(i.get("date"))
+            if f is None or (ahora - f).total_seconds() > max_dias * 86400:
+                continue
+            eq = tri(((at.get("team") or {}).get("abbreviation")) or "") or None
+            reg = {"estado": "Out" if est in ESTADOS_BAJA else "Day-To-Day", "fecha": i.get("date")}
+            if nom in por_nom and por_nom[nom] != reg:
+                repetidos.add(nom)
+            por_nom[nom] = reg
+            por_eq[(eq, nom)] = reg
+    out = dict(por_eq)
+    for nom, reg in por_nom.items():
+        if nom not in repetidos:
+            out[(None, nom)] = reg
+    return out
+
+
+def estado_con_espn(estado, reg):
+    """(estado final, fuente). ESPN dice «Baja»: pisa cualquier estado que no sea ya una baja. ESPN dice «día a día»: solo completa
+    cuando LudoProps no tiene estado. Nunca se baja la gravedad de lo que ya hay. La fuente es 'ESPN' solo si ESPN cambió algo."""
+    if not reg:
+        return estado, None
+    if reg["estado"] == "Out" and estado not in ESTADOS_BAJA:
+        return "Out", "ESPN"
+    if reg["estado"] == "Day-To-Day" and not estado:
+        return "Day-To-Day", "ESPN"
+    return estado, None
+
+
+def buscar_lesion(lesiones, fila):
+    nom = clave_nombre(fila.get("nombre"))
+    return lesiones.get((tri(fila.get("equipo") or ""), nom)) or lesiones.get((None, nom))
+
+
 # --------------------------------------------------------------------------- modelo por línea
 _RE_SIN = re.compile(r"^Sin (.+?) se proyecta", re.I)
 _RE_TIPO_AJ = re.compile(r"\((real|mezcla|estimado)", re.I)
@@ -471,7 +544,7 @@ def evaluar(f, ctx):
         "mu": round(mu, 2), "mu0": round(mu0, 2), "sd": round(sd, 2),
         "pt": None if prom_t is None else round(prom_t, 2), "p10": round(m10, 2), "n": n_t,
         "ult": ult, "r10": r3(r10), "rt": r3(rtemp), "rh": r3(rh2h),
-        "min": round(min_proy, 1), "min_ult": mins, "rol": f.get("rol"), "est": estado,
+        "min": round(min_proy, 1), "min_ult": mins, "rol": f.get("rol"), "est": estado, "est_f": f.get("estado_fuente"),
         "cruce": f.get("cruce"), "dvp": f.get("dvp"), "aj": ajuste, "bj": ajuste_bajas(f),
         "fl": banderas, "c": color, "mod": "completo" if completo else "basico",
     }
@@ -793,11 +866,13 @@ def construir_grupo(f, e, ladder, tg=None):
     if rec is None:
         rec = max(pasos, key=lambda s: s["p"])["L"]
     g = {k2: e[k2] for k2 in ("id", "j", "eq", "riv", "loc", "gid", "pos", "m", "mn", "per", "mu", "sd", "pt", "p10", "n",
-                                "ult", "min", "min_ult", "rol", "est", "cruce", "dvp", "aj", "bj", "mod") if k2 in e}
+                                "ult", "min", "min_ult", "rol", "est", "est_f", "cruce", "dvp", "aj", "bj", "mod") if k2 in e}
     for x in pasos + [principal]:
         x.pop("_pi", None)
     if not g.get("bj"):
         g.pop("bj", None)            # sin ausentes que expliquen un ajuste: no ocupa lugar en hoy.json
+    if not g.get("est_f"):
+        g.pop("est_f", None)         # solo se publica cuando ESPN cambió el estado de LudoProps
     g.update({"L": f["linea"], "fl": rojo + fl_com + extra, "rec": rec, "mejor": mejores(pasos, rec),
               "pasos": pasos, "cu_mas": casa["mas"], "cu_menos": casa["menos"]})
     if temp:
@@ -989,7 +1064,7 @@ def main():
                     help="Mercados para los que se baja la escalera real de cuotas (≈1 consulta por jugador y mercado). "
                          "'todos' baja todos los mercados que Betano ofrece. Los demás muestran solo su línea principal.")
     ap.add_argument("--liviano", action="store_true",
-                    help="Corrida liviana (≈ 17 consultas): baja solo tablero y ESPN y reutiliza las escaleras y los registros "
+                    help="Corrida liviana (≈ 18 consultas): baja solo tablero y ESPN y reutiliza las escaleras y los registros "
                          "de partidos de la base (--base). Si la base no sirve, hace una corrida completa.")
     ap.add_argument("--base", metavar="RUTA_O_URL", default=URL_BASE,
                     help="Solo con --liviano: hoy.json del que se toman las escaleras (ruta local o URL). "
@@ -1054,6 +1129,13 @@ def main():
             sys.exit(f"LudoProps no tiene partidos el {fecha} pero ESPN tiene {len(ev)}: no se sobrescriben los datos.")
         print(f"No hay partidos NBA el {fecha}.")
     ctx = contexto_partidos(fecha, tab.get("partidos", []), avisos)
+    # lesiones de ESPN (una consulta): se cruzan con el estado de LudoProps. Si falla, se sigue solo con LudoProps.
+    esp, esp_hora, esp_aplicadas = {}, None, 0
+    try:
+        crudo_esp = pedir(ESPN + "injuries")
+        esp, esp_hora = lesiones_espn(crudo_esp, ahora), crudo_esp.get("timestamp")
+    except Exception as e:  # noqa: BLE001
+        avisos.append(f"ESPN lesiones: {e}. Se usa solo el estado de LudoProps.")
 
     mercados = set(CV) if a.mercados == "todos" else {m.strip() for m in a.mercados.split(",") if m.strip()}
     anio = anio_temporada(tab, fecha)
@@ -1066,6 +1148,10 @@ def main():
     grupos, sin_escalera = [], 0
     for f in tab.get("filas", []):
         try:
+            est2, fuente = estado_con_espn(f.get("estado"), buscar_lesion(esp, f))
+            if fuente:
+                f = dict(f, estado=est2, estado_fuente=fuente)
+                esp_aplicadas += 1
             e = evaluar(f, ctx)
             if e:
                 if modo == "liviano":
@@ -1117,6 +1203,7 @@ def main():
         "modo": modo,
         "completo_en": completo_en_de(base) if modo == "liviano" else generado_en,
         "ludo_version": ver.get("v"), "reporte_lesiones": ver.get("reporte"),
+        "lesiones_espn": {"hora": esp_hora, "filas_cambiadas": esp_aplicadas},     # filas (jugador-mercado) cuyo estado cambió ESPN
         "avisos": avisos,
         "modelo": {"sd_partido": SD_PARTIDO, "umbral_blowout": UMBRAL_BLOWOUT, "r0": R0,
                    "acierto": {"vida_media": VIDA_MEDIA, "peso_anterior": PESO_ANTERIOR, "k_prior": K_PRIOR,
