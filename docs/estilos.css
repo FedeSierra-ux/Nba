@@ -1166,3 +1166,31 @@ button.gb:focus-visible { outline: 2px solid var(--azul); outline-offset: 2px; z
 .comb-grid .sug-sub { grid-column: 1 / -1; margin: 8px 0 0; font-size: var(--fs-md); color: var(--suave); text-transform: none; letter-spacing: 0; font-weight: 600; }
 .comb-grid .comb-vacia { padding-block: 12px; }
 @media (min-width: 981px) { .comb-grid { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); } }
+
+/* VA #20: ninguna insignia ni rótulo por debajo de 11 px (--fs-2xs); misma altura para insignias de columna */
+.ins { font-size: var(--fs-2xs); height: 19px; }
+.lchip-casa, .hitc-v, .pill-casa { font-size: var(--fs-2xs); }
+.lchip-ins .ins { height: 17px; font-size: var(--fs-2xs); padding: 0 5px; }
+.jtabla th .ins { height: 16px; font-size: var(--fs-2xs); padding: 0 4px; }
+.jstats small, .hoy-tag, .res-tabla thead small, .cab-tabla { font-size: var(--fs-2xs); }
+.cab-orden[aria-pressed="true"]::after { font-size: var(--fs-2xs); }
+.edge-rev::before, .jt-e .edge-rev { font-size: var(--fs-2xs); }
+.edge-rev::before { width: 14px; height: 14px; }
+@media (max-width: 640px) { .col-ins .ins { height: 18px; font-size: var(--fs-2xs); padding: 0 5px; } .cab-tabla { font-size: var(--fs-2xs); } }
+.cal-tick, .cal-eje, .cal-diag-txt { font-size: 11px; }
+/* VA #26: ayuda de Líneas más corta; el glosario va plegado */
+.ayuda-lin > p { margin: 0 0 4px; }
+.ayuda-det { color: var(--suave); font-size: 13.5px; max-width: 80ch; }
+.ayuda-det summary { cursor: pointer; display: inline-flex; align-items: center; min-height: var(--alto-ctl-s); color: var(--suave); text-decoration: underline dotted; text-underline-offset: 3px; }
+.ayuda-det[open] summary { color: var(--texto); }
+.ayuda-det p { margin: 2px 0 6px; }
+@media (max-width: 360px) { .cab-tabla { letter-spacing: 0; } .cab-orden { padding: 0 1px; } }
+@media (forced-colors: active) {
+  [aria-pressed="true"][aria-pressed="true"][aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: HighlightText; }   /* tres veces el atributo: sube la especificidad para ganarle a .chip[aria-pressed], .lchip[aria-pressed]... que pintan colores propios */
+  [aria-pressed="true"][aria-pressed="true"][aria-pressed="true"] :is(span, small, b, i):not(.dot), .secciones a[aria-current] :is(span, small, b), .secciones a[aria-current] svg { color: inherit; stroke: currentColor; }
+  .secciones a[aria-current] .sec-txt, .secciones a[aria-current] .sec-ico { color: HighlightText !important; stroke: HighlightText !important; }
+  .secciones a[aria-current][aria-current][aria-current], .cab-orden[aria-pressed="true"][aria-pressed="true"][aria-pressed="true"]::after { color: HighlightText; }
+  .gb[aria-pressed="true"][aria-pressed="true"][aria-pressed="true"] { background: transparent; color: inherit; outline: 2px solid Highlight; outline-offset: 1px; }
+}
+/* VA #32: el Método usa h3 (no salta de h2 a h4); mismo aspecto que el h4 anterior */
+.metodo h3 { margin: 18px 0 4px; font-size: 16px; color: var(--texto); text-transform: none; letter-spacing: 0; font-weight: 700; } .metodo h3:first-child { margin-top: 0; }

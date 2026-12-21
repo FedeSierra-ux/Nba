@@ -51,7 +51,7 @@ window.__hoy.catch(function () {});</script>
   </a>
 </nav>
 
-<div class="aviso" id="aviso" hidden></div>
+<div class="aviso" id="aviso" role="region" aria-label="Aviso sobre los datos" hidden></div>
 <div class="aviso aviso-ticket" id="aviso-ticket" role="status" hidden>
   <p><span id="aviso-ticket-txt"></span> <a href="#/combinada" id="aviso-ticket-ver">Ver combinada ›</a></p>
   <button type="button" class="cerrar-aviso" id="aviso-ticket-cerrar" aria-label="Cerrar aviso">×</button>
@@ -100,7 +100,11 @@ window.__hoy.catch(function () {});</script>
         <h2 id="h-lineas" tabindex="-1">Líneas «más de»</h2>
         <span class="contador" id="contador" aria-live="polite"></span>
       </div>
-      <p class="ayuda">Cuota de Betano ≥ 1,30. Cada fila es la <b>línea más alta</b> que cumple la probabilidad mínima; <b>tocala</b> para ver al jugador (todas sus líneas, partido a partido y tasas de acierto). <b>Historial corto</b>: el mercado solo trae ~20 partidos. <b>Revisá</b>: ventaja de más de 15 puntos, casi siempre ruido.</p>
+      <div class="ayuda ayuda-lin">
+        <p>Cuota de Betano ≥ 1,30. Cada fila es la <b>línea más alta</b> que cumple la probabilidad mínima; tocala para ver al jugador.</p>
+        <details class="ayuda-det"><summary>Qué significan «Historial corto» y «Revisá»</summary>
+          <p><b>Historial corto</b>: el mercado solo trae ~20 partidos, así que la tasa y la ventaja son más ruidosas. <b>Revisá</b>: una ventaja de más de 15 puntos casi siempre es ruido.</p></details>
+      </div>
 
       <div class="filtros filtros-base" role="group" aria-label="Partido y probabilidad">
         <label class="campo">Partido

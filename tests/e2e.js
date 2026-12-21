@@ -383,7 +383,7 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
       await p.click(`#jugador .jtab[data-mk="${gkey(g2)}"]`); await esperar(p);
       assert.strictEqual((await st(p)).hash, U.hrefJugador(g2.id, g2.m, g2.per, U.lineaInicial(g2, null)));
       assert.strictEqual(await p.getAttribute(`#jugador .lchip[data-l="${U.lineaInicial(g2, null)}"]`, 'aria-pressed'), 'true');
-      assert.strictEqual(await p.locator('#jugador .lchip').count(), g2.pasos.length);
+      assert.strictEqual(await p.locator('#jugador .lchip').count(), g2.pasos.length > 1 ? g2.pasos.length : 0, 'con una sola línea no hay selector de línea');
     }
     await sinScrollHorizontal(p, 'Página del jugador (después de todo)');
     // «Volver» usa el historial: Líneas con su scroll
@@ -1355,6 +1355,12 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
       await q.focus('.ia-combs .cx-barra >> nth=0'); await q.keyboard.press('ArrowRight'); await q.click('.ia-combs [data-reset]');
       assert.strictEqual(numAR(await q.textContent('.ia-combs .cx-cuota')), cuota);
     }
+    // lectores de pantalla: el chat no es un role=log que relea todo; las anuncios van por una región aparte
+    assert.strictEqual(await q.getAttribute('#ia-chat', 'role'), 'group');
+    assert.strictEqual(await q.getAttribute('#ia-anuncio', 'role'), 'status');
+    assert.strictEqual(await q.getAttribute('#ia-nueva', 'aria-label'), 'Nueva conversación');
+    assert.strictEqual(await q.getAttribute('.ia-combs [data-paso="-1"] >> nth=0', 'aria-disabled'), 'true', 'en el piso el − queda aria-disabled (no pierde el foco)');
+    assert.strictEqual(await q.getAttribute('.ia-combs .cx-barra >> nth=0', 'aria-describedby').then((i) => q.locator('#' + i).count()), 1, 'la barra apunta al texto de la línea');
     // segunda pregunta: el historial viaja como texto plano (sin bloques de herramientas de la primera)
     await q.fill('#ia-txt', 'Otra más'); await q.press('#ia-txt', 'Enter');
     await q.waitForFunction(() => document.querySelectorAll('.ia-combs .cx').length === 2);
@@ -1372,6 +1378,74 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     assert.strictEqual(await q.textContent('#ia-estado'), 'falta');
     await sinScrollHorizontal(q, 'Asistente'); await captura(q, 'm-ia');
     await q.close();
+  });
+
+  await paso('móvil: sistema visual y accesibilidad (h1, saltar, scroll-padding, glifos del semáforo, objetivos táctiles, gráfico con teclado, Sugeridas, Resultados)', async () => {
+    const c = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, locale: 'es-AR' });
+    await rutasBase(c);
+    const q = await nuevaPagina(c, errores, 'móvil-va');
+    await rutasResultados(q);
+    await ir(q, '#/partidos');
+    assert.strictEqual(await q.locator('h1').count(), 1, 'un solo h1');
+    assert.strictEqual(await q.getAttribute('#contenido', 'tabindex'), '-1');
+    assert.strictEqual(await q.getAttribute('#saltar', 'href'), '#contenido');
+    // el scroll-padding deja libre la barra y las secciones (no tapan el foco ni los anclajes)
+    assert.ok(await q.evaluate(() => parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) >= 110), 'scroll-padding-top');
+    assert.ok(await q.evaluate(() => parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom) >= 58), 'scroll-padding-bottom (barra de pestañas)');
+    // el semáforo no depende solo del color
+    await ir(q, '#/lineas');
+    assert.deepStrictEqual(await q.$$eval('#f-color .sem span[aria-hidden]', (e) => e.map((x) => x.textContent)), ['✓', '!', '✕']);
+    assert.notStrictEqual(await q.evaluate(() => getComputedStyle(document.querySelector('#lineas .linea .col-prob'), '::after').content), 'none', 'glifo bajo el número del modelo');
+    // objetivos táctiles de 44 px en pantalla táctil
+    const alto = await q.$eval('#lineas .linea .add', (b) => { const r = b.getBoundingClientRect(); return [r.width, r.height]; });
+    assert.ok(alto[0] >= 44 && alto[1] >= 44, 'botón «+» de 44 × 44: ' + alto);
+    // sin resultados: la salida es «Limpiar filtros»
+    await q.fill('#f-q', 'zzzzzz'); await esperar(q, 400);
+    assert.match(await q.textContent('#lineas'), /No hay líneas con estos filtros/);
+    await q.click('#lineas [data-limpiar]'); await esperar(q, 300);
+    assert.ok(await q.locator('#lineas .linea').count() > 0, 'vuelven las líneas');
+    assert.strictEqual(await q.inputValue('#f-q'), '');
+    assert.strictEqual(await q.inputValue('#f-prob'), '0.60');
+    // página del jugador: barras como botones que se recorren con flechas
+    const href = await q.getAttribute('#lineas a[href^="#/jugador/"]', 'href');
+    await q.evaluate((h) => { location.hash = h; }, href); await q.waitForSelector('#jugador .gb'); await esperar(q, 300);
+    assert.strictEqual(await q.evaluate(() => document.querySelector('#jugador .gb').tagName), 'BUTTON');
+    assert.ok(await q.getAttribute('#jugador .gb', 'aria-label').then((t) => /superó|no superó/.test(t)), 'la barra dice si superó la línea');
+    assert.strictEqual(await q.locator('#jugador .gb[tabindex="0"]').count(), 1, 'tabindex itinerante');
+    await q.focus('#jugador .gb[tabindex="0"]'); const antes = await q.evaluate(() => [...document.querySelectorAll('#jugador .gb')].indexOf(document.activeElement));
+    await q.keyboard.press('ArrowLeft'); const desp = await q.evaluate(() => [...document.querySelectorAll('#jugador .gb')].indexOf(document.activeElement));
+    assert.notStrictEqual(desp, antes, 'las flechas mueven el foco entre barras');
+    // Sugeridas: las que no se pudieron armar quedan al final
+    await ir(q, '#/sugeridas');
+    const orden = await q.$$eval('#sug-dia .comb', (e) => e.map((x) => x.classList.contains('comb-vacia')));
+    assert.deepStrictEqual(orden, [...orden].sort((a, b) => a - b), 'las «no se pudo armar» van al final');
+    assert.match(await q.textContent('#sug-resumen'), /combinadas|más segura/);
+    // armador: alerta en una región role=alert que ya está en la página
+    await q.fill('#a-cuota', 'xx'); await q.click('.armar-btn'); await esperar(q, 250);
+    assert.match(await q.textContent('#armar-alerta'), /cuota objetivo válida/);
+    assert.strictEqual(await q.getAttribute('#armar-alerta', 'role'), 'alert');
+    // combinada vacía: dos salidas
+    await ir(q, '#/combinada');
+    assert.match(await q.textContent('#ticket-cuerpo'), /Tu combinada está vacía/);
+    assert.strictEqual(await q.locator('#ticket-cuerpo .vacio-acc a').count(), 2);
+    // Resultados: titular y miles en es-AR
+    await ir(q, '#/resultados'); await q.waitForSelector('#resultados .res-titular');
+    assert.match(await q.textContent('#resultados .res-titular'), /%/);
+    assert.ok(!/\b\d{4,}\b/.test(await q.textContent('#resultados .res-tabla')), 'sin números de 4 cifras pegados: llevan punto de miles');
+    await sinScrollHorizontal(q, 'Resultados (VA)');
+    await q.close(); await c.close();
+  });
+
+  await paso('móvil: sin datos de hoy: aviso con «Reintentar» y sin esqueletos colgados', async () => {
+    const c = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'es-AR' });
+    await rutasBase(c);
+    await c.route('**/data/hoy.json', (r) => r.abort());
+    const q = await nuevaPagina(c, [], 'móvil-sin-datos');
+    await q.goto(BASE); await q.waitForFunction(() => document.querySelector('#info-actualizado').textContent === 'Sin datos');
+    assert.strictEqual(await q.locator('#sin-datos').isVisible(), true);
+    assert.strictEqual(await q.locator('#partidos .skel-card, #lineas .skel-fila').count(), 0, 'no quedan esqueletos de Partidos ni de Líneas');
+    assert.strictEqual(await q.locator('#reintentar-datos').count(), 1);
+    await q.close(); await c.close();
   });
 
   await paso('escritorio: pestañas arriba, sin pestaña Combinada; columna siempre visible', async () => {
