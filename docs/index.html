@@ -17,8 +17,9 @@ window.__hoy = fetch('data/hoy.json', { cache: 'no-cache' }).then(function (r) {
 window.__hoy.catch(function () {});</script>
 </head>
 <body data-seccion="partidos">
+<a class="saltar" id="saltar" href="#contenido">Saltar al contenido</a>
 <header class="barra">
-  <div class="marca"><span class="bola" aria-hidden="true"></span> NBA Semáforo</div>
+  <h1 class="marca"><span class="bola" aria-hidden="true"></span> NBA Semáforo</h1>
   <div class="barra-info" id="info-actualizado" aria-live="polite">Cargando…</div>
   <a class="btn-metodo" id="link-metodo" href="#/metodo" aria-label="Cómo se calcula" title="Cómo se calcula">?</a>
   <a class="btn-ticket" id="abrir-ticket" href="#/combinada">
@@ -56,7 +57,7 @@ window.__hoy.catch(function () {});</script>
   <button type="button" class="cerrar-aviso" id="aviso-ticket-cerrar" aria-label="Cerrar aviso">×</button>
 </div>
 
-<main class="layout" id="contenido">
+<main class="layout" id="contenido" tabindex="-1">
   <div class="principal">
 
     <!-- Vista: Partidos -->
@@ -116,9 +117,9 @@ window.__hoy.catch(function () {});</script>
 
       <div class="filtros" role="group" aria-label="Semáforo y búsqueda">
         <div class="grupo-colores" id="f-color" role="group" aria-label="Semáforo">
-          <button type="button" class="sem verde" data-c="verde" aria-pressed="true"><span aria-hidden="true">●</span> Verde <i id="n-verde"></i></button>
-          <button type="button" class="sem amarillo" data-c="amarillo" aria-pressed="true"><span aria-hidden="true">●</span> Amarillo <i id="n-amarillo"></i></button>
-          <button type="button" class="sem rojo" data-c="rojo" aria-pressed="false"><span aria-hidden="true">●</span> Rojo <i id="n-rojo"></i></button>
+          <button type="button" class="sem verde" data-c="verde" aria-pressed="true"><span aria-hidden="true">✓</span> Verde <i id="n-verde"></i></button>
+          <button type="button" class="sem amarillo" data-c="amarillo" aria-pressed="true"><span aria-hidden="true">!</span> Amarillo <i id="n-amarillo"></i></button>
+          <button type="button" class="sem rojo" data-c="rojo" aria-pressed="false"><span aria-hidden="true">✕</span> Rojo <i id="n-rojo"></i></button>
         </div>
         <input id="f-q" type="search" placeholder="Buscar jugador o equipo" aria-label="Buscar jugador o equipo" autocomplete="off">
       </div>
@@ -190,8 +191,8 @@ window.__hoy.catch(function () {});</script>
           <div class="armar-chips">
             <div class="chips-fila" id="a-colores" role="group" aria-label="Colores permitidos">
               <span class="chips-lab" aria-hidden="true">Colores</span>
-              <button type="button" class="sem verde" data-v="verde" aria-pressed="true"><span aria-hidden="true">●</span> Verde</button>
-              <button type="button" class="sem amarillo" data-v="amarillo" aria-pressed="true"><span aria-hidden="true">●</span> Amarillo</button>
+              <button type="button" class="sem verde" data-v="verde" aria-pressed="true"><span aria-hidden="true">✓</span> Verde</button>
+              <button type="button" class="sem amarillo" data-v="amarillo" aria-pressed="true"><span aria-hidden="true">!</span> Amarillo</button>
             </div>
             <div class="chips-fila" id="a-tipos" role="group" aria-label="Tipos de mercado">
               <span class="chips-lab" aria-hidden="true">Mercados</span>
