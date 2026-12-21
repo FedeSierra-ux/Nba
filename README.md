@@ -2,7 +2,14 @@
 
 Página que toma las líneas de jugadores NBA del día, las cruza con spread, riesgo de blowout, back-to-back y lesiones, y les pone un **semáforo de riesgo**. Permite armar combinadas pata por pata viendo la cuota y la probabilidad en vivo.
 
-**Versión 0.8.0**
+**Versión 0.9.0**
+
+## Novedades de la 0.9.0: la IA, más simple y con barras para mover las líneas
+
+- **Combinada con una barra por pata.** Lo que arma la IA ya no es una tarjeta fija: cada pata trae una barra (y botones − / +) que recorre la escalera de líneas de ese jugador. Al subir la línea sube la cuota y baja la probabilidad; al bajarla, al revés. La **cuota total** y la **probabilidad conjunta** (con la correlación entre patas del mismo partido o jugador) se recalculan al instante, con la propuesta original al lado y un botón «Volver a la propuesta». También se puede quitar una pata y «Cargar en mi combinada» carga lo que quedó en pantalla. La pista de la barra se pinta con el semáforo de cada línea.
+- **Estado del jugador en cada pata**: *Cuestionable*, *Dudoso*, *Probable*, *Día a día*, *Baja* o *Sin reporte* (no figura en ningún reporte de lesiones: se lo da por sano). Sale del campo `est` de `hoy.json` (LudoProps + ESPN). Si alguna pata figura cuestionable, dudosa o baja, la tarjeta lo avisa. La IA también recibe la instrucción de nombrar el estado junto a cada jugador.
+- **Chat más simple**: una sola columna, mensajes tuyos en burbuja y respuestas como texto, sugerencias solo al empezar, botón redondo de enviar y la clave/modelo plegados en una barra chica.
+- **Arreglo del error en la segunda pregunta.** Cada pregunta ya respondida se guarda solo como texto (tu pregunta y la respuesta final, más una nota con la combinada mostrada): no se reenvían las consultas a herramientas, que pesaban decenas de miles de caracteres y podían pasar el límite por minuto de la API o chocar con bloques que la API no acepta de vuelta. Si la API responde 429 (límite) o 529 (saturada), la página espera lo que ella indica y reintenta sola hasta 2 veces, avisándote; y los errores muestran el detalle que devuelve la API.
 
 ## Novedades de la 0.8.0: IA, líneas por las bajas y datos frescos
 

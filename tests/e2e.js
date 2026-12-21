@@ -1327,17 +1327,41 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     assert.strictEqual(llamadas.length, 0, 'sin clave no se llama a la API');
     await q.fill('#ia-k', 'sk-ant-api03-CLAVEDEPRUEBA0001'); await q.click('#ia-guardar');
     await q.fill('#ia-txt', 'Armame una combinada'); await q.press('#ia-txt', 'Enter');
-    await q.waitForSelector('.ia-combs .comb');
+    await q.waitForSelector('.ia-combs .cx');
     assert.strictEqual(llamadas.length, 2, 'una vuelta con herramienta y una de respuesta');
     assert.strictEqual(llamadas[0].h['x-api-key'], 'sk-ant-api03-CLAVEDEPRUEBA0001');
     assert.strictEqual(llamadas[0].h['anthropic-dangerous-direct-browser-access'], 'true');
     assert.deepStrictEqual(llamadas[0].body.tools.map((t) => t.name).sort(), ['armar_combinada', 'bajas_y_beneficiados', 'buscar_lineas', 'combinadas_sugeridas_del_dia', 'detalle_jugador', 'evaluar_combinada', 'partidos_del_dia']);
     assert.strictEqual(await q.evaluate(() => window.__xss === 1), false, 'el HTML de la respuesta se escapa');
     assert.match(await q.textContent('.ia-msg.ia:last-of-type'), /Cuota \d/);
-    assert.strictEqual(await q.locator('.ia-combs .comb-patas li').count(), 2);
-    const cuota = numAR(await q.textContent('.ia-combs .comb-nums b'));
+    assert.strictEqual(await q.locator('.ia-combs .cx-pata').count(), 2);
+    const cuota = numAR(await q.textContent('.ia-combs .cx-cuota'));
     assert.ok(cuota >= 2.5, 'la tarjeta cumple la cuota pedida: ' + cuota);
-    await q.click('.ia-combs [data-cargar]'); await esperar(q);
+    assert.strictEqual(await q.locator('.ia-combs .cx-est').count(), 2, 'cada pata muestra el estado del jugador');
+    assert.match(await q.textContent('.ia-combs .cx-est'), /Sin reporte|Cuestionable|Dudoso|Probable|Día a día|Baja/);
+    // la barra de la primera pata sube la línea: más cuota y menos probabilidad; bajar vuelve; «Volver a la propuesta» restablece
+    const pr0 = numAR(await q.textContent('.ia-combs .cx-num b >> nth=1'));
+    const max = +(await q.getAttribute('.ia-combs .cx-barra >> nth=0', 'max')), v0 = +(await q.inputValue('.ia-combs .cx-barra >> nth=0'));
+    if (max > v0) {
+      const L0 = await q.textContent('.ia-combs [data-t="L"] >> nth=0');
+      await q.focus('.ia-combs .cx-barra >> nth=0'); await q.keyboard.press('ArrowRight');
+      assert.notStrictEqual(await q.textContent('.ia-combs [data-t="L"] >> nth=0'), L0, 'la línea cambia con la barra');
+      assert.ok(numAR(await q.textContent('.ia-combs .cx-cuota')) > cuota, 'subir la línea sube la cuota total');
+      assert.ok(numAR(await q.textContent('.ia-combs .cx-num b >> nth=1')) < pr0, 'y baja la probabilidad conjunta');
+      assert.ok(await q.isVisible('.ia-combs [data-reset]'));
+      await q.click('.ia-combs [data-paso="-1"] >> nth=0'); await esperar(q, 100);
+      assert.strictEqual(numAR(await q.textContent('.ia-combs .cx-cuota')), cuota, 'bajar la línea vuelve a la cuota original');
+      assert.ok(!(await q.isVisible('.ia-combs [data-reset]')));
+      await q.focus('.ia-combs .cx-barra >> nth=0'); await q.keyboard.press('ArrowRight'); await q.click('.ia-combs [data-reset]');
+      assert.strictEqual(numAR(await q.textContent('.ia-combs .cx-cuota')), cuota);
+    }
+    // segunda pregunta: el historial viaja como texto plano (sin bloques de herramientas de la primera)
+    await q.fill('#ia-txt', 'Otra más'); await q.press('#ia-txt', 'Enter');
+    await q.waitForFunction(() => document.querySelectorAll('.ia-combs .cx').length === 2);
+    assert.strictEqual(llamadas.length, 4);
+    assert.deepStrictEqual(llamadas[2].body.messages.map((m) => m.role), ['user', 'assistant', 'user']);
+    assert.ok(llamadas[2].body.messages.every((m) => typeof m.content === 'string'), 'turnos viejos como texto');
+    await q.click('.ia-combs .cx >> nth=0 >> [data-cargar]'); await esperar(q);
     assert.strictEqual(await q.textContent('#ticket-n'), '2');
     assert.strictEqual((await st(q)).hash, '#/combinada');
     await q.reload(); await q.waitForFunction(() => !/Cargando/.test(document.querySelector('#info-actualizado').textContent));
