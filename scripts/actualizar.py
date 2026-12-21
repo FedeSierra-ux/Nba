@@ -11,11 +11,12 @@ Dos velocidades (el workflow corre la liviana cada 30 min y la completa cada 3 h
     (≈ 1 consulta a LudoProps por jugador y mercado: ≈ 430 por corrida).
   * LIVIANA (--liviano): solo lo que cambia rápido (versión y tablero de LudoProps, ESPN: spread, total, moneyline,
     lesiones, últimos 5 y estado de los partidos; ≈ 18 consultas). Las escaleras y los registros de partidos
-    se reutilizan del hoy.json anterior (--base). Si esa base no sirve, hace una corrida completa.
+    se reutilizan del hoy.json y el tg.json anteriores (--base: el tg.json se busca al lado de hoy.json). Si esa base no sirve, hace una corrida completa.
 
 Antes de escribir nada se verifica que el resultado sea publicable (JSON estricto, sin NaN; no menos del 50 % de los grupos de la
 base previa ni más del 30 % de fichas fallidas): si no, termina con código 3 y NO toca hoy.json. Escribe hoy.json y, al lado,
-version.json (≈ 150 B: generado_en, completo_en, hash) que la página consulta para saber si hay datos nuevos. Las probabilidades
+tg.json (el registro de partidos de cada jugador-mercado: se baja aparte, al abrir la página de un jugador; cada grupo de hoy.json que
+lo tiene lleva htg=true) y version.json (≈ 200 B: generado_en, completo_en, hash de hoy.json y de tg.json) que la página consulta para saber si hay datos nuevos. Las probabilidades
 se calibran con los resultados propios (scripts/calibrador.py; parámetros en docs/data/calibrador.json).
 
 Uso:
@@ -1008,7 +1009,8 @@ def logs_por_jugador(escaleras, anio):
 #   sd (desvío del modelo), cu_mas / cu_menos (las cuotas ya están en pasos[].cu y en menos.cu).
 SIN_PUBLICAR = ("aj", "min_ult", "dvp", "sd", "cu_mas", "cu_menos")
 # Claves que la página lee de cada grupo y de cada paso: si falta alguna, la página pierde una parte
-# (prueba de regresión en tests/test_datos.py: la corrida del 2/12 dejó a los grupos sin «tg» ni «temp»).
+# (prueba de regresión en tests/test_datos.py: la corrida del 2/12 dejó a los grupos sin «tg» ni «temp»; desde que el registro va aparte,
+# en tg.json, la prueba exige «htg» en cada grupo de puntos, rebotes, asistencias y combos, y el registro en tg.json).
 CLAVES_UI_GRUPO = ("id", "j", "eq", "riv", "loc", "gid", "pos", "m", "mn", "per", "L", "mu", "pt", "p10", "n", "ult",
                    "min", "rol", "est", "mod", "fl", "rec", "pasos")
 CLAVES_UI_PASO = ("L", "cu", "p", "c", "ju", "r10", "rt")
@@ -1016,9 +1018,45 @@ CLAVES_UI_PASO = ("L", "cu", "p", "c", "ju", "r10", "rt")
 
 def para_publicar(grupos):
     """Grupos tal como van en hoy.json: sin las claves de SIN_PUBLICAR. Los grupos originales no se tocan
-    (la foto del historial los usa). «tg» y «temp» SÍ se publican dentro de cada grupo: la página los lee
-    (g.tg para el panel «Contexto» de puntos, rebotes y asistencias; g.temp para la lista de la temporada)."""
+    (la foto del historial los usa). «tg» y «temp» todavía vienen adentro: separar_tg los saca de cada grupo
+    para ponerlos en tg.json (así hoy.json, que baja la página al abrir, pesa menos)."""
     return [{k: v for k, v in g.items() if k not in SIN_PUBLICAR} for g in grupos]
+
+
+# --------------------------------------------------------------------------- tg.json (registro de partidos, archivo lateral)
+TG_ARCHIVO = "tg.json"
+
+
+def clave_tg(g):
+    """Clave de un grupo en tg.json: la misma que NbaUtil.gkey de la página («id|mercado|período»)."""
+    return f"{g.get('id')}|{g.get('m')}|{g.get('per') or ''}"
+
+
+def separar_tg(publicados):
+    """(grupos para hoy.json, registros para tg.json). Saca «tg» y «temp» de cada grupo publicado (no toca los originales:
+    devuelve copias) y marca con htg=True los que tienen registro. «temp» no se guarda en ningún lado: son las filas de
+    «tg» con temporada = 1 y la página las deriva de ahí (nunca leyó g.temp). Un «tg» sin ninguna fila con valor numérico
+    no cuenta como registro (la página lo trata como «historial corto»)."""
+    grupos, registros = [], {}
+    for g in publicados:
+        g = dict(g)
+        tg = g.pop("tg", None)
+        g.pop("temp", None)
+        if any(isinstance(r, (list, tuple)) and r and _num(r[0]) is not None for r in tg or []):
+            registros[clave_tg(g)] = tg
+            g["htg"] = True
+        grupos.append(g)
+    return grupos, registros
+
+
+def tg_a_documento(registros, fecha, completo_en):
+    """Contenido de tg.json. Sin «generado_en» a propósito: las corridas livianas lo reescriben igual que la completa de la
+    que salió y, con los mismos bytes, el navegador sigue usando su copia (la página lo pide con ?h=<hash>)."""
+    return {"fecha": fecha, "completo_en": completo_en, "n": len(registros), "tg": registros}
+
+
+def hash_de(txt):
+    return hashlib.sha256(txt.encode("utf-8")).hexdigest()[:16]
 
 
 # --------------------------------------------------------------------------- foto del día (historial)
@@ -1095,6 +1133,36 @@ def leer_base(origen, timeout=60, intentos=2):
         return json.load(fh)
 
 
+def origen_hermano(origen, nombre):
+    """Ruta o URL de `nombre` (p. ej. tg.json) en la misma carpeta que la base (`origen`: hoy.json, una carpeta o una URL)."""
+    if origen.startswith(("http://", "https://")):
+        return origen.split("?")[0].rsplit("/", 1)[0] + "/" + nombre
+    if os.path.isdir(origen):
+        return os.path.join(origen, nombre)
+    return os.path.join(os.path.dirname(origen), nombre)
+
+
+def registros_de_base(base, origen):
+    """({clave de grupo: tg}, motivo) de la base de una corrida liviana. motivo = None si se pudo; si no, texto corto (la base no sirve:
+    sus registros de partidos no se pueden recuperar y una liviana quedaría con «historial corto» hasta la próxima completa, así que
+    se hace una completa, igual que con una base inservible).
+      * base con grupos «htg»: los registros salen de tg.json, que está al lado de hoy.json; tiene que ser de la MISMA corrida completa;
+      * base anterior a tg.json (el registro viene adentro de cada grupo): se usan esos «tg»;
+      * base sin registros (un día sin jugadores de puntos, rebotes o asistencias): nada que leer."""
+    grupos = [g for g in base.get("grupos", []) if isinstance(g, dict)]
+    if not any(g.get("htg") for g in grupos):
+        return {clave_tg(g): g["tg"] for g in grupos if g.get("tg")}, None
+    try:
+        doc = leer_base(origen_hermano(origen, TG_ARCHIVO))
+    except Exception as e:  # noqa: BLE001
+        return {}, f"no se pudo leer {TG_ARCHIVO} ({e})"
+    if not isinstance(doc, dict) or not isinstance(doc.get("tg"), dict):
+        return {}, f"{TG_ARCHIVO} no tiene el formato esperado"
+    if doc.get("fecha") != base.get("fecha") or doc.get("completo_en") != completo_en_de(base):
+        return {}, f"{TG_ARCHIVO} es de otra corrida completa ({doc.get('completo_en')}; la base es de {completo_en_de(base)})"
+    return doc["tg"], None
+
+
 def motivo_base_inservible(base, fecha, ahora):
     """None si la base sirve para una corrida liviana; si no, el motivo (texto corto para `avisos`).
     La edad que cuenta es la de la última corrida COMPLETA («completo_en»), no la de la última publicada («generado_en»):
@@ -1135,13 +1203,20 @@ def escalera_de_base(grupo):
 
 
 # --------------------------------------------------------------------------- sanidad y versión
-def verificar_sanidad(fecha, grupos, partidos, base, n_fichas, n_fichas_ok, hay_cuotas):
+def verificar_sanidad(fecha, grupos, partidos, base, n_fichas, n_fichas_ok, hay_cuotas, n_tg=None):
     """Motivos (lista de textos; vacía si todo está bien) por los que NO se debe publicar esta corrida.
       * hay líneas con cuota de Betano en el tablero y no quedó ningún grupo publicable;
       * se bajaron bien menos del 70 % de las fichas de una corrida completa (LudoProps caído o limitando);
       * respecto de la base previa del mismo día, quedaron menos del 50 % de los grupos de los partidos que en las dos
-        corridas siguen sin empezar (los de partidos ya empezados pueden desaparecer con razón)."""
+        corridas siguen sin empezar (los de partidos ya empezados pueden desaparecer con razón);
+      * n_tg (grupos con registro de partidos, los que van a tg.json): de los grupos de puntos, rebotes, asistencias y combos
+        sin período, menos del 50 % con registro (la corrida del 2/12 publicó todo sin «tg» y la página perdió el panel «Contexto»)."""
     problemas = []
+    if n_tg is not None:
+        principales = sum(1 for g in grupos if g.get("m") in COMBOS and not g.get("per"))
+        if principales >= SANIDAD_MIN_BASE and n_tg < SANIDAD_MIN_GRUPOS * principales:
+            problemas.append(f"solo {n_tg} de {principales} jugador-mercado de puntos, rebotes, asistencias y combos traen registro de partidos "
+                             f"(menos del {SANIDAD_MIN_GRUPOS:.0%})")
     if hay_cuotas and not grupos:
         problemas.append("el tablero trae líneas con cuota pero ningún jugador-mercado quedó publicable")
     if n_fichas >= SANIDAD_MIN_FICHAS and (n_fichas - n_fichas_ok) / n_fichas > SANIDAD_MAX_FICHAS_FALLIDAS:
@@ -1164,10 +1239,14 @@ def a_texto_json(datos):
     return json.dumps(datos, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
-def version_de(salida, txt):
-    """Contenido de version.json (≈ 150 B): lo que la página mira cada 10 min para saber si hay una corrida nueva sin bajar hoy.json."""
-    return {"fecha": salida["fecha"], "generado_en": salida["generado_en"], "completo_en": salida["completo_en"],
-            "modo": salida["modo"], "bytes": len(txt.encode("utf-8")), "hash": hashlib.sha256(txt.encode("utf-8")).hexdigest()[:16]}
+def version_de(salida, txt, tg_txt=None):
+    """Contenido de version.json (≈ 200 B): lo que la página mira cada 10 min para saber si hay una corrida nueva sin bajar hoy.json.
+    Con tg_txt (el texto de tg.json) también describe a ese archivo: tg_bytes y tg_hash."""
+    v = {"fecha": salida["fecha"], "generado_en": salida["generado_en"], "completo_en": salida["completo_en"],
+         "modo": salida["modo"], "bytes": len(txt.encode("utf-8")), "hash": hash_de(txt)}
+    if tg_txt is not None:
+        v.update(tg_bytes=len(tg_txt.encode("utf-8")), tg_hash=hash_de(tg_txt))
+    return v
 
 
 def escribir_atomico(ruta, txt):
@@ -1221,6 +1300,7 @@ def main():
     ahora = ahora or dt.datetime.now(dt.timezone.utc)
 
     base, base_idx, modo = None, {}, "completo"
+    tg_base = {}             # registros de partidos de la base (tg.json de la corrida completa); solo en una liviana
     base_ref = None          # hoy.json previo contra el que se comparan los chequeos de sanidad (aunque no sirva de base)
     cal, cal_origen = calibrador.vigente(a.salida)
     if a.liviano:
@@ -1228,11 +1308,13 @@ def main():
         try:
             base = leer_base(origen)
             motivo = motivo_base_inservible(base, fecha, ahora)
+            if not motivo:
+                tg_base, motivo = registros_de_base(base, origen)      # sin sus registros de partidos la base tampoco sirve
         except Exception as e:  # noqa: BLE001
             motivo = f"no se pudo leer ({e})"
         if motivo:
             base_ref = base if isinstance(base, dict) else None
-            base = None
+            base, tg_base = None, {}
             msg = f"Corrida liviana no disponible: la base {origen} {motivo}. Se hace una corrida completa."
             avisos.append(msg)
             print(msg)
@@ -1280,7 +1362,7 @@ def main():
         n_fichas_ok = len(escaleras)
         logs = logs_por_jugador(escaleras, anio)  # sin consultas extra: los combos salen de la ficha de puntos
 
-    grupos, sin_escalera = [], 0
+    grupos, sin_escalera, sin_registro = [], 0, 0
     for f in tab.get("filas", []):
         try:
             est2, fuente = estado_con_espn(f.get("estado"), buscar_lesion(esp, f))
@@ -1296,7 +1378,9 @@ def main():
                     con_ficha = sin_per and f["mercado"] in mercados and f.get("casa") and f.get("ult")
                     gb = base_idx.get((f["id"], f["mercado"], None)) if sin_per else None
                     esc = escalera_de_base(gb) if (gb and con_ficha) else None
-                    tg = (gb.get("tg") or None) if (gb and f["mercado"] in COMBOS) else None
+                    tg = (tg_base.get(clave_tg(gb)) or gb.get("tg") or None) if (gb and f["mercado"] in COMBOS) else None
+                    if gb and gb.get("htg") and not tg:
+                        sin_registro += 1         # la base decía que tenía registro y tg.json no lo trae
                     nuevo = not gb and (con_ficha or (sin_per and f["mercado"] in COMBOS))
                 else:
                     esc = escaleras.get((f["id"], f["mercado"])) if f.get("periodo") is None else None
@@ -1314,6 +1398,8 @@ def main():
                         sin_escalera += 1         # jugador-mercado nuevo: solo su línea principal hasta la próxima completa
         except Exception as ex:  # noqa: BLE001  una fila rara no debe tirar la corrida entera
             avisos.append(f"fila {f.get('nombre')} {f.get('mercado')}: {ex}")
+    if sin_registro:
+        avisos.append(f"{sin_registro} jugador-mercado de la base figuraban con registro de partidos y {TG_ARCHIVO} no lo trae: salen con historial corto hasta la próxima corrida completa.")
     orden = {'verde': 0, 'amarillo': 1, 'rojo': 2}
     def color_rec(g):
         return next((x["c"] for x in g["pasos"] if x["L"] == g["rec"]), "rojo")
@@ -1353,15 +1439,18 @@ def main():
         "temporada": {"actual": f"{anio}-{(anio + 1) % 100:02d}", "inicio": f"{anio}-10-01", "anterior_desde": f"{anio - 1}-10-01"},
         "partidos": partidos,
     }
-    salida["grupos"] = para_publicar(grupos)
+    # el registro de partidos (tg y temp) va aparte, en tg.json; en hoy.json cada grupo que lo tiene lleva htg=true
+    salida["grupos"], registros = separar_tg(para_publicar(grupos))
     if CRUDO["modo"] == "guardar":
         with open(os.path.join(a.guardar_crudo, "_meta.json"), "w", encoding="utf-8") as fh:
             json.dump({"fecha": fecha, "generado_en": salida["generado_en"]}, fh)
 
     # ---- todo lo que se va a escribir se prepara y se verifica ANTES de escribir nada: si algo falla, el sitio sigue con lo anterior
     hay_cuotas = any((f.get("casa") or {}).get("mas") for f in tab.get("filas", []))     # antes de que Betano publique, no hay grupos y es normal
-    problemas = verificar_sanidad(fecha, grupos, partidos, base_ref, n_fichas, n_fichas_ok, hay_cuotas)
+    problemas = verificar_sanidad(fecha, grupos, partidos, base_ref, n_fichas, n_fichas_ok, hay_cuotas, n_tg=len(registros))
     try:
+        tg_txt = a_texto_json(tg_a_documento(registros, fecha, salida["completo_en"]))
+        salida["tg_hash"] = hash_de(tg_txt)          # la página pide tg.json con ?h=<hash>: nunca usa uno que no es de esta corrida
         txt = a_texto_json(salida)
         foto_txt = None
         if modo == "completo":
@@ -1383,8 +1472,9 @@ def main():
         print(f"{fecha} [{modo}]: NO se escribió hoy.json (código de salida {EXIT_SANIDAD}). Los datos publicados siguen como estaban.", file=sys.stderr)
         sys.exit(EXIT_SANIDAD)
     os.makedirs(a.salida, exist_ok=True)
+    escribir_atomico(os.path.join(a.salida, TG_ARCHIVO), tg_txt)                                         # primero: hoy.json lo referencia
     escribir_atomico(os.path.join(a.salida, "hoy.json"), txt)
-    escribir_atomico(os.path.join(a.salida, "version.json"), a_texto_json(version_de(salida, txt)))     # después de hoy.json
+    escribir_atomico(os.path.join(a.salida, "version.json"), a_texto_json(version_de(salida, txt, tg_txt)))     # al final
     if foto_txt is not None:
         os.makedirs(os.path.join(a.salida, "historial"), exist_ok=True)
         escribir_atomico(ruta_foto, foto_txt)
@@ -1396,7 +1486,7 @@ def main():
     else:
         detalle_esc = f"{len(escaleras)} escaleras reales"
     print(f"{fecha} [{modo}]: {len(partidos)} partidos, {len(grupos)} jugador-mercado ({n_pasos} líneas) {cuenta}, "
-          f"{detalle_esc}, {len(txt)/1e6:.2f} MB, avisos: {len(avisos)}, "
+          f"{detalle_esc}, hoy.json {len(txt)/1e6:.2f} MB + {TG_ARCHIVO} {len(tg_txt)/1e6:.2f} MB ({len(registros)} registros), avisos: {len(avisos)}, "
           f"consultas reales: {CONSULTAS['red']}" + (f" (copia local: {CONSULTAS['cache']})" if CRUDO["modo"] else ""))
     for av in avisos:
         print("  aviso:", av, file=sys.stderr)

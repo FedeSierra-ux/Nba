@@ -337,3 +337,43 @@ test('buscar_lineas: la fila trae estado_fuente cuando ESPN cambió el estado', 
   assert.ok(fila, JSON.stringify(r).slice(0, 200));
   assert.match(fila.estado_fuente, /ESPN/);
 });
+
+// ------------------------------------------------------------------ registro de partidos aparte (data/tg.json)
+test('detalle_jugador: ultimos_partidos sale del registro (embebido o de tg.json ya bajado) y no se rompe sin él', () => {
+  const m = mundo();
+  const g = m.grupos.find((q) => q.j === 'Isaiah Hartenstein');
+  g.tg = [[11, 28, 0, -3, 1, '2026-11-30', 'CHA', 1], [9, 25, 1, 4, 0, '2026-12-01', 'MIA', 1]];
+  const r = A.crear(m).ejecutar('detalle_jugador', { jugador: 'Hartenstein' });
+  assert.deepStrictEqual(r.mercados[0].ultimos_partidos, [
+    { fecha: '2026-11-30', rival: 'CHA', local: false, valor: 11, minutos: 28 }, { fecha: '2026-12-01', rival: 'MIA', local: true, valor: 9, minutos: 25 }]);
+  // grupo con htg (hoy.json nuevo): el registro llega de tg.json; sin cargarlo todavía, la ficha sale igual, sin ese detalle
+  delete g.tg; g.htg = true;
+  U.fijarTg(null);
+  assert.strictEqual(A.crear(m).ejecutar('detalle_jugador', { jugador: 'Hartenstein' }).mercados[0].ultimos_partidos, undefined);
+  assert.strictEqual(A.crear(m).ejecutar('detalle_jugador', { jugador: 'Hartenstein' }).mercados[0].historial_corto, false, 'htg cuenta como historial completo');
+  U.fijarTg({ [U.gkey(g)]: [[14, 30, 1, 2, 0, '2026-12-02', 'BOS', 1]] });
+  assert.strictEqual(A.crear(m).ejecutar('detalle_jugador', { jugador: 'Hartenstein' }).mercados[0].ultimos_partidos[0].rival, 'BOS');
+  U.fijarTg(null);
+});
+test('conversar: detalle_jugador espera a que se baje tg.json (y sigue sin él si no se puede)', async () => {
+  const m = mundo();
+  const g = m.grupos.find((q) => q.j === 'Isaiah Hartenstein');
+  delete g.tg; g.htg = true;
+  U.fijarTg(null);
+  const llamar = async (cargarTg) => {
+    let n = 0, resultado = null;
+    const f = (url, op) => {
+      if (++n === 1) return respuesta(200, { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'a', name: 'detalle_jugador', input: { jugador: 'Hartenstein' } }] });
+      resultado = JSON.parse(JSON.parse(op.body).messages.slice(-1)[0].content[0].content);
+      return respuesta(200, { stop_reason: 'end_turn', content: [{ type: 'text', text: 'listo' }] });
+    };
+    await A.conversar({ clave: 'k', fetch: f }, [], 'x', Object.assign({}, m, { cargarTg }));
+    return resultado;
+  };
+  const ok = await llamar(() => new Promise((res) => setTimeout(() => { U.fijarTg({ [U.gkey(g)]: [[14, 30, 1, 2, 0, '2026-12-02', 'BOS', 1]] }); res(); }, 20)));
+  assert.strictEqual(ok.mercados[0].ultimos_partidos[0].rival, 'BOS', 'esperó la carga');
+  U.fijarTg(null);
+  const mal = await llamar(() => Promise.reject(new Error('sin red')));
+  assert.strictEqual(mal.mercados[0].ultimos_partidos, undefined);
+  assert.strictEqual(mal.jugador, 'Isaiah Hartenstein');
+});

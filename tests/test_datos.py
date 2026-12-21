@@ -241,9 +241,10 @@ class CrudoSintetico:
         if injuries is not False:                          # False: ESPN /injuries no está en la copia (simula que falló)
             self.guardar(cru, espn_url + "injuries", injuries or {"injuries": []})
 
-    def contrato(self, hoy, sin_tg=()):
+    def contrato(self, hoy, sin_tg=(), tg=None):
         """Lo que la página lee de hoy.json (CLAVES_UI_*): lo cumplen las corridas completas y las livianas.
-        sin_tg: ids de jugador que no tienen registro (jugadores nuevos en una corrida liviana)."""
+        sin_tg: ids de jugador que no tienen registro (jugadores nuevos en una corrida liviana).
+        tg: el «tg» de tg.json de esa corrida (si se pasa, se verifica que tenga el registro de cada grupo htg)."""
         for g in hoy["grupos"]:
             for k in act.CLAVES_UI_GRUPO + ("mejor",):
                 self.assertIn(k, g, (g["m"], k))
@@ -259,8 +260,14 @@ class CrudoSintetico:
             self.assertEqual(g["mejor"]["rec"], g["rec"])
             for k in act.SIN_PUBLICAR + ("logs", "hn"):
                 self.assertNotIn(k, g)
-            if g["m"] in act.COMBOS and g["id"] not in sin_tg:   # la página lee g.tg (Contexto) y g.temp
-                self.assertTrue(g.get("tg") and g.get("temp"), g["m"])
+            self.assertNotIn("tg", g)                            # el registro va aparte, en tg.json
+            self.assertNotIn("temp", g)
+            if g["m"] in act.COMBOS and g["id"] not in sin_tg:   # la página lee el registro (Contexto, gráfico): hoy.json lo marca con htg
+                self.assertIs(g.get("htg"), True, g["m"])
+                if tg is not None:
+                    self.assertTrue(tg.get(act.clave_tg(g)), g["m"])
+            else:
+                self.assertNotIn("htg", g, g["m"])
         self.assertNotIn("logs", hoy)
 
 
@@ -279,6 +286,9 @@ class CorridaCompletaSinRed(CrudoSintetico, unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         with open(os.path.join(self.salida, "hoy.json"), encoding="utf-8") as fh:
             self.hoy = json.load(fh)
+        with open(os.path.join(self.salida, "tg.json"), encoding="utf-8") as fh:
+            self.tg_doc = json.load(fh)
+        self.tg = self.tg_doc["tg"]
         self.por_m = {g["m"]: g for g in self.hoy["grupos"]}
 
     def tearDown(self):
@@ -286,7 +296,7 @@ class CorridaCompletaSinRed(CrudoSintetico, unittest.TestCase):
 
     def test_grupos_con_tg_temp_mejor_y_claves_de_la_pagina(self):
         self.assertEqual(set(self.por_m), {"pts", "pra", "fg3m"})
-        self.contrato(self.hoy)
+        self.contrato(self.hoy, tg=self.tg)
 
     def test_modo_completo_y_completo_en(self):
         self.assertEqual(self.hoy["modo"], "completo")
@@ -294,15 +304,16 @@ class CorridaCompletaSinRed(CrudoSintetico, unittest.TestCase):
 
     def test_registro_de_la_ficha_rango_50(self):
         pts, pra = self.por_m["pts"], self.por_m["pra"]
+        pts_tg, pra_tg = self.tg[act.clave_tg(pts)], self.tg[act.clave_tg(pra)]
         # 2 de la temporada pasada + 14 de esta; sin playoffs ni el partido de 0 minutos
-        self.assertEqual(len(pts["tg"]), 16)
-        self.assertEqual([r[7] for r in pts["tg"]], [0, 0] + [1] * 14)
-        self.assertEqual(pts["tg"][0], [21, 33, 1, 10, 0, "2026-03-01", "CCC", 0])
-        self.assertEqual(pts["temp"], [r[0] for r in pts["tg"] if r[7] == 1])
+        self.assertEqual(len(pts_tg), 16)
+        self.assertEqual([r[7] for r in pts_tg], [0, 0] + [1] * 14)
+        self.assertEqual(pts_tg[0], [21, 33, 1, 10, 0, "2026-03-01", "CCC", 0])
         # PRA sale de la misma ficha de puntos (sin consulta extra): pts + reb + ast
-        self.assertEqual([r[0] for r in pra["tg"]], [21 + 5 + 6, 17 + 4 + 7] + [r[0] + 5 + 6 for r in pts["tg"][2:]])
-        self.assertEqual([r[1:] for r in pra["tg"]], [r[1:] for r in pts["tg"]])
-        self.assertNotIn("tg", self.por_m["fg3m"])          # sin ficha: tasas desde el tablero, sin registro
+        self.assertEqual([r[0] for r in pra_tg], [21 + 5 + 6, 17 + 4 + 7] + [r[0] + 5 + 6 for r in pts_tg[2:]])
+        self.assertEqual([r[1:] for r in pra_tg], [r[1:] for r in pts_tg])
+        self.assertNotIn("htg", self.por_m["fg3m"])          # sin ficha: tasas desde el tablero, sin registro
+        self.assertNotIn(act.clave_tg(self.por_m["fg3m"]), self.tg)
         self.assertEqual(self.por_m["fg3m"]["pasos"][0]["n"]["l20"], 20)
 
     def test_escalera_y_mejores(self):
@@ -340,6 +351,8 @@ class CorridaLivianaSinRed(CrudoSintetico, unittest.TestCase):
         self.ruta_base = os.path.join(self.salida, "hoy.json")
         self.ruta_foto = os.path.join(self.salida, "historial", self.FECHA + ".json")
         self.base = self.leer(self.ruta_base)
+        self.base_tg = self.leer(os.path.join(self.salida, "tg.json"))     # la liviana lo reescribe en la misma carpeta
+        self.bytes_tg_base = self.bytes(os.path.join(self.salida, "tg.json"))
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -352,10 +365,18 @@ class CorridaLivianaSinRed(CrudoSintetico, unittest.TestCase):
         with open(ruta, "rb") as fh:
             return fh.read()
 
-    def escribir_base(self, base, nombre="base.json"):
+    def escribir_base(self, base, nombre="base.json", tg=True):
+        """Escribe una base en la carpeta temporal. tg=True: su tg.json (el de la completa, con el completo_en de la base) va al lado;
+        un dict lo reemplaza; False: no hay tg.json."""
         ruta = os.path.join(self.tmp.name, nombre)
         with open(ruta, "w", encoding="utf-8") as fh:
             fh.write(base if isinstance(base, str) else json.dumps(base))
+        if tg is not False:
+            doc = dict(self.base_tg)
+            if tg is True and isinstance(base, dict) and (base.get("completo_en") or base.get("generado_en")):
+                doc["completo_en"] = base.get("completo_en") or base.get("generado_en")
+            with open(os.path.join(self.tmp.name, "tg.json"), "w", encoding="utf-8") as fh:
+                json.dump(tg if isinstance(tg, dict) else doc, fh)
         return ruta
 
     def tablero_nuevo(self):
@@ -449,17 +470,26 @@ class CorridaLivianaSinRed(CrudoSintetico, unittest.TestCase):
         self.assertEqual(next(s for s in por[(7, "pra")]["pasos"] if s["L"] == 32.5)["c"], "rojo")
         # escalera y registro de la base intactos, salvo la cuota de la línea principal (la de hoy gana)
         pts, pts0 = por[(7, "pts")], base[(7, "pts")]
+        tg_hoy = self.leer(os.path.join(self.salida_ultima, "tg.json"))
         self.assertEqual([s["L"] for s in pts["pasos"]], [17.5, 18.5, 20.5, 22.5])
         self.assertEqual({s["L"]: s["cu"] for s in pts["pasos"]}, {17.5: 1.35, 18.5: 1.45, 20.5: 1.95, 22.5: 2.5})
-        self.assertEqual(pts["tg"], pts0["tg"])
-        self.assertEqual(pts["temp"], pts0["temp"])
-        self.assertEqual(por[(7, "pra")]["tg"], base[(7, "pra")]["tg"])      # el registro de los combos también
+        self.assertTrue(pts["htg"] and pts0["htg"])
+        self.assertEqual(tg_hoy["tg"][act.clave_tg(pts)], self.base_tg["tg"][act.clave_tg(pts0)])
+        self.assertEqual(tg_hoy["tg"][act.clave_tg(por[(7, "pra")])], self.base_tg["tg"][act.clave_tg(base[(7, "pra")])])   # los combos también
+        self.assertEqual(tg_hoy["tg"], self.base_tg["tg"])
+        self.assertEqual((tg_hoy["fecha"], tg_hoy["completo_en"]), (self.base_tg["fecha"], self.base_tg["completo_en"]))
         # jugador nuevo: solo su línea principal, sin registro
         nuevo = por[(8, "pts")]
         self.assertEqual([s["L"] for s in nuevo["pasos"]], [14.5])
-        self.assertNotIn("tg", nuevo)
-        self.assertNotIn("temp", nuevo)
-        self.contrato(hoy, sin_tg={8})
+        self.assertNotIn("htg", nuevo)
+        self.assertNotIn(act.clave_tg(nuevo), tg_hoy["tg"])
+        self.contrato(hoy, sin_tg={8}, tg=tg_hoy["tg"])
+        # tg.json va con los mismos bytes que el de la completa (el navegador conserva su copia) y hoy.json y version.json lo describen
+        self.assertEqual(self.bytes(os.path.join(self.salida_ultima, "tg.json")), self.bytes_tg_base)
+        ver = self.leer(os.path.join(self.salida_ultima, "version.json"))
+        self.assertEqual(hoy["tg_hash"], ver["tg_hash"])
+        self.assertEqual(ver["tg_hash"], hashlib.sha256(self.bytes_tg_base).hexdigest()[:16])
+        self.assertEqual(ver["tg_bytes"], len(self.bytes_tg_base))
         # el historial no se toca
         self.assertEqual(self.bytes(self.ruta_foto), foto_antes)
 
@@ -475,7 +505,7 @@ class CorridaLivianaSinRed(CrudoSintetico, unittest.TestCase):
     def test_no_escribe_historial(self):
         cru = self.crudo_liviano(espn=self.espn())
         hoy, _, _ = self.correr(cru, self.ruta_base)       # carpeta de salida nueva
-        self.assertEqual(sorted(os.listdir(self.salida_ultima)), ["hoy.json", "version.json"])
+        self.assertEqual(sorted(os.listdir(self.salida_ultima)), ["hoy.json", "tg.json", "version.json"])
 
     def test_base_sin_campos_nuevos_cuenta_su_generado_en_como_completa(self):
         base = {k: v for k, v in self.base.items() if k not in ("modo", "completo_en")}
@@ -556,6 +586,45 @@ class CorridaLivianaSinRed(CrudoSintetico, unittest.TestCase):
         base = {k: v for k, v in self.base.items() if k != "generado_en"}
         self.verificar_completa(self.escribir_base(base), "generado_en")
 
+    # ------------------------------------------------------------------ tg.json de la base
+    def test_base_sin_tg_json_hace_corrida_completa(self):
+        self.verificar_completa(self.escribir_base(self.base, tg=False), "no se pudo leer tg.json")
+
+    def test_tg_json_de_otra_corrida_hace_corrida_completa(self):
+        viejo = dict(self.base_tg, completo_en="2026-12-02T20:15:00Z")
+        self.verificar_completa(self.escribir_base(self.base, tg=viejo), "tg.json es de otra corrida completa")
+
+    def test_tg_json_malformado_hace_corrida_completa(self):
+        self.verificar_completa(self.escribir_base(self.base, tg={"fecha": self.FECHA}), "tg.json no tiene el formato esperado")
+        ruta = self.escribir_base(self.base, "base_tg_roto.json", tg=False)
+        with open(os.path.join(self.tmp.name, "tg.json"), "w", encoding="utf-8") as fh:
+            fh.write("{no es json")
+        self.verificar_completa(ruta, "no se pudo leer tg.json")
+
+    def test_base_anterior_a_tg_json_usa_el_registro_embebido(self):
+        """El primer hoy.json publicado antes de tg.json trae «tg» (y «temp») adentro de cada grupo: la liviana lo reutiliza igual."""
+        vieja = copy.deepcopy(self.base)
+        vieja.pop("tg_hash", None)
+        for g in vieja["grupos"]:
+            if g.pop("htg", None):
+                tg = self.base_tg["tg"][act.clave_tg(g)]
+                g["tg"], g["temp"] = tg, [r[0] for r in tg if r[7] == 1]
+        ruta = self.escribir_base(vieja, "base_vieja.json", tg=False)
+        hoy, urls, _ = self.correr(self.crudo_liviano(espn=self.espn()), ruta)
+        self.assertEqual(hoy["modo"], "liviano")
+        self.assertFalse([u for u in urls if "ficha" in u])
+        self.assertEqual(hoy["grupos"], self.base["grupos"])
+        self.assertEqual(self.leer(os.path.join(self.salida_ultima, "tg.json"))["tg"], self.base_tg["tg"])
+
+    def test_registro_que_falta_en_tg_json_sale_con_historial_corto_y_avisa(self):
+        incompleto = dict(self.base_tg, tg={k: v for k, v in self.base_tg["tg"].items() if not k.startswith("7|pra")})
+        hoy, _, _ = self.correr(self.crudo_liviano(espn=self.espn()), self.escribir_base(self.base, tg=incompleto))
+        por = {(g["id"], g["m"]): g for g in hoy["grupos"]}
+        self.assertTrue(por[(7, "pts")]["htg"])
+        self.assertNotIn("htg", por[(7, "pra")])
+        self.assertTrue([a for a in hoy["avisos"] if "registro de partidos" in a], hoy["avisos"])
+        self.assertNotIn("7|pra|", self.leer(os.path.join(self.salida_ultima, "tg.json"))["tg"])
+
     def test_base_sin_jugadores_con_lineas_hoy(self):
         base = dict(self.base, grupos=[])
         self.verificar_completa(self.escribir_base(base), "no tiene jugadores")
@@ -566,6 +635,77 @@ class CorridaLivianaSinRed(CrudoSintetico, unittest.TestCase):
         hoy, urls, _ = self.correr(cru, None, liviano=False)
         self.assertEqual(hoy["modo"], "completo")
         self.assertEqual([a for a in hoy["avisos"] if "liviana" in a], [])
+
+
+class RegistroAparte(unittest.TestCase):
+    """separar_tg, origen_hermano y el chequeo de sanidad del registro (sin red)."""
+
+    FILA = [20, 30, 1, 5, 0, "2026-11-20", "AAA", 1]
+
+    def test_separar_tg_saca_tg_y_temp_y_marca_htg(self):
+        pub = [{"id": 1, "m": "pts", "per": None, "tg": [self.FILA], "temp": [20], "pasos": []},
+               {"id": 1, "m": "fg3m", "per": None, "pasos": []},
+               {"id": 2, "m": "pts", "tg": [], "temp": [], "pasos": []},
+               {"id": 3, "m": "reb", "tg": [[None, 30, 1, 5, 0, "2026-11-20", "AAA", 1]], "pasos": []}]
+        grupos, reg = act.separar_tg(pub)
+        self.assertEqual(reg, {"1|pts|": [self.FILA]})
+        self.assertEqual([("tg" in g, "temp" in g, g.get("htg")) for g in grupos], [(False, False, True), (False, False, None),
+                                                                                    (False, False, None), (False, False, None)])
+        self.assertIn("tg", pub[0])                         # los originales no se tocan
+        self.assertEqual(act.clave_tg({"id": 5, "m": "pts", "per": "1H"}), "5|pts|1H")
+
+    def test_documento_sin_generado_en_para_que_los_bytes_no_cambien_entre_livianas(self):
+        doc = act.tg_a_documento({"1|pts|": [self.FILA]}, "2026-12-02", "2026-12-02T23:18:45Z")
+        self.assertEqual(set(doc), {"fecha", "completo_en", "n", "tg"})
+        self.assertEqual(doc["n"], 1)
+
+    def test_origen_hermano(self):
+        self.assertEqual(act.origen_hermano("https://x.github.io/Nba/data/hoy.json", "tg.json"), "https://x.github.io/Nba/data/tg.json")
+        self.assertEqual(act.origen_hermano("https://x.github.io/Nba/data/hoy.json?a=1", "tg.json"), "https://x.github.io/Nba/data/tg.json")
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(act.origen_hermano(d, "tg.json"), os.path.join(d, "tg.json"))
+            self.assertEqual(act.origen_hermano(os.path.join(d, "base.json"), "tg.json"), os.path.join(d, "tg.json"))
+
+    def test_sanidad_exige_registro_en_la_mayoria_de_los_principales(self):
+        grupos = [{"gid": "g", "id": i, "m": "pts"} for i in range(30)] + [{"gid": "g", "id": 99, "m": "fg3m"}]
+        self.assertEqual(act.verificar_sanidad("2026-12-02", grupos, [], None, 0, 0, True, n_tg=30), [])
+        self.assertEqual(act.verificar_sanidad("2026-12-02", grupos, [], None, 0, 0, True), [])        # sin n_tg no se mira
+        p = act.verificar_sanidad("2026-12-02", grupos, [], None, 0, 0, True, n_tg=14)
+        self.assertEqual(len(p), 1)
+        self.assertIn("registro de partidos", p[0])
+        self.assertEqual(act.verificar_sanidad("2026-12-02", grupos[:10], [], None, 0, 0, True, n_tg=0), [])   # pocos grupos: ruido
+
+    def test_script_separar_tg_parte_un_hoy_json_anterior(self):
+        """scripts/separar_tg.py: hoy.json con «tg» y «temp» adentro → hoy.json + tg.json + version.json, que valida el chequeo del workflow."""
+        spec_s = importlib.util.spec_from_file_location("separar_tg", os.path.join(os.path.dirname(RUTA), "separar_tg.py"))
+        sep = importlib.util.module_from_spec(spec_s)
+        spec_s.loader.exec_module(sep)
+        viejo = {"fecha": "2026-12-02", "generado_en": "2026-12-02T23:18:45Z", "modo": "completo", "partidos": [{"gid": "g"}],
+                 "grupos": [{"id": 1, "m": "pts", "per": None, "tg": [self.FILA], "temp": [20], "pasos": [{"L": 9.5, "cu": 1.5, "p": 0.6}]},
+                            {"id": 1, "m": "fg3m", "per": None, "pasos": [{"L": 1.5, "cu": 1.5, "p": 0.6}]}]}
+        with tempfile.TemporaryDirectory() as d:
+            ruta = os.path.join(d, "viejo.json")
+            with open(ruta, "w", encoding="utf-8") as fh:
+                json.dump(viejo, fh)
+            salida = os.path.join(d, "datos")
+            sep.separar(ruta, salida)
+            with open(os.path.join(salida, "hoy.json"), encoding="utf-8") as fh:
+                hoy = json.load(fh)
+            with open(os.path.join(salida, "tg.json"), encoding="utf-8") as fh:
+                tg = json.load(fh)
+            self.assertEqual(tg["tg"], {"1|pts|": [self.FILA]})
+            self.assertEqual([("tg" in g, "temp" in g, g.get("htg")) for g in hoy["grupos"]], [(False, False, True), (False, False, None)])
+            self.assertEqual((hoy["completo_en"], hoy["modo"]), (tg["completo_en"], "completo"))
+            sep.separar(ruta, d, ejemplo=True)
+            self.assertTrue(os.path.exists(os.path.join(d, "hoy.ejemplo.json")) and os.path.exists(os.path.join(d, "tg.ejemplo.json")))
+            if shutil.which("node"):
+                r = subprocess.run(["node", os.path.join(os.path.dirname(RUTA), "validar_datos.js"), salida], capture_output=True, text=True)
+                self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_version_describe_tg_json(self):
+        v = act.version_de({"fecha": "f", "generado_en": "g", "completo_en": "c", "modo": "completo"}, "{}", "{\"tg\":{}}")
+        self.assertEqual((v["tg_bytes"], v["tg_hash"]), (9, act.hash_de("{\"tg\":{}}")))
+        self.assertNotIn("tg_hash", act.version_de({"fecha": "f", "generado_en": "g", "completo_en": "c", "modo": "completo"}, "{}"))
 
 
 class BaseRemota(unittest.TestCase):

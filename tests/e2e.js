@@ -14,14 +14,22 @@ const path = require('node:path');
 
 const BASE = `http://localhost:${process.env.PORT || 8783}/`;
 const SHOTS = process.env.SHOTS || '';
-// hoy.json no está en git (lo genera el workflow): sin él se usa el de ejemplo (docs/data/hoy.ejemplo.json), copiado a hoy.json (ignorado por git)
-const RUTA_HOY = path.join(__dirname, '../docs/data/hoy.json');
-if (!fs.existsSync(RUTA_HOY)) { fs.copyFileSync(path.join(__dirname, '../docs/data/hoy.ejemplo.json'), RUTA_HOY); console.log('docs/data/hoy.json no existía: se copió hoy.ejemplo.json'); }
+// hoy.json y tg.json (el registro de partidos, que la página baja aparte) no están en git (los genera el workflow): sin ellos se usan los de
+// ejemplo (docs/data/hoy.ejemplo.json y tg.ejemplo.json), copiados a hoy.json y tg.json (ignorados por git)
+const RUTA_HOY = path.join(__dirname, '../docs/data/hoy.json'), RUTA_TG = path.join(__dirname, '../docs/data/tg.json');
+if (!fs.existsSync(RUTA_HOY)) {
+  fs.copyFileSync(path.join(__dirname, '../docs/data/hoy.ejemplo.json'), RUTA_HOY); fs.copyFileSync(path.join(__dirname, '../docs/data/tg.ejemplo.json'), RUTA_TG);
+  console.log('docs/data/hoy.json no existía: se copiaron hoy.ejemplo.json y tg.ejemplo.json');
+}
 const DATOS = JSON.parse(fs.readFileSync(RUTA_HOY, 'utf8'));
+// el servidor estático sirve docs/data/tg.json; acá se lee igual para saber qué debe mostrar la página (un hoy.json anterior trae g.tg adentro)
+const TG = fs.existsSync(RUTA_TG) ? JSON.parse(fs.readFileSync(RUTA_TG, 'utf8')).tg : {};
 const CL_TICKET = 'nba_semaforo_ticket_v2', CL_GUARDADAS = 'nba_semaforo_guardadas_v2', CL_ACIERTO = 'nba_semaforo_acierto_v1';
 const U = require('../docs/app.js');
 // lo mismo que la página: sin oreb/dreb y sin líneas que paguen menos de 1,30 (con la recomendada recalculada)
-const GRUPOS = U.filtrarCuotaMin(DATOS.grupos.filter((g) => g.pasos && g.pasos.length && !['oreb', 'dreb'].includes(g.m)));
+// (con su registro de partidos «tg» puesto en cada grupo, como lo ve la página una vez bajado tg.json; DATOS queda como lo publica el script)
+const GRUPOS = U.filtrarCuotaMin(DATOS.grupos.filter((g) => g.pasos && g.pasos.length && !['oreb', 'dreb'].includes(g.m)))
+  .map((g) => (!g.tg && TG[U.gkey(g)] ? Object.assign({}, g, { tg: TG[U.gkey(g)] }) : g));
 const FOTOS = /cdn\.nba\.com\/headshots\//;
 const FUENTES = /fonts\.(googleapis|gstatic)\.com/;
 const Sug = require('../docs/sugeridas.js');
@@ -73,7 +81,11 @@ const ir = async (p, hash = '') => {
 const abrirMasFiltros = (p) => p.evaluate(() => { document.querySelector('#mas-filtros').open = true; });
 // v0.11: «Partido» y «Probabilidad mínima» viven dentro de «Más filtros» (plegado en el celular)
 const selMas = async (p, sel, v) => { await abrirMasFiltros(p); return p.selectOption(sel, v); };
-const esperar = (p, ms = 120) => p.waitForTimeout(ms);
+// espera un rato y, si la página del jugador está bajando el historial (data/tg.json), a que termine
+const esperar = async (p, ms = 120) => {
+  await p.waitForTimeout(ms);
+  await p.waitForFunction(() => !document.querySelector('#jugador [aria-busy="true"]'), null, { timeout: 8000 }).catch(() => {});
+};
 // sin fuentes de Google ni ESPN: nunca sale a internet
 async function rutasBase(ctx, fotos = 'png') {
   await ctx.route(FUENTES, (r) => r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
@@ -439,6 +451,91 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     assert.match(await p.textContent('#h-jugador'), /sin líneas hoy/);
     await ir(p, '#/jugador/abc');
     assert.strictEqual((await st(p)).hash, '#/lineas', 'dirección inválida → Líneas');
+  });
+
+  // ---------------------------------------------------------------------- el historial viene de data/tg.json
+  // (si el hoy.json de la copia local es de un script anterior, con «tg» adentro de cada grupo, estas pruebas no aplican)
+  const conLateral = !!DATOS.tg_hash && DATOS.grupos.some((g) => g.htg);
+  const irAlJugador = (q, g) => q.evaluate((h) => { location.hash = h; }, U.hrefJugador(g.id, g.m, g.per, null));
+  const gConTg = () => GRUPOS.filter((x) => x.tg && U.filasTg(x.tg).length >= 10 && x.pasos.length >= 2);
+
+  await paso('móvil: el historial se baja de data/tg.json una sola vez (con ?h=), con estado de carga accesible; Atrás y otro jugador no lo vuelven a pedir', async () => {
+    if (!conLateral) return console.log('      (se omite: hoy.json sin tg_hash)');
+    const [g, g2] = [gConTg()[0], gConTg().find((x) => x.id !== gConTg()[0].id)];
+    const errs = [], pedidos = []; let liberar; const puerta = new Promise((ok) => { liberar = ok; });
+    const q = await nuevaPagina(movil, errs, 'móvil-tg');
+    await q.route('**/data/tg.json*', async (r) => { pedidos.push(r.request().url()); await puerta; await r.continue(); });
+    await ir(q, '#/lineas');
+    assert.strictEqual(pedidos.length, 0, 'Líneas y Partidos no bajan el historial');
+    await irAlJugador(q, g); await q.waitForSelector('#j-graf [aria-busy="true"]');
+    // mientras llega: cabecera con foco en el título, tasas (las del script) y un estado de carga que el lector de pantalla anuncia; sin gráfico ni contexto todavía
+    assert.strictEqual((await st(q)).foco, 'h-jugador');
+    assert.match(await q.textContent('#j-graf [role="status"]'), /Cargando el historial de partidos/);
+    assert.strictEqual(await q.locator('#jugador .gb').count(), 0);
+    assert.match(await q.textContent('#jugador .jsec-ctx'), /Cargando el historial/);
+    const L = U.lineaInicial(g, null), a = U.aciertosPaso(g.pasos.find((x) => x.L === L));
+    assert.deepStrictEqual(await q.$$eval('#jugador .hitc b', (b) => b.map((x) => x.textContent)), U.VENTANAS.map((v) => (a[v.id].p == null ? '—' : U.fP(a[v.id].p))));
+    assert.strictEqual(await q.locator('#jugador .tag.corto').count(), 0, 'no dice «Historial corto»: el grupo tiene registro');
+    liberar(); await q.waitForSelector('#jugador .gb');
+    // llegó: gráfico y contexto del registro, foco en su lugar y aviso para el lector de pantalla
+    assert.strictEqual((await st(q)).foco, 'h-jugador');
+    const v0 = U.ventanaGrafico(g.tg), L0 = L;
+    assert.deepStrictEqual(await q.$$eval('#jugador .gb', (b) => b.map((x) => x.querySelector('.gb-v').textContent)), U.filasVentana(g.tg, v0).map((r) => U.fL(r[0])));
+    assert.ok(await q.locator('#jugador .contexto tbody tr').count() > 0);
+    await q.waitForFunction(() => /Historial de partidos cargado/.test(document.querySelector('#anuncio').textContent));
+    assert.strictEqual(pedidos.length, 1);
+    assert.strictEqual(new URL(pedidos[0]).search, '?h=' + DATOS.tg_hash, 'URL versionada con el hash de hoy.json');
+    // otra línea y otra ventana ya no esperan nada
+    await q.click(`#jugador [data-vent="u50"]`); await esperar(q, 60);
+    assert.strictEqual(await q.locator('#jugador .gb').count(), U.filasVentana(g.tg, 'u50').length);
+    // otro jugador, y Atrás al primero: sin pedidos nuevos ni estado de carga
+    await irAlJugador(q, g2); await q.waitForSelector('#jugador .gb');
+    assert.strictEqual(await q.locator('#j-graf [aria-busy="true"]').count(), 0);
+    await q.goBack(); await q.waitForFunction((id) => document.querySelector('#h-jugador') && /jugador\/(\d+)/.test(location.hash) && +location.hash.match(/jugador\/(\d+)/)[1] === id, g.id);
+    assert.ok(await q.locator('#jugador .gb').count() > 0);
+    assert.strictEqual(pedidos.length, 1, 'tg.json se pidió una sola vez');
+    assert.deepStrictEqual(errs, []);
+    await q.close();
+  });
+
+  await paso('móvil: si tg.json falla, la página del jugador avisa, conserva las tasas y «Reintentar» lo recupera con el foco en el gráfico', async () => {
+    if (!conLateral) return console.log('      (se omite: hoy.json sin tg_hash)');
+    const g = gConTg()[0], errs = []; let estado = 404, pedidos = 0;
+    const q = await nuevaPagina(movil, errs, 'móvil-tg-falla');
+    await q.route('**/data/tg.json*', (r) => { pedidos++; return estado ? r.fulfill({ status: estado, body: 'no' }) : r.continue(); });
+    await ir(q, '#/lineas'); await irAlJugador(q, g);
+    await q.waitForSelector('#jugador [data-tg-error]', { timeout: 8000 });
+    assert.strictEqual(pedidos, 2, 'un reintento automático');
+    assert.match(await q.textContent('#jugador [data-tg-error]'), /No pude cargar el historial partido a partido \(no está data\/tg\.json\)/);
+    assert.match(await q.textContent('#jugador .contexto'), /Sin el historial partido a partido no hay contexto/);
+    assert.strictEqual(await q.locator('#jugador .gb').count(), Math.min(10, g.ult.length), 'el gráfico de los últimos 10 sigue');
+    assert.ok(await q.locator('#jugador .hitc b').count() === 5, 'las tasas salen igual');
+    assert.strictEqual((await st(q)).foco, 'h-jugador');
+    await sinScrollHorizontal(q, 'Jugador sin historial (tg.json caído)'); await captura(q, 'm-jugador-tg-error');
+    // reintentar con el archivo disponible
+    estado = 0;
+    await q.click('#jugador [data-tg-reintentar]');
+    await q.waitForSelector('#jugador .contexto tbody tr');
+    assert.strictEqual(await q.locator('#jugador [data-tg-error]').count(), 0);
+    assert.deepStrictEqual(await q.$$eval('#jugador .gb', (b) => b.map((x) => x.querySelector('.gb-v').textContent)), U.filasVentana(g.tg, U.ventanaGrafico(g.tg)).map((r) => U.fL(r[0])));
+    assert.strictEqual(await q.evaluate(() => document.activeElement.id), 'h-j-graf', 'el botón desapareció: el foco pasa al título del gráfico');
+    assert.strictEqual(errs.filter((e) => !/Failed to load resource/.test(e)).length, 0, errs.join('\n'));
+    await q.close();
+  });
+
+  await paso('móvil: un hoy.json anterior (con «tg» adentro de cada grupo) funciona sin pedir tg.json', async () => {
+    const d = clon(); d.grupos.forEach((g) => { delete g.htg; const t = TG[gkey(g)]; if (t) g.tg = t; }); delete d.tg_hash;
+    const g = gConTg()[0], errs = []; let pedidos = 0;
+    const q = await nuevaPagina(movil, errs, 'móvil-hoy-anterior');
+    await q.route('**/data/hoy.json', (r) => r.fulfill({ json: d }));
+    await q.route('**/data/tg.json*', (r) => { pedidos++; return r.fulfill({ status: 404, body: 'no' }); });
+    await ir(q, '#/lineas'); await irAlJugador(q, g); await q.waitForSelector('#jugador .gb');
+    assert.strictEqual(await q.locator('#j-graf [aria-busy="true"]').count(), 0);
+    assert.strictEqual(await q.locator('#jugador .gb').count(), U.filasVentana(g.tg, U.ventanaGrafico(g.tg)).length);
+    assert.ok(await q.locator('#jugador .contexto tbody tr').count() > 0);
+    assert.strictEqual(pedidos, 0);
+    assert.deepStrictEqual(errs, []);
+    await q.close();
   });
 
   await paso('móvil: cuota «1,85» y apuesta «1500,5» con coma decimal', async () => {

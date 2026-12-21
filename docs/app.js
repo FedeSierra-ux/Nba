@@ -427,6 +427,45 @@ var NbaUtil = (function () {
   var esVentana = function (v) { return VENT_ID.indexOf(v) >= 0; };
   /* Ventana guardada por una versión anterior («r10», «rt») o basura → una de VENTANAS. */
   var leerVentana = function (v) { return esVentana(v) ? v : v === 'rt' ? 't' : 'l10'; };
+  /* El registro de partidos (tg) no viaja en hoy.json: está en data/tg.json y hoy.json marca con htg = true los grupos que lo tienen.
+     Se baja una sola vez, la primera vez que hace falta (página del jugador, IA), y queda en memoria; la página lo pide con ?h=<tg_hash de hoy.json>
+     (así nunca usa uno de otra corrida y el navegador lo conserva entre corridas livianas). Un hoy.json anterior trae g.tg adentro: sigue sirviendo. */
+  var TG = { url: null, mapa: null, promesa: null };
+  /* Registro de un grupo: el que trae adentro o el de tg.json si ya se bajó (null si no hay o todavía no llegó). */
+  function tgDe(g) {
+    if (!g) return null;
+    if (Array.isArray(g.tg) && g.tg.length) return g.tg;
+    return TG.mapa && Array.isArray(TG.mapa[gkey(g)]) ? TG.mapa[gkey(g)] : null;
+  }
+  /* Pide tg.json (una vez; un fallo se reintenta una vez y no queda en memoria: el pedido siguiente vuelve a probar). d = hoy.json (para tg_hash).
+     Devuelve una promesa del mapa {clave de grupo: registro}. fetchFn: solo para pruebas. */
+  function cargarTg(d, fetchFn) {
+    var hash = d && typeof d.tg_hash === 'string' && /^[0-9a-f]{8,64}$/.test(d.tg_hash) ? d.tg_hash : '';
+    var url = 'data/tg.json' + (hash ? '?h=' + hash : '');
+    if (TG.promesa && TG.url === url) return TG.promesa;
+    var f = fetchFn || (typeof fetch !== 'undefined' ? fetch.bind(null) : null);
+    if (!f) return Promise.reject(new Error('este navegador no puede pedir archivos'));
+    var intento = function (n) {
+      return f(url, hash ? undefined : { cache: 'no-cache' }).then(function (r) {
+        if (!r.ok) throw new Error(r.status === 404 ? 'no está data/tg.json' : 'HTTP ' + r.status);
+        return r.json();
+      }).then(function (doc) {
+        if (!doc || !doc.tg || typeof doc.tg !== 'object' || Array.isArray(doc.tg)) throw new Error('formato inesperado');
+        return doc.tg;
+      }).catch(function (e) {
+        if (n <= 1) throw e;
+        return new Promise(function (ok) { setTimeout(ok, 900); }).then(function () { return intento(n - 1); });
+      });
+    };
+    TG.url = url; TG.mapa = null;
+    var p = intento(2).then(function (m) { if (TG.promesa === p) TG.mapa = m; return m; });
+    TG.promesa = p;
+    p.catch(function () { if (TG.promesa === p) { TG.promesa = null; TG.url = null; } });
+    return p;
+  }
+  /* Solo para pruebas: deja el registro cargado (o, con null, lo descarga de la memoria). */
+  function fijarTg(mapa) { TG.mapa = mapa || null; TG.url = mapa ? 'data/tg.json' : null; TG.promesa = mapa ? Promise.resolve(mapa) : null; }
+
   /* Filas válidas del registro tg (del más viejo al más nuevo): [valor, min, local, margen, b2b, fecha, rival, temporada]. */
   var filasTg = function (tg) { return (Array.isArray(tg) ? tg : []).filter(function (r) { return Array.isArray(r) && esN(r[0]); }); };
   /* Partidos de una ventana: los últimos N o los de esta temporada (r[7] === 1). */
@@ -483,7 +522,7 @@ var NbaUtil = (function () {
      sus tasas y su ventaja son más ruidosas («historial corto»). Una ventaja de más de 15 puntos casi siempre es ruido de pocos partidos,
      una lesión o una cuota mal cargada: se marca «revisá». */
   var VENTAJA_ALTA = 0.15;
-  var historialCompleto = function (g) { return filasTg(g && g.tg).length > 0; };
+  var historialCompleto = function (g) { return !!(g && g.htg) || filasTg(tgDe(g)).length > 0; };
   var ventajaAlta = function (e) { return esN(e) && e > VENTAJA_ALTA; };
   /* Partidos en los que se basan las tasas de un paso: el mayor n publicado (en un mercado sin registro, ≈ 20). */
   var partidosPaso = function (s) { var n = (s && s.n) || {}; return VENT_ID.reduce(function (a, v) { return esN(n[v]) && n[v] > a ? n[v] : a; }, 0); };
@@ -565,7 +604,7 @@ var NbaUtil = (function () {
     corto: corto, etiquetas: etiquetas, gkey: gkey, cuotaDe: cuotaDe, nuevaPata: nuevaPata, refrescarPata: refrescarPata, recPaso: recPaso, RANGO: RANGO,
     splits: splits, contextoHoy: contextoHoy, tipoMercado: tipoMercado, armarCombinada: armarCombinada,
     CUOTA_MIN: CUOTA_MIN, recLinea: recLinea, filtrarCuotaMin: filtrarCuotaMin, iniciales: iniciales,
-    VENTANAS: VENTANAS, esVentana: esVentana, leerVentana: leerVentana, filasTg: filasTg, filasVentana: filasVentana, aciertos: aciertos, aciertosPaso: aciertosPaso,
+    VENTANAS: VENTANAS, esVentana: esVentana, leerVentana: leerVentana, filasTg: filasTg, tgDe: tgDe, cargarTg: cargarTg, fijarTg: fijarTg, filasVentana: filasVentana, aciertos: aciertos, aciertosPaso: aciertosPaso,
     ventanaGrafico: ventanaGrafico, nivelAcierto: nivelAcierto, insignias: insignias, INSIGNIA: INSIGNIA, fEdge: fEdge, fEv: fEv,
     VENTAJA_ALTA: VENTAJA_ALTA, historialCompleto: historialCompleto, ventajaAlta: ventajaAlta, partidosPaso: partidosPaso,
     ORDENES: ORDENES, ordenarLista: ordenarLista, resumenValores: resumenValores, pasoRotulos: pasoRotulos,

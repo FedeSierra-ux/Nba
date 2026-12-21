@@ -9,7 +9,7 @@
   if (typeof document === 'undefined') return;
   var A = null, U = null;
   // estado: grupo y línea elegidos, ventana del gráfico, contexto (t | u50), barra tocada
-  var E = { id: null, gs: [], g: null, L: null, vent: null, ctx: 't', barra: null };
+  var E = { id: null, gs: [], g: null, L: null, vent: null, ctx: 't', barra: null, tg: 'listo', tgSeq: 0, tgError: '' };
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var CORTO = { pts: 'Puntos', reb: 'Rebotes', ast: 'Asistencias', pra: 'P+R+A', pr: 'P+R', pa: 'P+A', ra: 'R+A', fg3m: 'Triples', fg3a: 'Triples int.',
     fgm: 'Tiros de campo', fga: 'Tiros de campo int.', fg2m: 'Dobles', fg2a: 'Dobles int.', ftm: 'Libres', fta: 'Libres int.', stl: 'Robos', blk: 'Tapas',
@@ -43,6 +43,7 @@
     var otroMercado = E.g !== g;
     E.id = r.id; E.gs = gs; E.g = g; E.L = L; E.barra = null;
     if (nuevo || otroMercado) E.vent = null;
+    if (nuevo || otroMercado || E.tg === 'error') pedirTg();       // el historial partido a partido está en data/tg.json: se baja la primera vez (o se reintenta si falló)
     if (nuevo) { E.ctx = 't'; cont.innerHTML = cabecera(g) + pestanas() + '<div id="j-mercado"></div>'; }
     marcarPestana();                     // también al abrir: la pestaña elegida (p. ej. «Triples») queda a la vista
     pintarMercado();
@@ -140,9 +141,39 @@
     A.anunciar('Línea: más de ' + A.fL(L) + ' ' + A.lectura(E.g) + '.');
   }
   var pasoDe = function (g, L) { return g.pasos.find(function (s) { return s.L === L; }); };
-  var conTg = function (g) { return U.filasTg(g.tg).length > 0; };
+  var tgDe = function (g) { return U.tgDe(g); };
+  var conTg = function (g) { return U.filasTg(tgDe(g)).length > 0; };
   /* Tasas de acierto de la línea: del registro (tg) si lo hay; si no, las que publica el script en el paso. */
-  var tasas = function (g, s) { return conTg(g) ? U.aciertos(g.tg, s.L) : U.aciertosPaso(s); };
+  var tasas = function (g, s) { return conTg(g) ? U.aciertos(tgDe(g), s.L) : U.aciertosPaso(s); };
+
+  /* Historial partido a partido (data/tg.json). 'listo' (lo trae el grupo o ya se bajó, o el grupo no tiene), 'carga' o 'error'.
+     Mientras carga, el gráfico y el contexto muestran un aviso (las tasas ya salen de lo que publica el script en cada paso, igual a las del registro).
+     Cuando llega o falla se avisa por la región en vivo (A.anunciar). */
+  var estadoTg = function (g) { return !g.htg || tgDe(g) ? 'listo' : E.tg === 'listo' ? 'error' : E.tg; };
+  function pedirTg() {
+    var g = E.g, id = ++E.tgSeq;
+    if (!g || !g.htg || tgDe(g)) { E.tg = 'listo'; return; }
+    E.tg = 'carga'; E.tgError = '';
+    U.cargarTg(A.S.data).then(function () { return ''; }, function (e) { return (e && e.message) || 'sin conexión'; }).then(function (err) {
+      if (id !== E.tgSeq) return;                         // se pidió de nuevo (reintento u otro jugador): vale el último
+      E.tg = err ? 'error' : 'listo'; E.tgError = err;
+      if (A.S.vista === 'jugador' && E.g) repintarTg(err);
+    });
+  }
+  /* Vuelve a pintar el cuerpo cuando llegó (o falló) el historial, sin perder foco ni desplazamiento. */
+  function repintarTg(err) {
+    var f = document.activeElement, eraReintento = !!(f && f.dataset && f.dataset.f === 'tg-reintentar');
+    if (!err) E.vent = null;                              // la ventana que quedó de la vista sin historial (últimos 10) no vale para la del registro
+    pintarLinea(true);
+    if (eraReintento) { var h = $('#h-j-graf'); if (h) { h.tabIndex = -1; A.enfocar(h); } }       // el botón ya no está: el foco va al título del gráfico
+    A.anunciar(err ? 'No pude cargar el historial de partidos.' : 'Historial de partidos cargado.');
+  }
+  var htmlTgCarga = '<div role="status" aria-busy="true"><span class="sr-only">Cargando el historial de partidos…</span>' +
+    '<div class="skel-card" aria-hidden="true"><i class="skel w30"></i><i class="skel w70 alto"></i></div></div>';
+  var htmlTgError = function () {
+    return '<div class="pc-aviso" data-tg-error>No pude cargar el historial partido a partido (' + A.esc(E.tgError || 'el archivo no trae a este jugador') + '). ' +
+      'Las tasas de acierto siguen siendo las de siempre. <button type="button" class="btn" data-f="tg-reintentar" data-tg-reintentar>Reintentar</button></div>';
+  };
 
   /* Cuerpo de la línea elegida. conservar = mantener el desplazamiento del gráfico y de la tabla y el foco. */
   function pintarLinea(conservar) {
@@ -178,22 +209,24 @@
   // ------------------------------------------------------------------ gráfico partido a partido
   /* Filas del gráfico: del registro tg o, sin registro, de los últimos 10 (sin fecha ni rival). */
   function filasGrafico(g) {
-    if (conTg(g)) return U.filasTg(g.tg);
+    if (conTg(g)) return U.filasTg(tgDe(g));
     var ult = A.lista(g.ult).filter(function (v) { return typeof v === 'number' && isFinite(v); }), n = typeof g.n === 'number' ? g.n : ult.length;
     return ult.map(function (v, i) { return [v, null, null, null, null, null, null, i >= ult.length - n ? 1 : 0]; });
   }
   function ventanasDisponibles(g) { return conTg(g) ? U.VENTANAS.map(function (v) { return v.id; }) : ['l5', 'l10']; }
   function grafico(g, s) {
-    var tg = conTg(g), disp = ventanasDisponibles(g);
-    var v = E.vent && disp.indexOf(E.vent) >= 0 ? E.vent : tg ? U.ventanaGrafico(g.tg) : 'l10';
+    var est = estadoTg(g);
+    if (est === 'carga') return '<div class="jsec-cab"><h3 id="h-j-graf">Partido a partido</h3></div>' + htmlTgCarga;
+    var tg = conTg(g), disp = ventanasDisponibles(g), aviso = est === 'error' ? htmlTgError() : '';
+    var v = E.vent && disp.indexOf(E.vent) >= 0 ? E.vent : tg ? U.ventanaGrafico(tgDe(g)) : 'l10';
     E.vent = v;
-    var todas = filasGrafico(g), filas = tg ? U.filasVentana(g.tg, v) : todas.slice(Math.max(0, todas.length - (v === 'l5' ? 5 : 10)));
+    var todas = filasGrafico(g), filas = tg ? U.filasVentana(tgDe(g), v) : todas.slice(Math.max(0, todas.length - (v === 'l5' ? 5 : 10)));
     var L = s.L, n = filas.length, lect = A.lectura(g);
     var botones = '<div class="seg-v" role="group" aria-label="Partidos del gráfico">' + disp.map(function (id) {
-      var vv = U.VENTANAS.find(function (x) { return x.id === id; }), cnt = tg ? U.filasVentana(g.tg, id).length : Math.min(todas.length, id === 'l5' ? 5 : 10);
+      var vv = U.VENTANAS.find(function (x) { return x.id === id; }), cnt = tg ? U.filasVentana(tgDe(g), id).length : Math.min(todas.length, id === 'l5' ? 5 : 10);
       return '<button type="button" data-vent="' + id + '" data-f="vent-' + id + '" aria-pressed="' + (id === v) + '"' + (cnt ? '' : ' disabled') + ' aria-label="' + vv.corto + ': ' + vv.largo.toLowerCase() + ' (' + cnt + ' partidos)">' + vv.corto + '</button>';
     }).join('') + '</div>';
-    var cab = '<div class="jsec-cab"><h3 id="h-j-graf">Partido a partido</h3>' + botones + '</div>';
+    var cab = '<div class="jsec-cab"><h3 id="h-j-graf">Partido a partido</h3>' + botones + '</div>' + aviso;
     if (!n) return cab + '<p class="nota">Sin partidos en esta ventana.</p>';
     var vals = filas.map(function (r) { return r[0]; }), k = vals.filter(function (x) { return x > L; }).length;
     var mx = Math.max.apply(null, vals.concat([L * 1.2, 1]));
@@ -308,7 +341,12 @@
 
   // ------------------------------------------------------------------ contexto (splits), promedios, alertas y lesiones
   function contexto(g, s) {
-    var tg = U.filasTg(g.tg);
+    var est = estadoTg(g);
+    if (est !== 'listo') {
+      return '<section class="jsec jsec-ctx contexto" aria-labelledby="h-j-ctx"><div class="jsec-cab"><h3 id="h-j-ctx">Contexto</h3></div>' +
+        (est === 'carga' ? '<p class="nota" aria-busy="true">Cargando el historial de partidos…</p>' : '<p class="nota">Sin el historial partido a partido no hay contexto por situación.</p>') + '</section>';
+    }
+    var tg = U.filasTg(tgDe(g));
     var resumen = function (vals, titulo) {
       var r = U.resumenValores(vals);
       if (!r.n) return '';
@@ -353,10 +391,14 @@
     var v = t.closest('[data-volver]');
     if (v) { if (A.S.saltos > 0) { e.preventDefault(); history.back(); } return; }
     if (!E.g) return;
+    if (t.closest('[data-tg-reintentar]')) {
+      if (E.tg !== 'carga') { var rb = t.closest('[data-tg-reintentar]'); rb.setAttribute('aria-disabled', 'true'); rb.textContent = 'Reintentando…'; pedirTg(); }
+      return;
+    }
     var mk = t.closest('[data-mk]');
     if (mk) {
       var g = E.gs.find(function (x) { return U.gkey(x) === mk.dataset.mk; });
-      if (g && g !== E.g) { E.g = g; E.L = U.lineaInicial(g, null); E.vent = null; E.barra = null; marcarPestana(); pintarMercado(); sincronizarUrl(); A.anunciar('Mercado: ' + (g.mn || g.m) + '.'); }
+      if (g && g !== E.g) { E.g = g; E.L = U.lineaInicial(g, null); E.vent = null; E.barra = null; pedirTg(); marcarPestana(); pintarMercado(); sincronizarUrl(); A.anunciar('Mercado: ' + (g.mn || g.m) + '.'); }
       return;
     }
     var ch = t.closest('.lchip[data-l]'); if (ch) { elegirLinea(+ch.dataset.l); return; }
@@ -376,7 +418,7 @@
         x.tabIndex = +x.dataset.i === +b.dataset.i ? 0 : -1;
       });
       var s = pasoDe(E.g, E.L), d = $('#jugador .graf-det'), todas = filasGrafico(E.g);
-      var filas = conTg(E.g) ? U.filasVentana(E.g.tg, E.vent) : todas.slice(Math.max(0, todas.length - (E.vent === 'l5' ? 5 : 10)));
+      var filas = conTg(E.g) ? U.filasVentana(tgDe(E.g), E.vent) : todas.slice(Math.max(0, todas.length - (E.vent === 'l5' ? 5 : 10)));
       if (d) d.innerHTML = detalleBarra(filas, s.L, A.lectura(E.g));
     }
   }

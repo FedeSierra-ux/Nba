@@ -123,6 +123,11 @@
     }
 
     // ---------------------------------------------------------------- detalle_jugador
+    /* Los últimos 10 partidos del registro (fecha, rival, valor, minutos). El registro vive en data/tg.json y se baja aparte: ver `preparar`. */
+    function ultimosPartidos(g) {
+      var reg = U.tgDe && U.filasTg ? U.filasTg(U.tgDe(g)) : [];
+      return reg.length ? reg.slice(-10).map(function (r) { return { fecha: r[5] || null, rival: r[6] || null, local: r[2] === 1, valor: r[0], minutos: esN(r[1]) ? r[1] : null }; }) : undefined;
+    }
     function detalleJugador(a) {
       a = a || {};
       if (!norm(a.jugador)) return { error: 'Falta el nombre del jugador.' };
@@ -146,6 +151,7 @@
             ultimos_10_partidos: lista(g.ult).slice(-10), minutos_proyectados: g.min, rol: g.rol || null, estado_lesion: g.est || null, estado_fuente: g.est && g.est_f ? g.est_f + ' (más reciente que el reporte de LudoProps)' : undefined, alertas: lista(g.fl).slice(0, 5),
             linea_mas_segura: g.mejor ? g.mejor.segura : null, linea_de_mas_valor: g.mejor ? g.mejor.valor : null, linea_recomendada: g.rec,
             historial_corto: !U.historialCompleto(g),
+            ultimos_partidos: ultimosPartidos(g),          // del registro de partidos (data/tg.json); undefined si no se pudo bajar o el mercado no lo tiene
             escalera: lista(g.pasos).map(function (s) {
               return { linea: s.L, cuota: s.cu, probabilidad: r3(s.p), color: s.c, ventaja: r3(s.edge), valor_esperado: r3(s.ev), acierto: acierto(s) };
             })
@@ -250,6 +256,12 @@
     };
     return {
       definiciones: DEFINICIONES,
+      /* Promesa (o nada) que hay que esperar antes de ejecutar la herramienta: detalle_jugador usa el registro de partidos (tg.json),
+         que se baja la primera vez. Si no se puede bajar, se responde igual sin ese detalle. */
+      preparar: function (nombre) {
+        if (nombre !== 'detalle_jugador' || !ctx.cargarTg) return null;
+        try { return Promise.resolve(ctx.cargarTg()).then(function () { return null; }, function () { return null; }); } catch (e) { return null; }
+      },
       ejecutar: function (nombre, input) {
         var f = ejecutores[nombre];
         if (!f) return { error: 'Herramienta desconocida: ' + nombre };
@@ -428,14 +440,17 @@
         mensajes.push({ role: 'assistant', content: resp.content });       // dentro de un mismo turno, el contenido va tal cual vino
         if (resp.stop_reason === 'tool_use') {
           var usos = lista(resp.content).filter(function (b) { return b && b.type === 'tool_use'; });
-          var resultados = usos.map(function (u) {
+          return Promise.all(usos.map(function (u) {
             usadas.push(u.name); if (hooks.herramienta) hooks.herramienta(u.name);
-            var salida = h.ejecutar(u.name, u.input), json = JSON.stringify(salida);
-            if (json.length > 24000) json = json.slice(0, 24000) + '…[recortado]';
-            return { type: 'tool_result', tool_use_id: u.id, content: json, is_error: !!(salida && salida.error && Object.keys(salida).length === 1) };
+            return Promise.resolve(h.preparar(u.name)).then(function () {
+              var salida = h.ejecutar(u.name, u.input), json = JSON.stringify(salida);
+              if (json.length > 24000) json = json.slice(0, 24000) + '…[recortado]';
+              return { type: 'tool_result', tool_use_id: u.id, content: json, is_error: !!(salida && salida.error && Object.keys(salida).length === 1) };
+            });
+          })).then(function (resultados) {
+            mensajes.push({ role: 'user', content: resultados });
+            return siguiente();
           });
-          mensajes.push({ role: 'user', content: resultados });
-          return siguiente();
         }
         var t = textoDe(resp.content) || 'No tengo una respuesta para eso.';
         if (resp.stop_reason === 'max_tokens') t += '\n\n(La respuesta se cortó por largo. Pedime que siga.)';
@@ -571,7 +586,7 @@
     var pens = agregar('ia ia-pensando', 'Pensando<span class="ia-pts" aria-hidden="true"></span>');
     var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null, to = setTimeout(function () { if (ctl) ctl.abort(); }, 180000);
     var S = A.S;
-    var ctx = { data: S.data, grupos: S.grupos, U: A.U, Sug: window.Sugeridas, Corr: window.Correlacion, estadoDe: A.estadoDe,
+    var ctx = { data: S.data, grupos: S.grupos, U: A.U, Sug: window.Sugeridas, Corr: window.Correlacion, estadoDe: A.estadoDe, cargarTg: function () { return A.U.cargarTg(S.data); },
       minutos: (function () { var t = new Date(S.data.generado_en).getTime(); return isFinite(t) ? Math.max(0, Math.round((Date.now() - t) / 60000)) : null; })() };
     conversar({ clave: cfg.clave, modelo: cfg.modelo, signal: ctl ? ctl.signal : undefined }, estado.mensajes, texto, ctx, {
       herramienta: function (n) { pens.textContent = 'Consultando ' + (HERR_TXT[n] || n) + '…'; },

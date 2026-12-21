@@ -311,9 +311,13 @@ test('resumenValores y rótulos del gráfico', () => {
 test('datos reales: las tasas calculadas del registro (tg) coinciden con las que publica el script (h, n)',
   { skip: process.env.SKIP_DATOS_REALES === '1' || !fs.existsSync(path.join(__dirname, '../docs/data/hoy.json')) }, () => {
   const d = JSON.parse(fs.readFileSync(path.join(__dirname, '../docs/data/hoy.json'), 'utf8'));
+  // el registro está en data/tg.json (un hoy.json anterior lo trae adentro de cada grupo)
+  const ruta = path.join(__dirname, '../docs/data/tg.json');
+  const lateral = fs.existsSync(ruta) ? JSON.parse(fs.readFileSync(ruta, 'utf8')).tg : {};
+  const tgDe = (g) => (Array.isArray(g.tg) && g.tg.length ? g.tg : lateral[U.gkey(g)]);
   let n = 0;
-  d.grupos.filter((g) => Array.isArray(g.tg) && g.tg.length).forEach((g) => g.pasos.forEach((s) => {
-    const a = U.aciertos(g.tg, s.L);
+  d.grupos.filter((g) => (tgDe(g) || []).length).forEach((g) => g.pasos.forEach((s) => {
+    const a = U.aciertos(tgDe(g), s.L);
     for (const v of ['l5', 'l10', 'l20', 't', 'u50']) {
       assert.strictEqual(a[v].n, s.n[v], `${g.j} ${g.m} ${s.L} ${v} n`);
       if (a[v].p == null) assert.strictEqual(s.h[v], null); else assert.ok(Math.abs(a[v].p - s.h[v]) < 0.0006, `${g.j} ${g.m} ${s.L} ${v}`);
@@ -322,6 +326,7 @@ test('datos reales: las tasas calculadas del registro (tg) coinciden con las que
   }));
   assert.ok(n > 0);
   // ninguna clave retirada del contrato
+  d.grupos.forEach((g) => { if (d.tg_hash) { assert.ok(!('tg' in g) && !('temp' in g), 'el registro va en tg.json'); assert.strictEqual(!!g.htg, !!lateral[U.gkey(g)], 'htg = tiene registro en tg.json ' + g.j + ' ' + g.m); } });
   d.grupos.forEach((g) => { ['aj', 'min_ult', 'dvp', 'sd', 'cu_mas', 'cu_menos'].forEach((k) => assert.ok(!(k in g), k)); g.pasos.forEach((s) => assert.ok(!('pm' in s) && !('pk' in s))); });
 });
 test('honestidad: historial corto (sin tg), partidos del paso y ventaja muy alta (> 15 puntos)', () => {
@@ -329,6 +334,8 @@ test('honestidad: historial corto (sin tg), partidos del paso y ventaja muy alta
   assert.strictEqual(U.historialCompleto({ m: 'pf' }), false);
   assert.strictEqual(U.historialCompleto({ tg: [] }), false);
   assert.strictEqual(U.historialCompleto(null), false);
+  assert.strictEqual(U.historialCompleto({ htg: true }), true, 'hoy.json marca con htg los grupos que tienen registro en tg.json');
+  assert.strictEqual(U.historialCompleto({ htg: false, m: 'pf' }), false);
   assert.strictEqual(U.partidosPaso({ n: { l5: 5, l10: 10, l20: 20, t: 13, u50: 20 } }), 20);
   assert.strictEqual(U.partidosPaso({ n: { l5: 5, l10: 8, l20: 8, t: 8, u50: 8 } }), 8);
   assert.strictEqual(U.partidosPaso({}), 0);
@@ -485,4 +492,64 @@ test('escalera y totales viven en NbaUtil: la barra solo usa pasos con cuota y l
   assert.deepStrictEqual(U.escalera({ pasos: [{ L: 5.5, cu: 1.7, p: 0.7 }] }).length, 1, 'una sola línea publicada: la tarjeta no muestra barra');
   assert.deepStrictEqual(U.escalera(null), []);
   assert.deepStrictEqual(U.totales([]), { cuota: null, p: null, indep: null, corr: 0, uno: null });
+});
+
+// ------------------------------------------------------------------ registro de partidos aparte (data/tg.json)
+const FILA = [20, 30, 1, 5, 0, '2026-11-20', 'AAA', 1];
+const resp = (status, json) => Promise.resolve({ ok: status >= 200 && status < 300, status, json: () => (json instanceof Error ? Promise.reject(json) : Promise.resolve(json)) });
+const unGrupo = (extra) => Object.assign({ id: 7, m: 'pts', per: null, htg: true }, extra);
+
+test('tgDe: el registro embebido (hoy.json anterior) gana; si no, el de tg.json ya bajado; si no, null', () => {
+  U.fijarTg(null);
+  assert.strictEqual(U.tgDe(unGrupo()), null);
+  assert.strictEqual(U.tgDe(null), null);
+  const emb = [FILA];
+  assert.strictEqual(U.tgDe(unGrupo({ tg: emb })), emb);
+  assert.strictEqual(U.historialCompleto(unGrupo({ htg: undefined, tg: emb })), true);
+  U.fijarTg({ '7|pts|': [FILA, FILA] });
+  assert.strictEqual(U.tgDe(unGrupo()).length, 2);
+  assert.strictEqual(U.tgDe(unGrupo({ m: 'reb' })), null, 'otra clave');
+  assert.strictEqual(U.tgDe(unGrupo({ tg: emb })), emb);
+  assert.strictEqual(U.historialCompleto({ id: 7, m: 'pts' }), true, 'sin htg pero con registro cargado');
+  U.fijarTg(null);
+  assert.strictEqual(U.tgDe(unGrupo()), null);
+});
+
+test('cargarTg: pide data/tg.json?h=<hash> una sola vez, comparte la promesa y deja el mapa en memoria', async () => {
+  U.fijarTg(null);
+  const pedidos = [];
+  const f = (url, op) => { pedidos.push([url, op]); return resp(200, { fecha: 'x', tg: { '7|pts|': [FILA] } }); };
+  const d = { tg_hash: '0123456789abcdef' };
+  const [a, b] = [U.cargarTg(d, f), U.cargarTg(d, f)];
+  assert.strictEqual(a, b);
+  assert.deepStrictEqual(await a, { '7|pts|': [FILA] });
+  await U.cargarTg(d, f);
+  assert.deepStrictEqual(pedidos, [['data/tg.json?h=0123456789abcdef', undefined]], 'con hash: URL versionada y caché normal del navegador');
+  assert.deepStrictEqual(U.tgDe(unGrupo()), [FILA]);
+  // otra corrida (otro hash): se vuelve a pedir
+  await U.cargarTg({ tg_hash: 'fedcba9876543210' }, f);
+  assert.strictEqual(pedidos.length, 2);
+  // sin hash (o con basura en el hash, que va a una URL): sin ?h= y revalidando
+  U.fijarTg(null); pedidos.length = 0;
+  await U.cargarTg({ tg_hash: '../x?y' }, f);
+  assert.deepStrictEqual(pedidos, [['data/tg.json', { cache: 'no-cache' }]]);
+  U.fijarTg(null);
+});
+
+test('cargarTg: reintenta una vez; si sigue fallando rechaza y el pedido siguiente vuelve a probar (no queda el fallo en memoria)', async () => {
+  U.fijarTg(null);
+  let n = 0;
+  const flojo = () => (++n === 1 ? Promise.reject(new TypeError('Failed to fetch')) : resp(200, { tg: { '7|pts|': [FILA] } }));
+  assert.deepStrictEqual(await U.cargarTg({}, flojo), { '7|pts|': [FILA] });
+  assert.strictEqual(n, 2, 'un reintento');
+  U.fijarTg(null); n = 0;
+  const roto = () => { n++; return resp(404, null); };
+  await assert.rejects(U.cargarTg({}, roto), /no está data\/tg\.json/);
+  assert.strictEqual(n, 2);
+  assert.strictEqual(U.tgDe(unGrupo()), null);
+  await assert.rejects(U.cargarTg({}, () => resp(200, { sin: 'tg' })), /formato inesperado/);
+  await assert.rejects(U.cargarTg({}, () => resp(500, {})), /HTTP 500/);
+  const bien = await U.cargarTg({}, () => resp(200, { tg: {} }));            // el fallo anterior no quedó guardado
+  assert.deepStrictEqual(bien, {});
+  U.fijarTg(null);
 });
