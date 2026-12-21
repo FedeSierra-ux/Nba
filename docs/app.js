@@ -865,7 +865,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     var tags = etiquetas(g, s, 2, true);
     return '<article class="linea c-' + c + (est ? ' empezado' : '') + '" data-k="' + esc(k) + '" data-href="' + esc(href) + '">' +
       '<div class="col-jug">' + foto(g) +
-        '<div class="jug-cab"><a class="nombre" href="' + esc(href) + '">' + esc(g.j) + '</a> <span class="mut">' + esc(g.eq) + ' ' + (g.loc ? 'vs' : '@') + ' ' + esc(g.riv) +
+        '<div class="jug-cab" title="' + esc(g.j + ' · ' + g.eq + ' ' + (g.loc ? 'vs' : '@') + ' ' + g.riv) + '"><a class="nombre" href="' + esc(href) + '">' + esc(g.j) + '</a> <span class="mut">' + esc(g.eq) + ' ' + (g.loc ? 'vs' : '@') + ' ' + esc(g.riv) +
           '<span class="jug-min"> · ' + Math.round(g.min || 0) + '\u00a0min</span></span>' + badgeEstado(est) + '</div>' +
         '<div class="apuesta">Más de <b>' + fL(s.L) + '</b> ' + esc(lectura(g)) + (g.per ? ' (' + esc(g.per) + ')' : '') + '<span class="sr-only">. Semáforo ' + c + '.</span></div>' +
         '<div class="jug-meta"><span class="sr-only">Cuota </span>' + pillCuota(s.cu, true) + tagHistorial(g, s) + tags + '</div>' +

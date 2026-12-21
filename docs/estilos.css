@@ -1054,8 +1054,6 @@ h1.marca { margin: 0; }
 @media (pointer: coarse) {
   .add, .add.add-esc, .col-acc .add, .jtabla .add.add-esc { min-height: var(--alto-ctl-l); }
   .add.add-esc, .jtabla .add.add-esc { min-width: var(--alto-ctl-l); }
-  .col-acc .add { width: var(--alto-ctl-l); }
-  .col-acc .add:has(.add-txt) { width: auto; }
   .cerrar-aviso { width: var(--alto-ctl-l); height: var(--alto-ctl-l); margin: -10px -12px -10px 0; }
   .btn-metodo { width: var(--alto-ctl-l); height: var(--alto-ctl-l); }
   .pata .quitar { width: var(--alto-ctl-l); height: var(--alto-ctl-l); }
@@ -1089,3 +1087,40 @@ button.gb:focus-visible { outline: 2px solid var(--azul); outline-offset: 2px; z
 @media (max-width: 640px) { .hitc b { font-size: clamp(17px, 5.1vw, 22px); } }
 .gb-v { text-shadow: 0 0 3px var(--panel), 0 0 3px var(--panel), 0 0 6px var(--panel); }   /* la cifra no queda tachada por la línea punteada */
 .jsel-meta .sem-txt { display: inline-flex; align-items: center; }
+@media (pointer: coarse) and (max-width: 640px) { .col-acc .add { width: var(--alto-ctl-l); } }   /* el «+» redondo de la fila, de 44 × 44 */
+
+/* ---- #24 chat de la IA: «Nueva» en el encabezado, clave y modelo más compactos (usable a 320 px), sugerencias en una fila deslizable */
+#vista-asistente .seccion-cab { align-items: center; flex-wrap: nowrap; }
+#vista-asistente .seccion-cab h2 { flex: 1; min-width: 0; }
+.ia-nueva { margin-left: auto; }
+.ia-clave { padding: 2px 12px; }
+.ia-clave[open] { padding-bottom: 10px; }
+.ia-clave summary { min-height: var(--alto-ctl); }
+.ia-clave-cuerpo { gap: 8px; padding: 4px 0 2px; }
+.ia-aviso { font-size: var(--fs-xs); line-height: 1.4; }
+.ia-clave-fila { gap: 6px 8px; }
+.ia-clave-fila > label:not(.check) { font-size: var(--fs-sm); color: var(--suave); font-weight: 600; }
+.ia-clave select { min-width: 0; flex: 1 1 160px; max-width: 100%; }
+@media (max-width: 400px) {
+  .ia-clave input[type="password"] { flex-basis: 100%; }
+  .ia-clave-fila .btn { flex: 1 1 0; }
+  .ia-clave .check { flex: 1 1 100%; }
+}
+.ia-sugs { display: flex; gap: 8px; overflow-x: auto; margin: 0 -12px; padding: 2px 12px 6px; scrollbar-width: none; scroll-snap-type: x proximity;
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
+.ia-sugs::-webkit-scrollbar { display: none; }
+.ia-sugs .chip { flex: 0 0 auto; scroll-snap-align: start; white-space: nowrap; min-height: var(--alto-ctl-l); padding: 0 16px; border-radius: var(--radio-pill); font-size: var(--fs-sm); }
+.ia-sugs .chip:last-child { margin-right: 24px; }
+@media (min-width: 981px) { .ia-sugs { margin: 0; padding-left: 0; -webkit-mask-image: none; mask-image: none; flex-wrap: wrap; overflow: visible; } .ia-sugs .chip:last-child { margin-right: 0; } }
+
+/* ---- #26 pulido: la IA tiene su propio color (violeta) también dentro del chat y en «Más»; nombres truncados */
+.hub-item[href="#/asistente"] .hub-ico { stroke: var(--ia); }
+.ia-msg.ia { border-left: 2px solid color-mix(in srgb, var(--ia) 70%, transparent); padding-left: 12px; }
+.ia-vacio h3::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 50%; background: var(--ia); vertical-align: 2px; }
+.ia-pensando { border-left-style: dashed; }
+.cx-quien b, .jug-cab { min-width: 0; }
+.ia-clave, .ia-clave-cuerpo { min-width: 0; }
+.ia-clave-cuerpo { grid-template-columns: minmax(0, 1fr); }
+.ia-clave input[type="password"] { width: 100%; }
+.ia-clave-fila > * { min-width: 0; }
+.ia:has(.ia-clave[open]) .ia-form { position: static; }       /* con el panel de la clave abierto el cuadro de texto no tapa nada en pantallas bajas */

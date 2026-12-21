@@ -530,19 +530,24 @@
         '<details class="ia-clave" id="ia-clave"' + (cfg.clave ? '' : ' open') + '>' +
           '<summary>Clave y modelo <span class="tag ' + (cfg.clave ? '' : 'alerta') + '" id="ia-estado">' + (cfg.clave ? 'guardada ' + esc(enmascarar(cfg.clave)) : 'falta') + '</span></summary>' +
           '<div class="ia-clave-cuerpo">' +
-            '<p class="ia-aviso">La IA usa <b>tu propia clave</b> de la API de Claude (se crea en console.anthropic.com). Se guarda <b>solo en este navegador</b> y se envía únicamente a <b>api.anthropic.com</b>. Cada pregunta la paga tu cuenta: creá una clave con límite de gasto.</p>' +
+            '<p class="ia-aviso">Usa <b>tu clave</b> de la API de Claude (console.anthropic.com). Queda en este navegador y solo se envía a api.anthropic.com. Cada pregunta la paga tu cuenta: poné un límite de gasto.</p>' +
             '<div class="ia-clave-fila"><label class="sr-only" for="ia-k">Clave de API</label><input type="password" id="ia-k" placeholder="sk-ant-…" autocomplete="off" spellcheck="false" value="' + esc(cfg.clave) + '">' +
               '<button type="button" class="btn primario" id="ia-guardar">Guardar</button><button type="button" class="btn" id="ia-borrar">Borrar</button></div>' +
             '<div class="ia-clave-fila"><label for="ia-modelo">Modelo</label><select id="ia-modelo">' + MODELOS.map(function (m) { return '<option value="' + m.id + '"' + (m.id === cfg.modelo ? ' selected' : '') + '>' + esc(m.nombre) + '</option>'; }).join('') + '</select>' +
               '<label class="check"><input type="checkbox" id="ia-recordar"' + (cfg.recordar ? ' checked' : '') + '> Recordar en este navegador</label></div>' +
           '</div></details>' +
-        '<button type="button" class="ia-nueva" id="ia-nueva" title="Borrar la conversación y empezar de cero">Nueva</button>' +
       '</div>' +
-      '<div class="ia-chat" id="ia-chat" role="log" aria-live="polite" aria-label="Conversación con la IA"></div>' +
+      '<div class="ia-chat" id="ia-chat" role="group" aria-label="Conversación con la IA"></div>' +
+      '<p class="sr-only" id="ia-anuncio" role="status"></p>' +
       '<form class="ia-form" id="ia-form" autocomplete="off"><label class="sr-only" for="ia-txt">Tu pregunta</label>' +
         '<textarea id="ia-txt" rows="1" placeholder="Preguntá o pedí una combinada…" enterkeyhint="send"></textarea>' +
         '<button type="submit" class="ia-send" id="ia-enviar" aria-label="Enviar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></form>' +
       '<p class="ia-pie">Las respuestas salen de los datos de esta página. Es análisis estadístico, no garantiza resultados. Verificá cuotas y lesiones antes de apostar.</p>';
+    var cab = document.querySelector('#vista-asistente .seccion-cab');       // «Nueva» vive en el encabezado de la sección, no dentro del panel de la clave
+    if (cab && !cab.querySelector('#ia-nueva')) {
+      var nb = document.createElement('button'); nb.type = 'button'; nb.className = 'ia-nueva'; nb.id = 'ia-nueva'; nb.textContent = 'Nueva';
+      nb.title = 'Borrar la conversación y empezar de cero'; nb.setAttribute('aria-label', 'Nueva conversación'); cab.appendChild(nb);
+    }
     bienvenida();
     enlazarUI();
   }
@@ -583,21 +588,21 @@
     };
     function armarDOM() {
       raiz.innerHTML =
-        '<header class="cx-tot"><h4 id="' + idT + '" class="cx-tit">' + esc(c.nombre || 'Combinada') + '</h4>' +
+        '<header class="cx-tot"><h4 id="' + idT + '" class="cx-tit" tabindex="-1">' + esc(c.nombre || 'Combinada') + '</h4>' +
           '<div class="cx-num"><div><b class="cx-cuota" data-t="cuota">—</b><span>cuota total</span></div><div><b data-t="p">—</b><span data-t="uno">probabilidad</span></div></div>' +
           '<p class="cx-delta" data-t="delta" hidden></p></header>' +
         (legs.length ? '<ul class="cx-patas">' + legs.map(function (l, k) {
           var g = l.g, st = estadoJugador(g);
           return '<li class="cx-pata" data-k="' + k + '">' +
-            '<div class="cx-cab"><div class="cx-quien"><b>' + esc(g.j) + '</b><small>' + esc(g.eq) + (g.loc ? ' vs ' : ' @ ') + esc(g.riv) + '</small></div>' +
+            '<div class="cx-cab"><div class="cx-quien"><b title="' + esc(g.j) + '">' + esc(g.j) + '</b><small>' + esc(g.eq) + (g.loc ? ' vs ' : ' @ ') + esc(g.riv) + '</small></div>' +
               '<span class="cx-est cx-est-' + st.nivel + '" title="' + esc(st.ayuda) + '"><span class="sr-only">Estado: </span>' + esc(st.txt) + '</span>' +
               '<button type="button" class="cx-quitar" data-quitar aria-label="Quitar a ' + esc(g.j) + ' de la combinada">×</button></div>' +
-            '<div class="cx-mando"><button type="button" class="cx-b" data-paso="-1" aria-label="Bajar la línea de ' + esc(g.j) + '">−</button>' +
+            '<div class="cx-mando"><button type="button" class="cx-b" data-paso="-1" aria-disabled="false" aria-label="Bajar la línea de ' + esc(g.j) + '">−</button>' +
               '<div class="cx-linea"><span class="cx-mas">Más de</span> <b data-t="L"></b> <span class="cx-merc">' + esc(nombresMerc(g)) + '</span></div>' +
-              '<button type="button" class="cx-b" data-paso="1" aria-label="Subir la línea de ' + esc(g.j) + '">+</button></div>' +
+              '<button type="button" class="cx-b" data-paso="1" aria-disabled="false" aria-label="Subir la línea de ' + esc(g.j) + '">+</button></div>' +
             '<div class="cx-datos"><b data-t="cu"></b><span data-t="pp"></span><span class="dot" data-t="dot" aria-hidden="true"></span></div>' +
-            '<input type="range" class="cx-barra" min="0" max="' + (l.esc.length - 1) + '" step="1" value="' + l.i + '"' + (l.esc.length < 2 ? ' disabled' : '') + ' style="--pista:' + pista(l.esc) + '" aria-label="Línea de ' + esc(g.j) + ' en ' + esc(nombresMerc(g)) + '">' +
-            '<div class="cx-pie"><span class="cx-lim">← más segura</span><span class="cx-lim">más cuota →</span></div>' +
+            '<input type="range" class="cx-barra" min="0" max="' + (l.esc.length - 1) + '" step="1" value="' + l.i + '"' + (l.esc.length < 2 ? ' disabled' : '') + ' style="--pista:' + pista(l.esc) + '" aria-describedby="' + idT + '-d' + k + '" aria-label="Línea de ' + esc(g.j) + ' en ' + esc(nombresMerc(g)) + '">' +
+            '<div class="cx-pie" id="' + idT + '-d' + k + '"><span class="cx-lim"><span aria-hidden="true">← </span>más segura</span><span class="cx-lim">más cuota<span aria-hidden="true"> →</span></span></div>' +
           '</li>';
         }).join('') + '</ul>' : '<p class="cx-vacia">Sin patas. Pedime otra combinada.</p>') +
         '<ul class="cx-avisos" data-t="avisos"></ul>' +
@@ -607,14 +612,21 @@
     }
     var q = function (el, t) { return el.querySelector('[data-t="' + t + '"]'); };
     function actuales() { return legs.map(function (l) { return { g: l.g, s: l.esc[l.i] }; }); }
-    function pintar(anunciar) {
+    var tvivo = null;
+    function avisarVivo() {                  // role=status: un solo anuncio, 700 ms después del último movimiento (no uno por cada paso de la barra)
+      clearTimeout(tvivo);
+      tvivo = setTimeout(function () { var t = totales(actuales(), window.Correlacion); if (t.cuota) q(raiz, 'vivo').textContent = 'Cuota total ' + A.fC(t.cuota) + ', probabilidad ' + A.fP(t.p) + '.'; }, 700);
+    }
+    function pintar(anunciar, solo) {       // solo = índice de la única pata que cambió (los totales siempre se recalculan)
       legs.forEach(function (l, k) {
+        if (solo != null && k !== solo) return;
         var li = raiz.querySelector('[data-k="' + k + '"]'), s = l.esc[l.i], col = A.color(s.c);
         q(li, 'L').textContent = A.fL(s.L); q(li, 'cu').textContent = '@' + A.fC(s.cu); q(li, 'pp').textContent = A.fP(s.p) + ' de acertar';
         q(li, 'dot').className = 'dot ' + col; li.dataset.color = col;
         var inp = li.querySelector('.cx-barra'); inp.value = l.i;
         inp.setAttribute('aria-valuetext', 'Más de ' + A.fL(s.L) + ', cuota ' + A.fC(s.cu) + ', ' + A.fP(s.p) + ' de probabilidad, ' + col);
-        li.querySelector('[data-paso="-1"]').disabled = l.i <= 0; li.querySelector('[data-paso="1"]').disabled = l.i >= l.esc.length - 1;
+        li.querySelector('[data-paso="-1"]').setAttribute('aria-disabled', l.i <= 0 ? 'true' : 'false');          // aria-disabled (no disabled): el botón no pierde el foco al llegar al tope
+        li.querySelector('[data-paso="1"]').setAttribute('aria-disabled', l.i >= l.esc.length - 1 ? 'true' : 'false');
       });
       var t = totales(actuales(), window.Correlacion), t0 = totales(legs.map(function (l) { return { g: l.g, s: l.esc[l.i0] }; }), window.Correlacion), cambio = legs.some(function (l) { return l.i !== l.i0; });
       q(raiz, 'cuota').textContent = t.cuota ? '@' + A.fC(t.cuota) : '—';
@@ -628,19 +640,23 @@
       legs.forEach(function (l) { if (A.estadoDe(l.g.gid)) av.push('<li class="cx-av-alto"><b>' + esc(l.g.j) + '</b>: el partido ya empezó, la cuota es de antes del inicio.</li>'); });
       if (t.corr) av.push('<li>' + t.corr + (t.corr === 1 ? ' par de patas está correlacionado' : ' pares de patas están correlacionados') + ' (la probabilidad ya lo considera; la casa puede rechazarlas o cambiar la cuota).</li>');
       if (t.p != null && t.p < 0.1) av.push('<li class="cx-av-alto">Probabilidad conjunta menor al 10%: muy difícil de acertar.</li>');
-      q(raiz, 'avisos').innerHTML = av.join('');
-      if (anunciar && t.cuota) q(raiz, 'vivo').textContent = 'Cuota total ' + A.fC(t.cuota) + ', probabilidad ' + A.fP(t.p) + '.';
+      var avH = av.join(''), ul = q(raiz, 'avisos'); if (ul.dataset.h !== avH) { ul.dataset.h = avH; ul.innerHTML = avH; }
+      if (anunciar) avisarVivo();
     }
     raiz.addEventListener('input', function (e) {
       var inp = e.target.closest('.cx-barra'); if (!inp) return;
-      var k = +inp.closest('[data-k]').dataset.k; legs[k].i = +inp.value; pintar();
+      var k = +inp.closest('[data-k]').dataset.k; legs[k].i = +inp.value; pintar(false, k);
     });
-    raiz.addEventListener('change', function (e) { if (e.target.closest('.cx-barra')) pintar(true); });
+    raiz.addEventListener('change', function (e) { if (e.target.closest('.cx-barra')) avisarVivo(); });     // ya se pintó en «input»: acá solo se anuncia
     raiz.addEventListener('click', function (e) {
       var b = e.target.closest('button'); if (!b || !raiz.contains(b)) return;
       var li = b.closest('[data-k]'), k = li ? +li.dataset.k : -1;
-      if (b.dataset.paso && k >= 0) { var l = legs[k]; l.i = Math.max(0, Math.min(l.esc.length - 1, l.i + (+b.dataset.paso))); pintar(true); }
-      else if (b.hasAttribute('data-quitar') && k >= 0) { legs.splice(k, 1); armarDOM(); A.anunciar('Pata quitada.'); var sig = raiz.querySelector('.cx-barra'); if (sig) sig.focus(); }
+      if (b.dataset.paso && k >= 0) { if (b.getAttribute('aria-disabled') === 'true') return; var l = legs[k]; l.i = Math.max(0, Math.min(l.esc.length - 1, l.i + (+b.dataset.paso))); pintar(true, k); }
+      else if (b.hasAttribute('data-quitar') && k >= 0) {
+        legs.splice(k, 1); armarDOM(); A.anunciar('Pata quitada.');
+        var qs = raiz.querySelectorAll('.cx-quitar'), sig = qs[Math.min(k, qs.length - 1)] || raiz.querySelector('.cx-tit');   // el foco queda en la misma posición (o la anterior si era la última)
+        if (sig) sig.focus();
+      }
       else if (b.hasAttribute('data-reset')) { legs.forEach(function (l) { l.i = l.i0; }); pintar(true); }
       else if (b.hasAttribute('data-cargar')) { if (legs.length) A.cargarPatas(actuales(), c.nombre || 'de la IA'); }
     });
@@ -648,12 +664,14 @@
     return raiz;
   }
 
+  function avisarIa(t) { var a = $('#ia-anuncio'); if (!a) return; a.textContent = ''; setTimeout(function () { a.textContent = t; }, 60); }
   function enviar(texto) {
     texto = String(texto || '').trim();
     if (!texto || estado.ocupado) return;
     var cfg = leerCfg();
-    if (!cfg.clave) { $('#ia-clave').open = true; $('#ia-k').focus(); return agregar('error ia', 'Primero pegá tu clave de Anthropic arriba.'); }
+    if (!cfg.clave) { $('#ia-clave').open = true; $('#ia-k').focus(); var e0 = agregar('error ia', 'Primero pegá tu clave de Anthropic arriba.'); e0.setAttribute('role', 'alert'); return e0; }
     estado.ocupado = true; $('#ia-enviar').disabled = true;
+    avisarIa('Enviado. La IA está pensando.');
     agregar('yo', esc(texto));
     var pens = agregar('ia ia-pensando', 'Pensando<span class="ia-pts" aria-hidden="true"></span>');
     var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null, to = setTimeout(function () { if (ctl) ctl.abort(); }, 180000);
@@ -665,7 +683,8 @@
       espera: function (s) { pens.textContent = 'La API pidió esperar ' + s + ' s (límite de uso por minuto). Reintento solo…'; }
     }).then(function (r) {
       pens.remove();
-      var el = mensajeIa(r.texto);
+      var el = mensajeIa(r.texto), plano = el.textContent;
+      avisarIa('Respuesta de la IA: ' + plano + (r.tarjetas.length ? ' Armé ' + (r.tarjetas.length === 1 ? 'una combinada' : r.tarjetas.length + ' combinadas') + ' con una barra por jugador para mover la línea.' : ''));
       if (r.herramientas.length) { var h = document.createElement('p'); h.className = 'ia-herr'; h.textContent = 'Consultó: ' + Array.from(new Set(r.herramientas.map(function (n) { return HERR_TXT[n] || n; }))).join(', '); el.appendChild(h); }
       if (r.tarjetas.length) {
         var box = document.createElement('div'); box.className = 'ia-combs';
@@ -676,8 +695,7 @@
     }, function (e) {
       pens.remove();
       var msg = e && e.name === 'AbortError' ? 'La consulta tardó demasiado y se canceló.' : e && e.status ? e.message : 'No pude conectar con la API de Anthropic (sin conexión o bloqueada por el navegador).';
-      agregar('error ia', esc(msg));
-      var er = $('#ia-chat .ia-msg.error:last-of-type'); if (er) er.setAttribute('role', 'alert');
+      var er = agregar('error ia', esc(msg)); er.setAttribute('role', 'alert');
       if (e && e.status === 401) { $('#ia-clave').open = true; }
     }).then(function () { clearTimeout(to); estado.ocupado = false; var b = $('#ia-enviar'); if (b) b.disabled = false; });
   }
