@@ -1075,5 +1075,17 @@ h1.marca { margin: 0; }
   .pata-cuota input, .stake input, .reg-campos input, .reg-campos select, .apu-acc select { min-height: var(--alto-ctl-l); }
   .cx-barra { height: var(--alto-ctl-l); }
   .jt-l { min-height: var(--alto-ctl-l); display: flex; align-items: center; }
-  .lnk-jug, .nombre { display: inline-block; padding: 8px 0; }
 }
+
+/* ---- #21 página del jugador: gráfico con canal propio para el rótulo de la línea (ya no pisa las cifras de las últimas barras) y barras que son botones */
+.graf-area, .graf-x { margin-right: 40px; }                      /* canal: coincide con GUT en jugador.js */
+.graf-l { right: -40px; }
+.graf-l span { right: 0; top: -9px; min-width: 34px; text-align: center; }
+button.gb { padding: 0; margin: 0; border: 0; background: transparent; color: inherit; font: inherit; }
+button.gb:focus-visible { outline: 2px solid var(--azul); outline-offset: 2px; z-index: 2; }
+.gb[aria-pressed="true"] i { box-shadow: 0 0 0 2px var(--fondo), 0 0 0 4px var(--texto); }
+.hitc { min-width: 0; }
+.hitc b { font-size: clamp(19px, 6.2vw, 28px); letter-spacing: -.01em; }
+@media (max-width: 640px) { .hitc b { font-size: clamp(17px, 5.1vw, 22px); } }
+.gb-v { text-shadow: 0 0 3px var(--panel), 0 0 3px var(--panel), 0 0 6px var(--panel); }   /* la cifra no queda tachada por la línea punteada */
+.jsel-meta .sem-txt { display: inline-flex; align-items: center; }

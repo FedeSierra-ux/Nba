@@ -74,11 +74,15 @@ var NbaUtil = (function () {
     for (var i = 0; i < CORTO.length; i++) if (CORTO[i][0].test(f)) return decimalAR(f.replace(CORTO[i][0], CORTO[i][1]));
     return decimalAR(f.charAt(0).toUpperCase() + f.slice(1));
   };
+  /* Estados de lesión que vienen en inglés del reporte: se muestran en castellano («Questionable» → «Cuestionable»). */
+  var ESTADO_ES = { 'Out': 'Baja', 'Questionable': 'Cuestionable', 'Doubtful': 'Dudoso', 'Probable': 'Probable', 'Day-To-Day': 'Día a día', 'Suspension': 'Suspendido', 'Suspended': 'Suspendido' };
+  var estadoES = function (e) { return ESTADO_ES[e] || e; };
   var GRAVE = /blowout alto|back-to-back|pocos minutos|no sugerir|mucho más probable|^lesión: (?!Probable)/;
   /* g.est + banderas del grupo + banderas de la línea → [{txt, full, nivel: 'alerta'|'medio'}], graves primero, sin repetir. */
   function etiquetas(g, s) {
     var graves = [], leves = [], vistos = {};
     var poner = function (full, grave) {
+      full = full.replace(/^lesión: (.+)$/, function (m, e) { return 'lesión: ' + estadoES(e); });
       var txt = corto(full); if (vistos[txt]) return; vistos[txt] = 1;
       (grave ? graves : leves).push({ txt: txt, full: decimalAR(full), nivel: grave ? 'alerta' : 'medio' });
     };
@@ -386,7 +390,7 @@ var NbaUtil = (function () {
   }
 
   return { fL: fL, fC: fC, fP: fP, fMonto: fMonto, fmtML: fmtML, leerDecimal: leerDecimal, leerCuota: leerCuota, leerMonto: leerMonto,
-    corto: corto, etiquetas: etiquetas, gkey: gkey, cuotaDe: cuotaDe, nuevaPata: nuevaPata, refrescarPata: refrescarPata, recPaso: recPaso, RANGO: RANGO,
+    corto: corto, estadoES: estadoES, etiquetas: etiquetas, gkey: gkey, cuotaDe: cuotaDe, nuevaPata: nuevaPata, refrescarPata: refrescarPata, recPaso: recPaso, RANGO: RANGO,
     splits: splits, contextoHoy: contextoHoy, tipoMercado: tipoMercado, armarCombinada: armarCombinada,
     CUOTA_MIN: CUOTA_MIN, recLinea: recLinea, filtrarCuotaMin: filtrarCuotaMin, iniciales: iniciales,
     VENTANAS: VENTANAS, esVentana: esVentana, leerVentana: leerVentana, filasTg: filasTg, filasVentana: filasVentana, aciertos: aciertos, aciertosPaso: aciertosPaso,
@@ -581,6 +585,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
   function marcarAcierto() {
     var f = $('#f-acierto'); if (f) f.value = S.acierto;
     $$('#f-acierto-txt').textContent = VENT[S.acierto].corto;
+    if (f) f.setAttribute('aria-label', VENT[S.acierto].corto + ' · columna de acierto: qué partidos mirar');   // empieza con el texto visible («L10»)
   }
   /* Orden: el selector de la barra y los encabezados «Modelo» / «Ventaja» (que también ordenan) quedan en sincronía. */
   function marcarOrden() {
@@ -634,20 +639,20 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     if (!d.partidos.length) { cont.innerHTML = '<div class="vacio">Hoy no hay partidos.</div>'; return; }
     cont.innerHTML = d.partidos.map(function (p) {
       var desc = p.descanso || {}, tags = [], est = estadoDe(p.gid), sp = p.spread == null || !isFinite(+p.spread) ? null : +p.spread;
-      if (sp != null) tags.push('<span class="tag">' + (sp === 0 ? 'Pick\'em' : p.fav ? esc(p.fav) + ' −' + fL(Math.abs(sp)) : 'Spread ' + fL(Math.abs(sp))) + '</span>');
-      else tags.push('<span class="tag medio">Sin spread</span>');
-      if (p.total != null) tags.push('<span class="tag">O/U ' + fL(p.total) + '</span>');
+      if (sp != null) tags.push('<span class="tag">' + (sp === 0 ? '<span lang="en">Pick\'em</span>' : p.fav ? esc(p.fav) + ' −' + fL(Math.abs(sp)) : '<span lang="en">Spread</span> ' + fL(Math.abs(sp))) + '</span>');
+      else tags.push('<span class="tag medio">Sin <span lang="en">spread</span></span>');
+      if (p.total != null) tags.push('<span class="tag"><span lang="en">O/U</span> ' + fL(p.total) + '</span>');
       if (p.ml && p.ml[p.visita] != null) tags.push('<span class="tag" title="Moneyline">ML ' + esc(p.visita) + ' ' + U.fmtML(p.ml[p.visita]) + ' · ' + esc(p.local) + ' ' + U.fmtML(p.ml[p.local]) + '</span>');
       [p.visita, p.local].forEach(function (t) {
         var x = desc[t] || {};
-        if (x.b2b) tags.push('<span class="tag alerta" title="Jugó ayer">' + esc(t) + ' back-to-back</span>');
+        if (x.b2b) tags.push('<span class="tag alerta" title="Jugó ayer">' + esc(t) + ' <span lang="en">back-to-back</span></span>');
         else if (x.tres_en_cuatro) tags.push('<span class="tag medio" title="3er partido en 4 días">' + esc(t) + ' 3 en 4</span>');
       });
       var pb = p.p_blowout == null || !isFinite(+p.p_blowout) ? null : +p.p_blowout, nivel = pb == null ? '' : pb >= .45 ? 'alerta' : pb >= .38 ? 'medio' : 'ok';
       var pct = pb == null ? 0 : Math.max(0, Math.min(100, Math.round(pb * 100)));
       // zonas fijas (verde < 38 %, amarillo 38–45 %, rojo ≥ 45 %): el final del relleno tiene el color del nivel
       var med = pb == null ? '' : '<div class="blowout"><div class="medidor" aria-hidden="true"><i style="width:' + (100 - pct) + '%"></i></div>' +
-        '<span class="tag ' + nivel + '" title="Probabilidad de que el margen final supere 14 puntos (titulares al banco)">Riesgo de blowout ' + pct + '%</span></div>';
+        '<span class="tag ' + nivel + '" title="Probabilidad de que el margen final supere 14 puntos (titulares al banco)">Riesgo de <span lang="en">blowout</span> ' + pct + '%</span></div>';
       var rec1 = p.records && p.records[p.visita] ? ' <small>(' + esc(p.records[p.visita]) + ')</small>' : '';
       var rec2 = p.records && p.records[p.local] ? ' <small>(' + esc(p.records[p.local]) + ')</small>' : '';
       return '<div class="partido' + (p.gid === S.partido ? ' sel' : '') + (est ? ' empezado' : '') + '" data-gid="' + esc(p.gid) + '">' +
@@ -791,7 +796,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     var t = U.etiquetas(g, s);
     if (soloGraves) t = t.filter(function (x) { return x.nivel === 'alerta'; });
     if (max) t = t.slice(0, max);
-    return t.map(function (x) { return '<span class="tag ' + x.nivel + '"' + (x.full !== x.txt ? ' title="' + esc(x.full) + '"' : '') + '>' + esc(x.txt) + '</span>'; }).join('');
+    return t.map(function (x) { return '<span class="tag ' + x.nivel + '"' + (/back-to-back|blowout/i.test(x.txt) ? ' lang="en"' : '') + (x.full !== x.txt ? ' title="' + esc(x.full) + '"' : '') + '>' + esc(x.txt) + '</span>'; }).join('');
   }
   var legDe = function (g) { var k = gkey(g); return S.ticket.find(function (l) { return l.gkey === k; }); };
   /* Foto del jugador (alt vacío: el nombre ya está como texto). Si ya falló una vez, directamente las iniciales. */
@@ -1021,7 +1026,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
       cont.innerHTML = nota + '<p class="nota">Todavía no sumaste patas. Tocá «+ Agregar» en <a href="#/lineas">Líneas</a> o cargá una de las <a href="#/sugeridas">combinadas sugeridas</a>. Vas a ver la cuota y la probabilidad de la combinada a medida que sumás patas.</p>';
       $$('#ticket-resumen').textContent = '—';
       $$('#abrir-ticket').classList.add('vacia');
-      $$('#abrir-ticket').setAttribute('aria-label', 'Mi combinada: vacía');
+      $$('#abrir-ticket').setAttribute('aria-label', 'Combinada 0 — · Mi combinada: vacía');
       if (window.NbaApuestas) window.NbaApuestas.cerrarFormulario();
       return;
     }
@@ -1056,7 +1061,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
       '<button type="button" class="btn" id="t-copiar">Copiar texto</button><button type="button" class="btn btn-peligro" id="t-limpiar">Vaciar</button></div>';
     var res = (c.cuota ? '@' + fC(c.cuota) + ' · ' : '') + fP(c.conj);
     $$('#ticket-resumen').textContent = res;
-    $$('#abrir-ticket').setAttribute('aria-label', 'Mi combinada: ' + S.ticket.length + (S.ticket.length === 1 ? ' pata' : ' patas') + (c.cuota ? ', cuota ' + fC(c.cuota) : '') + ', probabilidad ' + fP(c.conj));
+    $$('#abrir-ticket').setAttribute('aria-label', 'Combinada ' + S.ticket.length + ' ' + res + ' · Mi combinada: ' + S.ticket.length + (S.ticket.length === 1 ? ' pata' : ' patas') + (c.cuota ? ', cuota ' + fC(c.cuota) : '') + ', probabilidad ' + fP(c.conj));
   }
 
   function textoTicket() {
@@ -1163,7 +1168,14 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
   function armar(otra) {
     var res = $$('#armar-res'), op = opcionesArmador(), cu = $('#a-cuota');
     if (cu) cu.setAttribute('aria-invalid', op.T ? 'false' : 'true');
-    var aviso = function (txt, extra) { PROPIA.res = null; res.innerHTML = '<div class="armar-msg" role="status" tabindex="-1">' + txt + (extra || '') + '</div>'; verResultado(); };
+    var alerta = $('#armar-alerta'), plano = function (h) { var d = document.createElement('div'); d.innerHTML = h; return d.textContent; };
+    if (alerta) alerta.textContent = '';
+    var aviso = function (txt, extra) {
+      PROPIA.res = null; res.innerHTML = '<div class="armar-msg" tabindex="-1">' + txt + (extra || '') + '</div>';
+      if (alerta) setTimeout(function () { alerta.textContent = plano(txt); }, 50);   // región role=alert que ya estaba en la página: el lector de pantalla la anuncia al cambiar su texto
+      if (cu && !op.T) cu.setAttribute('aria-describedby', 'armar-alerta'); verResultado();
+    };
+    if (cu && op.T) cu.removeAttribute('aria-describedby');
     if (!op.T) return aviso('Escribí una cuota objetivo válida, por ejemplo <b>3,00</b>.');
     if (!op.colores.length) return aviso('Elegí al menos un color (verde o amarillo).');
     if (!op.tipos.length) return aviso('Elegí al menos un tipo de mercado.');
@@ -1299,6 +1311,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
   function mostrar(v, op) {
     op = op || {};
     if (S.vista && S.vista !== v) S.scroll[S.vista] = window.scrollY;      // recordar dónde quedó la vista que se va
+    var vieneDe = S.vista;
     S.vista = v; if (v !== 'combinada') S.ultimaPrincipal = v; else $$('#aviso-ticket').hidden = true;   // en la combinada se ve la nota del ticket
     document.body.setAttribute('data-seccion', v);
     document.querySelectorAll('.vista').forEach(function (el) { el.hidden = el.getAttribute('data-vista') !== v; });
@@ -1310,7 +1323,15 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     document.title = (v === 'jugador' && S.tituloJugador ? S.tituloJugador : TITULOS[v]) + ' · NBA Semáforo';
     if (window.NbaVivo && S.data) window.NbaVivo.refrescar();
     window.scrollTo(0, S.scroll[v] || 0);                                   // cada pestaña conserva su scroll
-    if (!op.inicial) enfocar(document.getElementById(TITULO_ID[v]));        // al cargar la página no se roba el foco
+    if (!op.inicial) enfocar((vieneDe === 'jugador' && v !== 'jugador' && focoDeVuelta(v)) || document.getElementById(TITULO_ID[v]));   // al cargar la página no se roba el foco
+  }
+  /* Al volver de la página de un jugador, el foco regresa a su enlace en la lista de origen (si está a la vista), no al título. */
+  function focoDeVuelta(v) {
+    var id = S.jugador && S.jugador.id, vista = document.getElementById('vista-' + v);
+    if (id == null || !vista) return null;
+    var re = new RegExp('^#/jugador/' + id + '(\\?|$)'), enl = vista.querySelectorAll('a[href^="#/jugador/"]');
+    for (var i = 0; i < enl.length; i++) if (re.test(enl[i].getAttribute('href')) && enl[i].offsetParent) return enl[i];
+    return null;
   }
 
   /* Pinta lo que la vista necesita la primera vez que se muestra, o si quedó desactualizada mientras estaba oculta. */
@@ -1394,6 +1415,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     });
 
     // Navegación: los enlaces cambian el hash solos; acá solo los casos especiales.
+    $$('#saltar').addEventListener('click', function (e) {         // «Saltar al contenido»: al título de la sección visible
+      e.preventDefault(); var h = document.getElementById(TITULO_ID[S.vista]); if (h) { h.focus(); }
+    });
     $$('#abrir-ticket').addEventListener('click', function (e) {     // escritorio: la combinada ya está a la vista
       if (!esMovil()) { e.preventDefault(); enfocar($('#h-ticket')); }
     });
