@@ -337,3 +337,145 @@ test('buscar_lineas: la fila trae estado_fuente cuando ESPN cambió el estado', 
   assert.ok(fila, JSON.stringify(r).slice(0, 200));
   assert.match(fila.estado_fuente, /ESPN/);
 });
+
+// ------------------------------------------------------------------ v0.12: leer una combinada desde una imagen (API simulada)
+function mundoLec(extra) {
+  const m = mundo();
+  m.grupos.push(
+    grupo(8, 'Jalen Williams', 'OKC', 'CHA', 'g1', 'pts', 20.5, [paso(18.5, 1.5, 0.7, 'verde'), paso(20.5, 1.9, 0.55, 'amarillo')]),
+    grupo(9, 'Jaren Jackson Jr.', 'BOS', 'MIA', 'g2', 'pra', 30.5, [paso(28.5, 1.6, 0.6, 'verde')]),
+    grupo(10, 'Nikola Jokić', 'CHA', 'OKC', 'g1', 'reb', 11.5, [paso(10.5, 1.5, 0.7, 'verde'), paso(12.5, 2.1, 0.45, 'amarillo')]));
+  m.registrarLectura = (l) => { m.lecturas = (m.lecturas || []).concat([l]); };
+  return Object.assign(m, extra || {});
+}
+const leer = (patas, extra) => { const m = mundoLec(); const r = A.crear(m).ejecutar('proponer_patas_leidas', Object.assign({ patas }, extra || {})); return { r, lec: (m.lecturas || [])[0] }; };
+const IMG = { media_type: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==' };
+
+test('proponer_patas_leidas: match exacto, tildes y sufijos, jugador por inicial y mercado con alias', () => {
+  const { r, lec } = leer([
+    { jugador: 'Kenrich Williams', mercado: 'pts', linea: 8.5, lado: 'mas', cuota: 1.9 },
+    { jugador: 'dennis schroder', mercado: 'pa', linea: 8.5, lado: 'mas' },
+    { jugador: 'Jaren Jackson', mercado: 'pra', linea: 28.5, lado: 'mas' },            // el sitio dice «Jaren Jackson Jr.»
+    { jugador: 'Nikola Jokic', mercado: 'rebotes', linea: 10.5, lado: 'mas' },          // sin tilde y con alias del mercado
+    { jugador: 'J. Williams', mercado: 'pts', linea: 20.5, lado: 'mas', partido: 'OKC @ CHA' },
+    { jugador: 'Jugador Triples', mercado: '3pm', linea: 1.5, lado: 'mas' }]);
+  assert.strictEqual(r.ok, true); assert.strictEqual(r.patas_recibidas, 6);
+  assert.deepStrictEqual(lec.patas.map((p) => p.estado), ['ok', 'ok', 'ok', 'ok', 'ok', 'ok']);
+  assert.deepStrictEqual(lec.patas.map((p) => p.g.j), ['Kenrich Williams', 'Dennis Schröder', 'Jaren Jackson Jr.', 'Nikola Jokić', 'Jalen Williams', 'Jugador Triples']);
+  assert.strictEqual(lec.patas[0].s.L, 8.5);
+  assert.strictEqual(lec.patas[5].g.m, 'fg3m');
+  assert.ok(lec.patas[4].info.some((t) => /Jalen Williams/.test(t)), 'avisa cómo interpretó «J. Williams»');
+  assert.strictEqual(lec.validas().length, 6);
+  assert.ok(Math.abs(lec.cuotaSitio() - 1.9 * 1.5 * 1.6 * 1.5 * 1.9 * 1.4) < 1e-9, 'la cuota total sale del sitio');
+});
+test('proponer_patas_leidas: si la línea exacta no está publicada ofrece la más cercana con aviso, y se puede corregir', () => {
+  const { lec } = leer([{ jugador: 'Kenrich Williams', mercado: 'pts', linea: 9.5, lado: 'mas' }]);
+  const p = lec.patas[0];
+  assert.strictEqual(p.estado, 'aviso'); assert.strictEqual(p.s.L, 8.5);
+  assert.match(p.motivos[0], /9,5.*no está publicada.*8,5/);
+  assert.deepStrictEqual(p.lineas.map((x) => x.L), [6.5, 8.5]);
+  lec.elegirLinea(0, 6.5);
+  assert.strictEqual(lec.patas[0].s.L, 6.5); assert.strictEqual(lec.patas[0].estado, 'aviso');
+  assert.strictEqual(lec.cuotaSitio(), 1.35);
+  // empate entre dos líneas: la más baja
+  assert.strictEqual(leer([{ jugador: 'Kenrich Williams', mercado: 'pts', linea: 7.5, lado: 'mas' }]).lec.patas[0].s.L, 6.5);
+});
+test('proponer_patas_leidas: jugador ausente, mercado sin línea, lado «menos», mercado raro y línea ilegible quedan «no se puede seguir» con motivo', () => {
+  const { lec } = leer([
+    { jugador: 'Luka Doncic', mercado: 'pts', linea: 30.5, lado: 'mas' },
+    { jugador: 'Kenrich Williams', mercado: 'ast', linea: 2.5, lado: 'mas' },
+    { jugador: 'Kenrich Williams', mercado: 'pts', linea: 8.5, lado: 'menos' },
+    { jugador: 'Kenrich Williams', mercado: 'otro', linea: 8.5, lado: 'mas' },
+    { jugador: 'Kenrich Williams', mercado: 'pts', lado: 'mas', dudosa: true },
+    { mercado: 'pts', linea: 8.5 }]);
+  assert.deepStrictEqual(lec.patas.map((p) => p.estado), ['no', 'no', 'no', 'no', 'no', 'no']);
+  assert.match(lec.patas[0].motivos[0], /No encontré a «Luka Doncic»/);
+  assert.match(lec.patas[1].motivos[0], /no tiene línea de asistencias/);
+  assert.match(lec.patas[2].motivos[0], /solo maneja «más de»/);
+  assert.match(lec.patas[3].motivos[0], /No reconocí el mercado/);
+  assert.match(lec.patas[4].motivos[0], /No pude leer la línea/);
+  assert.match(lec.patas[5].motivos[0], /nombre del jugador/);
+  assert.strictEqual(lec.validas().length, 0); assert.strictEqual(lec.cuotaSitio(), null);
+});
+test('proponer_patas_leidas: apellido ambiguo se elige a mano (o se desempata con el partido); repetidas y partido en juego', () => {
+  const { lec } = leer([{ jugador: 'Williams', mercado: 'pts', linea: 18.5, lado: 'mas' }]);
+  const p = lec.patas[0];
+  assert.strictEqual(p.estado, 'ambigua'); assert.deepStrictEqual(p.jugadores.map((j) => j.id).sort(), [1, 8]); assert.strictEqual(lec.validas().length, 0);
+  lec.elegirJugador(0, 8);
+  assert.strictEqual(lec.patas[0].estado, 'ok'); assert.strictEqual(lec.patas[0].g.j, 'Jalen Williams'); assert.strictEqual(lec.validas().length, 1);
+  // repetida: la segunda no se carga dos veces
+  const d = leer([{ jugador: 'Kenrich Williams', mercado: 'pts', linea: 8.5 }, { jugador: 'K. Williams', mercado: 'pts', linea: 6.5 }]).lec;
+  assert.deepStrictEqual(d.patas.map((x) => x.ef), ['ok', 'no']); assert.strictEqual(d.patas[1].repetida, true); assert.strictEqual(d.validas().length, 1);
+  // partido ya empezado: se carga igual (para seguirla en vivo) y lo dice
+  const v = leer([{ jugador: 'Jugador En Vivo', mercado: 'pts', linea: 18.5, lado: 'mas' }]).lec.patas[0];
+  assert.strictEqual(v.estado, 'ok'); assert.ok(v.info.some((t) => /ya empezó.*En vivo/.test(t)));
+});
+test('proponer_patas_leidas: cuota de la imagen vs cuota del sitio, cuota total, casa, tope de 12 y entrada vacía', () => {
+  const { lec } = leer([{ jugador: 'Kenrich Williams', mercado: 'pts', linea: 8.5, cuota: 1.5 }], { cuota_total: 1.5, casa: 'Betano', notas: 'x' });
+  assert.deepStrictEqual([lec.patas[0].cuota_imagen, lec.patas[0].cuota_sitio, lec.cuota_total_imagen, lec.casa], [1.5, 1.9, 1.5, 'Betano']);
+  const muchas = Array.from({ length: 15 }, () => ({ jugador: 'Kenrich Williams', mercado: 'pts', linea: 8.5 }));
+  const g = leer(muchas).lec; assert.strictEqual(g.patas.length, 12); assert.strictEqual(g.omitidas, 3);
+  assert.strictEqual(A.crear(mundoLec()).ejecutar('proponer_patas_leidas', { patas: [] }).ok, false);
+  assert.ok(!('proponer_patas_leidas' in {}) && !H().definiciones.some((d) => d.name === 'proponer_patas_leidas'), 'sin imagen no se ofrece la herramienta de lectura');
+  assert.strictEqual(A.DEF_LECTURA.input_schema.properties.patas.items.properties.lado.enum.join(), 'mas,menos');
+});
+
+test('conversar con imagen: la request lleva el bloque de imagen y la herramienta de lectura; la app resuelve contra los datos del sitio', async () => {
+  const llamadas = [];
+  const f = (url, op) => {
+    const b = JSON.parse(op.body); llamadas.push(b);
+    if (llamadas.length === 1) return respuesta(200, { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'tu1', name: 'proponer_patas_leidas', input: {
+      patas: [{ jugador: 'Kenrich Williams', mercado: 'pts', linea: 8.5, lado: 'mas', cuota: 1.9 }, { jugador: 'Luka Doncic', mercado: 'pts', linea: 30.5, lado: 'mas' }], cuota_total: 5.2, casa: 'Betano' } }] });
+    return respuesta(200, { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Leí 2 patas.' }] });
+  };
+  const hist = [], m = mundoLec();
+  const r = await A.conversar({ clave: 'k', fetch: f, modelo: 'claude-opus-5-5' }, hist, 'Esta es mi combinada', m, null, { imagen: IMG });
+  const u = llamadas[0].messages[llamadas[0].messages.length - 1];
+  assert.strictEqual(u.role, 'user');
+  assert.deepStrictEqual(u.content[0], { type: 'image', source: { type: 'base64', media_type: 'image/png', data: IMG.data } });
+  assert.deepStrictEqual(u.content[1], { type: 'text', text: 'Esta es mi combinada' });
+  assert.strictEqual(llamadas[0].tools.length, 8); assert.ok(llamadas[0].tools.some((t) => t.name === 'proponer_patas_leidas'));
+  assert.strictEqual(llamadas[0].model, 'claude-opus-5-5');
+  assert.match(llamadas[0].system[0].text, /TRANSCRIBIR/);
+  assert.match(llamadas[0].system[0].text, /no inventes/);
+  assert.strictEqual(r.lecturas.length, 1);
+  assert.deepStrictEqual(r.lecturas[0].patas.map((p) => p.estado), ['ok', 'no']);
+  assert.strictEqual(r.texto, 'Leí 2 patas.'); assert.deepStrictEqual(r.herramientas, ['proponer_patas_leidas']);
+  // la segunda vuelta lleva el resultado de la herramienta (corto, sin los números del sitio) y sigue con la imagen dentro del turno
+  const tr = JSON.parse(llamadas[1].messages[llamadas[1].messages.length - 1].content[0].content);
+  assert.deepStrictEqual([tr.ok, tr.patas_recibidas], [true, 2]);
+  // el historial NO guarda la imagen: solo el texto, una nota y lo leído
+  const js = JSON.stringify(hist);
+  assert.ok(!js.includes(IMG.data) && !js.includes('base64') && !js.includes('"image"'));
+  assert.strictEqual(hist.length, 2); assert.ok(hist.every((x) => typeof x.content === 'string'));
+  assert.match(hist[0].content, /^Esta es mi combinada\n\[imagen de combinada adjunta; no se guarda\]$/);
+  assert.match(hist[1].content, /Kenrich Williams más de 8.5 pts/);
+  // la pregunta siguiente (sin imagen) viaja como texto plano y con las 7 herramientas de siempre
+  const f2 = (url, op) => { const b = JSON.parse(op.body); llamadas.push(b); return respuesta(200, { stop_reason: 'end_turn', content: [{ type: 'text', text: 'ok' }] }); };
+  await A.conversar({ clave: 'k', fetch: f2 }, hist, 'y ahora?', m);
+  const b3 = llamadas[llamadas.length - 1];
+  assert.strictEqual(b3.tools.length, 7); assert.ok(b3.messages.every((x) => typeof x.content === 'string'));
+});
+test('conversar con imagen: formato inválido o demasiado grande se rechaza antes de llamar; 400/413 de la API con mensajes claros', async () => {
+  let n = 0; const f = () => { n++; return respuesta(200, { stop_reason: 'end_turn', content: [] }); };
+  await assert.rejects(A.conversar({ clave: 'k', fetch: f }, [], 'x', mundoLec(), null, { imagen: { media_type: 'image/bmp', data: 'AAAA' } }), (e) => e.status === 400 && /PNG, JPG, WebP o GIF/.test(e.message));
+  await assert.rejects(A.conversar({ clave: 'k', fetch: f }, [], 'x', mundoLec(), null, { imagen: { media_type: 'image/jpeg', data: 'A'.repeat(A.MAX_B64 + 1) } }), (e) => e.status === 413 && /muy grande/.test(e.message));
+  assert.strictEqual(n, 0, 'no se llama a la API');
+  const hist = [];
+  await assert.rejects(A.conversar({ clave: 'k', fetch: () => respuesta(400, { error: { message: 'messages.0.content.0.image.source.base64: invalid image data' } }) }, hist, 'x', mundoLec(), null, { imagen: IMG }), /no pudo leer la imagen/);
+  await assert.rejects(A.conversar({ clave: 'k', fetch: () => respuesta(413, {}) }, hist, 'x', mundoLec(), null, { imagen: IMG }), /imagen es muy grande/);
+  assert.deepStrictEqual(hist, [], 'si falla, el historial queda como estaba');
+  await assert.rejects(A.conversar({ clave: 'k', fetch: () => respuesta(413, {}) }, [], 'x', mundoLec()), /conversación quedó demasiado larga/);   // sin imagen sigue igual
+});
+test('archivos de imagen: solo PNG/JPEG/WebP/GIF, hasta 10 MB, y se reduce a 1568 px de lado largo', () => {
+  assert.deepStrictEqual(A.TIPOS_IMAGEN, ['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
+  ['image/png', 'image/jpeg', 'image/webp', 'image/gif'].forEach((t) => assert.strictEqual(A.validarArchivoImagen({ type: t, size: 1000 }).ok, true));
+  ['image/bmp', 'application/pdf', 'image/svg+xml', 'text/plain', ''].forEach((t) => assert.strictEqual(A.validarArchivoImagen({ type: t, size: 1000 }).ok, false, t));
+  assert.match(A.validarArchivoImagen({ type: 'image/png', size: 10 * 1024 * 1024 + 1 }).motivo, /10 MB/);
+  assert.strictEqual(A.validarArchivoImagen({ type: 'image/png', size: 10 * 1024 * 1024 }).ok, true);
+  assert.strictEqual(A.validarArchivoImagen({ type: 'image/png', size: 0 }).ok, false);
+  assert.deepStrictEqual(A.planImagen(3136, 1000, 900000), { ancho: 1568, alto: 500, original: false });
+  assert.deepStrictEqual(A.planImagen(800, 3136, 900000), { ancho: 400, alto: 1568, original: false });
+  assert.deepStrictEqual(A.planImagen(600, 400, 50000), { ancho: 600, alto: 400, original: true });        // chica: se manda tal cual
+  assert.strictEqual(A.planImagen(600, 400, 900000).original, false);                                       // entra pero pesa: se recomprime
+});

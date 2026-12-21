@@ -1457,3 +1457,62 @@ button.gb:focus-visible { outline: 2px solid var(--azul); outline-offset: 2px; z
 .confirmar-acc { display: flex; gap: 8px; flex-wrap: wrap; }
 .confirmar-acc .btn { flex: 1 1 90px; min-height: 40px; }
 @media (prefers-reduced-motion: reduce) { .toast-in { animation: none; } }
+
+/* ===== IMG ===== lectura de una combinada desde una imagen (chat de la IA) + estado de cada pata y de la combinada en «En vivo» */
+.ia-form { flex-wrap: wrap; }
+.ia-clip { flex: none; width: 44px; height: 48px; display: grid; place-items: center; border: 1px solid var(--borde-ctl); border-radius: 24px; background: var(--panel2); color: var(--suave); }
+.ia-clip:hover { color: var(--texto); border-color: var(--texto); }
+.ia-clip svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ia-adj { flex: 1 0 100%; display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: var(--panel); border: 1px solid var(--borde2); border-radius: var(--radio); }
+.ia-adj[hidden] { display: none; }
+.ia-adj-img { width: 64px; height: 64px; object-fit: cover; border-radius: var(--radio-s); border: 1px solid var(--borde2); flex: none; background: var(--panel3); }
+.ia-adj-txt { flex: 1; min-width: 0; display: grid; gap: 2px; font-size: var(--fs-sm); }
+.ia-adj-txt small { color: var(--suave); font-size: var(--fs-xs); }
+.ia-adj-priv { color: var(--texto); }
+.ia-quitar { flex: none; min-height: var(--alto-ctl); padding: 0 14px; border: 1px solid var(--borde-ctl); border-radius: var(--radio-s); }
+.ia { position: relative; }
+.ia.ia-arrastre { outline: 2px dashed var(--verde); outline-offset: 4px; border-radius: var(--radio-l); }
+.ia-yo-img { display: block; max-width: min(240px, 100%); max-height: 200px; margin-top: 8px; border-radius: var(--radio-s); border: 1px solid var(--borde2); }
+.ia-aviso-img { margin-top: 6px; }
+
+.img-conf { display: grid; gap: 10px; margin-top: 10px; padding: 12px; background: var(--panel); border: 1px solid var(--borde2); border-radius: var(--radio-l); }
+.img-h { margin: 0; font-size: 12.5px; color: var(--suave); text-transform: uppercase; letter-spacing: .08em; }
+.img-sub, .img-resumen { margin: 0; color: var(--suave); font-size: var(--fs-sm); }
+.img-resumen { color: var(--texto); }
+.img-conf .img-patas { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.img-pata { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 10px; padding: 8px 10px; background: var(--panel2); border: 1px solid var(--borde); border-left: 4px solid var(--borde-ctl); border-radius: var(--radio); }
+.img-pata.img-ok { border-left-color: var(--verde); } .img-pata.img-aviso, .img-pata.img-ambigua { border-left-color: var(--amarillo); } .img-pata.img-no { border-left-color: var(--rojo); }
+.img-ico { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font-size: 13px; font-weight: 800; line-height: 1; margin-top: 1px; }
+.img-ok .img-ico { background: var(--verde); color: #04170c; } .img-aviso .img-ico, .img-ambigua .img-ico { background: var(--amarillo); color: #231a00; } .img-no .img-ico { background: var(--rojo); color: #2a0606; }
+.img-cuerpo { min-width: 0; display: grid; gap: 3px; }
+.img-cuerpo p { margin: 0; }
+.img-tit { line-height: 1.35; overflow-wrap: anywhere; font-size: var(--fs-base); }
+.img-tit small { color: var(--suave); font-size: var(--fs-xs); }
+.img-est { display: inline-block; font-size: 11.5px; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: var(--panel3); color: var(--texto); }
+.img-leido, .img-cuotas, .img-info { font-size: var(--fs-xs); color: var(--suave); }
+.img-cuotas b { color: var(--texto); }
+.img-motivo { font-size: var(--fs-sm); color: var(--texto); }
+.img-no .img-motivo { color: #ffd0d0; }
+.img-sel { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: var(--fs-sm); color: var(--suave); }
+.img-sel select { min-height: var(--alto-ctl); max-width: 100%; padding: 0 10px; background: var(--panel); color: var(--texto); border: 1px solid var(--borde-ctl); border-radius: var(--radio-s); font: inherit; }
+.img-descartada { margin: 0; color: var(--suave); }
+.img-vivo { display: inline-flex; align-items: center; min-height: var(--alto-ctl-l); padding: 0 16px; text-decoration: none; }
+.ia-msg a.img-vivo { color: var(--tinta-acento); }
+
+/* En vivo: estado de cada pata con texto (no solo color) y de la combinada entera */
+.vivo-est { display: inline-block; margin-left: 4px; padding: 0 8px; border-radius: 999px; font-size: 11.5px; font-weight: 700; line-height: 1.7; white-space: nowrap; vertical-align: 1px; background: var(--panel3); color: var(--texto); }
+.vivo-est.ganada { background: color-mix(in srgb, var(--verde) 22%, var(--panel)); color: var(--verde); }
+.vivo-est.perdida { background: color-mix(in srgb, var(--rojo) 22%, var(--panel)); color: var(--rojo); }
+.vivo-est.abierta { background: color-mix(in srgb, var(--azul) 16%, var(--panel)); color: var(--azul); }
+.vivo-estado { display: flex; align-items: center; gap: 10px; margin: 0; padding: 8px 10px; border-radius: var(--radio); border: 1px solid var(--borde2); background: var(--panel2); }
+.vivo-estado > span:last-child { display: grid; line-height: 1.25; }
+.vivo-estado b { font-size: var(--fs-md); } .vivo-estado small { color: var(--suave); font-size: var(--fs-xs); }
+.vivo-estado-ico { display: inline-grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 50%; font-weight: 800; background: var(--verde); color: #04170c; }
+.vivo-estado-verde { border-color: var(--verde); background: color-mix(in srgb, var(--verde) 10%, var(--panel)); }
+.vivo-estado-cumplida { border-color: var(--verde); background: color-mix(in srgb, var(--verde) 18%, var(--panel)); }
+.vivo-estado-fallada { border-color: var(--rojo); background: color-mix(in srgb, var(--rojo) 12%, var(--panel)); }
+.vivo-estado-fallada .vivo-estado-ico { background: var(--rojo); color: #2a0606; }
+.vivo-estado-anulada .vivo-estado-ico { background: transparent; color: var(--suave); border: 1px dashed var(--suave); }
+@media (forced-colors: active) {
+  .ia-clip, .ia-adj, .img-conf, .img-pata, .img-est, .vivo-est, .vivo-estado, .img-ico, .vivo-estado-ico { border: 1px solid CanvasText; forced-color-adjust: none; background: Canvas; color: CanvasText; }
+}

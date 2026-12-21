@@ -1842,6 +1842,251 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     await q.close();
   });
 
+  // ---------------------------------------------------------------------- v0.12: leer una combinada desde una imagen (API de Anthropic simulada)
+  const zlib = require('node:zlib');
+  const crcT = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc32 = (b) => { let c = 0xffffffff; for (const x of b) c = crcT[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const trozo = (t, d) => { const l = Buffer.alloc(4); l.writeUInt32BE(d.length); const td = Buffer.concat([Buffer.from(t), d]), c = Buffer.alloc(4); c.writeUInt32BE(crc32(td)); return Buffer.concat([l, td, c]); };
+  // PNG de w×h generado acá mismo (degradé), sin depender de archivos
+  const pngGenerado = (w, h) => {
+    const fila = Buffer.alloc(1 + w * 3), crudo = Buffer.alloc((1 + w * 3) * h);
+    for (let y = 0; y < h; y++) { fila[0] = 0; for (let x = 0; x < w; x++) { fila[1 + x * 3] = (x * 255 / w) | 0; fila[2 + x * 3] = (y * 255 / h) | 0; fila[3 + x * 3] = 120; } fila.copy(crudo, y * fila.length); }
+    const ih = Buffer.alloc(13); ih.writeUInt32BE(w, 0); ih.writeUInt32BE(h, 4); ih[8] = 8; ih[9] = 2;
+    return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), trozo('IHDR', ih), trozo('IDAT', zlib.deflateSync(crudo)), trozo('IEND', Buffer.alloc(0))]);
+  };
+  const IMG_CHICA = pngGenerado(120, 80), IMG_GRANDE = pngGenerado(2400, 1200);
+  const CL_IA = 'nba_semaforo_ia_v1';
+
+  /* La API simulada: 1.ª vuelta con imagen → proponer_patas_leidas; 2.ª → texto corto; sin imagen → texto. Guarda cada request para revisarla. */
+  async function apiImagen(q, patas, extra, estado) {
+    const reqs = [];
+    await q.route('https://api.anthropic.com/v1/messages', async (route) => {
+      const body = JSON.parse(route.request().postData()); reqs.push(body);
+      const cors = { 'access-control-allow-origin': '*' }, u = body.messages[body.messages.length - 1];
+      const ok = (json) => route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify(json) });
+      if (estado && estado.status) return route.fulfill({ status: estado.status, headers: cors, contentType: 'application/json', body: JSON.stringify({ error: { message: estado.msg || 'x' } }) });
+      if (typeof u.content === 'string') return ok({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'Dale, seguimos.' }] });
+      if (u.content[0].type === 'image') return ok({ stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'tu_img', name: 'proponer_patas_leidas', input: Object.assign({ patas }, extra || {}) }] });
+      return ok({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'Leí tu combinada: revisá los datos y confirmá.' }] });
+    });
+    return reqs;
+  }
+  const guardarClave = async (q) => { await q.fill('#ia-k', 'sk-ant-api03-CLAVEDEPRUEBA0001'); await q.click('#ia-guardar'); };
+
+  await paso('móvil: IA con imagen: adjuntar, vista previa, quitar, formatos y tamaños inválidos, pegar y arrastrar; sin clave pide la clave; nada se guarda', async () => {
+    const q = await nuevaPagina(movil, errores, 'móvil-ia-img');
+    const reqs = await apiImagen(q, [{ jugador: 'Nadie Conocido', mercado: 'pts', linea: 10.5, lado: 'mas' }]);
+    await ir(q, '#/asistente'); await q.evaluate(() => { localStorage.clear(); sessionStorage.clear(); }); await ir(q, '#/asistente');
+    assert.strictEqual(await q.getAttribute('#ia-adjuntar', 'aria-label'), 'Adjuntar una imagen de tu combinada');
+    assert.strictEqual(await q.getAttribute('#ia-archivo', 'accept'), 'image/png,image/jpeg,image/webp,image/gif');
+    await q.click('#ia-adjuntar'); await esperar(q);
+    assert.match(await q.textContent('.ia-msg.error'), /pegá tu clave/, 'sin clave, el clip da el mismo aviso que el chat');
+    await q.setInputFiles('#ia-archivo', { name: 'a.png', mimeType: 'image/png', buffer: IMG_CHICA }); await esperar(q, 200);
+    assert.strictEqual(await q.locator('.ia-adj-img').count(), 0, 'sin clave no se adjunta nada');
+    assert.strictEqual(reqs.length, 0);
+    await guardarClave(q);
+    // formato que no sirve y archivo demasiado pesado: se rechazan antes de procesarlos
+    await q.setInputFiles('#ia-archivo', { name: 'nota.txt', mimeType: 'text/plain', buffer: Buffer.from('hola') }); await esperar(q, 200);
+    assert.match(await q.locator('.ia-msg.error').last().textContent(), /formato no sirve.*PNG, JPG, WebP o GIF/);
+    await q.setInputFiles('#ia-archivo', { name: 'doc.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>') }); await esperar(q, 200);
+    assert.match(await q.locator('.ia-msg.error').last().textContent(), /formato no sirve/);
+    await q.setInputFiles('#ia-archivo', { name: 'enorme.png', mimeType: 'image/png', buffer: Buffer.alloc(10 * 1024 * 1024 + 10) }); await esperar(q, 200);
+    assert.match(await q.locator('.ia-msg.error').last().textContent(), /más de 10 MB/);
+    assert.strictEqual(await q.locator('.ia-adj-img').count(), 0);
+    // imagen válida: vista previa con aviso de privacidad y botón quitar
+    await q.setInputFiles('#ia-archivo', { name: 'combinada.png', mimeType: 'image/png', buffer: IMG_CHICA }); await q.waitForSelector('.ia-adj-img');
+    assert.match(await q.textContent('#ia-adj'), /La imagen se envía a Anthropic con tu clave; no se guarda en esta página/);
+    assert.match(await q.getAttribute('.ia-adj-img', 'alt'), /Vista previa/);
+    await captura(q, 'm-ia-imagen-adjunta'); await sinScrollHorizontal(q, 'IA con imagen adjunta');
+    await q.click('#ia-quitar-img'); await esperar(q, 100);
+    assert.strictEqual(await q.isVisible('#ia-adj'), false); assert.strictEqual(await q.evaluate(() => document.activeElement.id), 'ia-txt');
+    // pegar (Ctrl+V) y arrastrar y soltar usan el mismo camino
+    await q.evaluate(async (b64) => {
+      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), dt = new DataTransfer();
+      dt.items.add(new File([bytes], 'pegada.png', { type: 'image/png' }));
+      document.querySelector('#ia-txt').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    }, IMG_CHICA.toString('base64'));
+    await q.waitForSelector('.ia-adj-img'); await q.click('#ia-quitar-img');
+    await q.evaluate(async (b64) => {
+      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), dt = new DataTransfer();
+      dt.items.add(new File([bytes], 'soltada.png', { type: 'image/png' }));
+      document.querySelector('#ia').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+    }, IMG_CHICA.toString('base64'));
+    await q.waitForSelector('.ia-adj-img');
+    // enviar sin texto: la imagen grande se reduce (≤ 1568 px, JPEG) antes de salir; la imagen no queda en localStorage/sessionStorage ni en el historial
+    await q.click('#ia-quitar-img');
+    await q.setInputFiles('#ia-archivo', { name: 'grande.png', mimeType: 'image/png', buffer: IMG_GRANDE }); await q.waitForSelector('.ia-adj-img');
+    await q.click('#ia-enviar'); await q.waitForSelector('.img-conf');
+    const b = reqs[0], bloque = b.messages[b.messages.length - 1].content[0];
+    assert.strictEqual(bloque.type, 'image'); assert.strictEqual(bloque.source.type, 'base64'); assert.strictEqual(bloque.source.media_type, 'image/jpeg', 'la grande se recomprime a JPEG');
+    const dim = await q.evaluate((d) => new Promise((ok) => { const i = new Image(); i.onload = () => ok([i.naturalWidth, i.naturalHeight]); i.src = 'data:image/jpeg;base64,' + d; }), bloque.source.data);
+    assert.deepStrictEqual(dim, [1568, 784], 'lado largo reducido a 1568 px');
+    assert.ok(bloque.source.data.length < 200000, 'pesa poco: ' + bloque.source.data.length);
+    assert.strictEqual(b.messages[b.messages.length - 1].content[1].text, 'Leé la combinada de esta imagen.');
+    assert.ok(b.tools.some((t) => t.name === 'proponer_patas_leidas'));
+    assert.strictEqual(await q.isVisible('#ia-adj'), false, 'al enviar se limpia el adjunto');
+    const guardado = await q.evaluate(() => JSON.stringify([localStorage, sessionStorage].map((s) => Object.keys(s).map((k) => k + '=' + s.getItem(k)))));
+    assert.ok(!/base64|iVBOR|\/9j\//.test(guardado), 'la imagen no se guarda en el navegador');
+    // todas las patas sin resolver: no hay nada para cargar, solo «Descartar»
+    assert.match(await q.textContent('.img-conf .img-resumen'), /No pude encontrar ninguna/);
+    assert.strictEqual(await q.locator('.img-conf .cx').count(), 0);
+    assert.match(await q.textContent('.img-conf .img-pata'), /No se puede seguir.*No encontré a «Nadie Conocido»/);
+    await q.click('.img-conf [data-img-descartar]'); await esperar(q, 100);
+    assert.match(await q.textContent('.img-conf'), /Descartaste esta lectura/);
+    // la pregunta siguiente no lleva la imagen
+    await q.fill('#ia-txt', 'y ahora?'); await q.press('#ia-txt', 'Enter'); await q.waitForFunction(() => /Dale, seguimos/.test(document.querySelector('#ia-chat').textContent));
+    const ult = reqs[reqs.length - 1];
+    assert.ok(!JSON.stringify(ult).includes('"image"') && !JSON.stringify(ult).includes(bloque.source.data.slice(0, 60)), 'el historial no reenvía la imagen');
+    assert.ok(ult.messages.every((m) => typeof m.content === 'string'));
+    assert.strictEqual(ult.tools.length, 7);
+    await q.close();
+  });
+
+  await paso('móvil: IA con imagen: errores de la API (400 imagen inválida, 413) con mensajes claros', async () => {
+    const q = await nuevaPagina(movil, errores, 'móvil-ia-img-err');
+    let estadoApi = { status: 400, msg: 'messages.0.content.0.image.source.base64: invalid image data' };
+    await apiImagen(q, [], null, estadoApi);
+    await ir(q, '#/asistente'); await q.evaluate(([k, v]) => { localStorage.clear(); localStorage.setItem(k, v); }, [CL_IA, JSON.stringify({ clave: 'sk-ant-api03-CLAVEDEPRUEBA0001', modelo: 'claude-opus-5-5', recordar: true })]); await ir(q, '#/asistente');
+    await q.setInputFiles('#ia-archivo', { name: 'x.png', mimeType: 'image/png', buffer: IMG_CHICA }); await q.waitForSelector('.ia-adj-img');
+    await q.click('#ia-enviar'); await q.waitForSelector('.ia-msg.error');
+    assert.match(await q.textContent('.ia-msg.error'), /no pudo leer la imagen/);
+    estadoApi.status = 413; estadoApi.msg = 'request too large';
+    await q.setInputFiles('#ia-archivo', { name: 'x.png', mimeType: 'image/png', buffer: IMG_CHICA }); await q.waitForSelector('.ia-adj-img');
+    await q.click('#ia-enviar'); await q.waitForFunction(() => document.querySelectorAll('.ia-msg.error').length === 2);
+    assert.match(await q.locator('.ia-msg.error').last().textContent(), /imagen es muy grande/);
+    // el navegador registra como «console error» los 400 y 413 que simulamos a propósito: se sacan de la lista (los demás errores sí cuentan)
+    for (let i = errores.length - 1; i >= 0; i--) if (/^móvil-ia-img-err console: Failed to load resource: the server responded with a status of (400|413)/.test(errores[i])) errores.splice(i, 1);
+    await q.evaluate(() => localStorage.clear()); await q.close();
+  });
+
+  await paso('móvil: IA con imagen: confirmación de lo leído (✓ ⚠ ✕), corregir línea y jugador, cargar en Mi combinada y seguirla en vivo con ESPN (Cumplida ✓ / Va verde / Fallada)', async () => {
+    const d = clon(), P = d.partidos[0]; P.estado = 2;
+    const conL = (g) => g.pasos.find((s) => s.L >= 6 && s.cu);
+    const local = GRUPOS.find((g) => g.gid === P.gid && g.m === 'pts' && g.eq === P.local && conL(g));
+    const visita = GRUPOS.find((g) => g.gid === P.gid && g.m === 'pts' && g.eq === P.visita && conL(g));
+    const otro = GRUPOS.find((g) => g.gid === P.gid && g.m === 'reb' && g.id !== local.id && g.id !== visita.id);
+    const sL = conL(local), sV = conL(visita), sO = otro.pasos[0];
+    const q = await nuevaPagina(movil, errores, 'móvil-ia-img-vivo');
+    const patas = [
+      { jugador: local.j.normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase(), mercado: 'pts', linea: sL.L, lado: 'mas', cuota: +(sL.cu + 0.2).toFixed(2), partido: P.visita + ' @ ' + P.local },   // otro formato de nombre y otra cuota
+      { jugador: visita.j, mercado: 'puntos', linea: sV.L, lado: 'mas', cuota: sV.cu },
+      { jugador: otro.j, mercado: 'reb', linea: sO.L + 0.25, lado: 'mas' },                                       // línea que el sitio no publica: la más cercana
+      { jugador: 'Jugador Que No Juega Hoy', mercado: 'ast', linea: 4.5, lado: 'mas' },                           // no está en los datos
+      { jugador: local.j, mercado: 'pts', linea: sL.L, lado: 'menos' }];                                          // «menos de»: no se puede seguir
+    const reqs = await apiImagen(q, patas, { cuota_total: 9.99, casa: 'Betano' });
+    await q.route('**/data/hoy.json', (r) => r.fulfill({ json: d }));
+    const fx = espnEstado('in'), comp = fx.header.competitions[0];
+    const idCasa = comp.competitors.find((c) => c.homeAway === 'home').team.id;
+    const caja = (lado) => fx.boxscore.players.find((t) => (t.team.id === idCasa) === (lado === 'home')).statistics[0];
+    const ponerJug = (lado, nombre, pts, min, pf) => { const a = caja(lado).athletes[0]; a.athlete.displayName = nombre; a.stats[0] = String(min); a.stats[1] = String(pts); a.stats[12] = String(pf); };
+    ponerJug('home', local.j, Math.floor(sL.L) + 3, 25, 2);
+    ponerJug('away', visita.j, Math.floor(sV.L) - 3, 21, 3);
+    let respuesta = fx, pedidos = 0;
+    await q.route(ESPN, (r) => { pedidos++; assert.ok(r.request().url().endsWith('event=' + P.espn), r.request().url()); r.fulfill({ json: respuesta }); });
+    await q.goto(BASE + 'data/hoy.json');
+    await q.evaluate(([k, v]) => { localStorage.clear(); localStorage.setItem(k, v); }, [CL_IA, JSON.stringify({ clave: 'sk-ant-api03-CLAVEDEPRUEBA0001', modelo: 'claude-opus-5-5', recordar: true })]);
+    await ir(q, '#/asistente');
+    await q.setInputFiles('#ia-archivo', { name: 'betano.png', mimeType: 'image/png', buffer: IMG_CHICA }); await q.waitForSelector('.ia-adj-img');
+    await q.fill('#ia-txt', 'Esta es mi combinada, ¿va verde?'); await captura(q, 'm-ia-imagen-lista');
+    await q.press('#ia-txt', 'Enter'); await q.waitForSelector('.img-conf .cx');
+    assert.strictEqual(reqs.length, 2); assert.match(await q.textContent('.ia-msg.ia:last-of-type'), /Leí tu combinada/);
+    assert.strictEqual(await q.locator('.ia-msg.yo .ia-yo-img').count(), 1, 'el mensaje del usuario muestra la imagen adjunta');
+    const filas = await q.$$eval('.img-conf .img-pata', (l) => l.map((x) => ({ cls: x.className, txt: x.textContent.replace(/\s+/g, ' ') })));
+    assert.deepStrictEqual(filas.map((f) => f.cls.replace('img-pata ', '')), ['img-ok', 'img-ok', 'img-aviso', 'img-no', 'img-no']);
+    assert.match(filas[0].txt, /✓\s*Encontrada/); assert.match(filas[0].txt, new RegExp(local.j.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+    assert.match(filas[0].txt, /Cuota del sitio: @\d.*en tu imagen: @\d.*distinta/, 'compara la cuota del sitio con la de la imagen');
+    assert.match(filas[2].txt, /⚠\s*Línea más cercana.*no está publicada hoy/);
+    assert.match(filas[3].txt, /✕\s*No se puede seguir.*No encontré a «Jugador Que No Juega Hoy»/);
+    assert.match(filas[4].txt, /✕\s*No se puede seguir.*solo maneja «más de»/);
+    assert.match(await q.textContent('.img-conf .img-sub'), /5 patas leídas · Betano · cuota de tu imagen: @9,99/);
+    assert.match(await q.textContent('.img-conf .img-resumen'), /Se van a cargar 3 de 5 patas/);
+    assert.strictEqual(await q.locator('.img-conf .cx-pata').count(), 3, 'la tarjeta compartida muestra solo las patas válidas');
+    assert.strictEqual(await q.locator('.img-conf [data-accion="cargar"]').textContent(), 'Cargar en Mi combinada (3 de 5)');
+    // corregir la línea de la tercera con el selector: la tarjeta se rehace con la línea elegida
+    const opciones = await q.$$eval('.img-conf [data-linea="2"] option', (o) => o.map((x) => +x.value));
+    assert.ok(opciones.includes(sO.L) && opciones.length === U.escalera(otro).length);
+    const actualL = +(await q.inputValue('.img-conf [data-linea="2"]')), otraL = opciones.find((L) => L !== actualL);
+    if (otraL != null) {
+      await q.selectOption('.img-conf [data-linea="2"]', String(otraL)); await esperar(q, 100);
+      assert.strictEqual(await q.locator('.img-conf .cx-pata').count(), 3); assert.strictEqual(+(await q.inputValue('.img-conf [data-linea="2"]')), otraL);
+      await q.selectOption('.img-conf [data-linea="2"]', String(actualL)); await esperar(q, 100);
+    }
+    await q.evaluate(() => document.querySelector('.img-conf').scrollIntoView({ block: 'start' })); await captura(q, 'm-ia-confirmacion'); await sinScrollHorizontal(q, 'confirmación de la imagen');
+    if (SHOTS) await q.locator('.img-conf').screenshot({ path: path.join(SHOTS, 'm-ia-confirmacion-completa.png') });
+    // cargar: va a Mi combinada con las 3 válidas; el chat lo dice y ofrece el seguimiento en vivo
+    await q.click('.img-conf [data-accion="cargar"]'); await q.waitForSelector('#ticket-cuerpo .cx-pata'); await esperar(q, 200);
+    assert.strictEqual((await st(q)).hash, '#/combinada');
+    const tk = await ticketGuardado(q);
+    assert.strictEqual(tk.legs.length, 3);
+    assert.deepStrictEqual(tk.legs.map((l) => l.id).sort(), [local.id, visita.id, otro.id].sort());
+    assert.ok(tk.legs.every((l) => l.gid === P.gid && typeof l.loc === 'boolean' && l.lado === 'mas'), 'cada pata trae partido y local para el panel En vivo');
+    await q.waitForSelector('#vivo:not([hidden]) .vivo-pata');
+    assert.ok(pedidos >= 1 && /^https:\/\/site\.api\.espn\.com/.test('https://site.api.espn.com'), 'consulta el resumen de ESPN del partido en juego');
+    const vivo = () => q.$$eval('#vivo .vivo-pata', (l) => l.map((x) => ({ cls: x.className, txt: x.textContent.replace(/\s+/g, ' ') })));
+    const dePata = (v, j) => v.find((f) => f.txt.includes(j));
+    let v = await vivo();
+    assert.match(dePata(v, local.j).txt, /Cumplida ✓/, 'ya superó la línea (el partido sigue): Cumplida'); assert.match(dePata(v, local.j).cls, /ganada/);
+    assert.match(dePata(v, visita.j).txt, /En juego/); assert.match(dePata(v, visita.j).txt, /le faltan 4/);
+    assert.match(dePata(v, otro.j).txt, /sin datos en vivo/);
+    assert.match(await q.textContent('#vivo .vivo-estado'), /Tu combinada: Va verde.*1 de 3 patas cumplidas · 2 pendientes/);
+    assert.match(await q.getAttribute('#vivo .vivo-estado', 'class'), /vivo-estado-verde/);
+    await sinScrollHorizontal(q, 'En vivo desde la imagen'); await q.evaluate(() => document.querySelector('#vivo').scrollIntoView({ block: 'start' })); await captura(q, 'm-ia-vivo-va-verde');
+    // el mensaje del chat con el enlace al seguimiento
+    await q.click('#nav-secciones a[data-vista="mas"]'); await q.click('#vista-mas a[href="#/asistente"]'); await esperar(q, 200);
+    assert.match(await q.textContent('.ia-msg.ia:last-of-type'), /Cargué 3 de 5 patas en Mi combinada/);
+    assert.match(await q.textContent('.ia-msg.ia:last-of-type'), /No se cargó/);
+    assert.strictEqual(await q.getAttribute('.ia-msg.ia:last-of-type a.img-vivo', 'href'), '#/combinada');
+    assert.match(await q.textContent('.ia-msg.ia:last-of-type a.img-vivo'), /Ver el seguimiento en vivo/);
+    // terminó el partido y el visitante no llegó: la pata queda «No cumplida ✗» y la combinada «Fallada»
+    respuesta = espnEstado('post'); respuesta.boxscore = fx.boxscore;
+    await q.click('.img-vivo'); await q.waitForSelector('#vivo .vivo-pata'); await q.click('#vivo [data-vivo-act]'); await q.waitForFunction(() => /Terminados/.test(document.querySelector('#h-vivo').textContent));
+    v = await vivo();
+    assert.match(dePata(v, visita.j).txt, /No cumplida ✗/); assert.match(dePata(v, visita.j).cls, /perdida/); assert.match(dePata(v, visita.j).txt, /no llegó/);
+    assert.match(dePata(v, local.j).txt, /Cumplida ✓/);
+    assert.match(await q.textContent('#vivo .vivo-estado'), /Tu combinada: Fallada.*1 no cumplida/);
+    assert.match(await q.getAttribute('#vivo .vivo-estado', 'class'), /vivo-estado-fallada/);
+    await q.evaluate(() => document.querySelector('#vivo').scrollIntoView({ block: 'start' })); await captura(q, 'm-ia-vivo-fallada');
+    // todas cumplidas: «Cumplida»
+    ponerJug('away', visita.j, Math.floor(sV.L) + 2, 30, 3);
+    respuesta = espnEstado('post'); respuesta.boxscore = fx.boxscore;
+    await q.evaluate(([k, v2]) => { localStorage.setItem(k, v2); }, [CL_TICKET, JSON.stringify({ fecha: DATOS.fecha, legs: tk.legs.filter((l) => l.id !== otro.id), stake: 1000 })]);
+    await ir(q, '#/combinada'); await q.waitForSelector('#vivo:not([hidden]) .vivo-estado');
+    assert.match(await q.textContent('#vivo .vivo-estado'), /Tu combinada: Cumplida.*2 de 2 patas cumplidas/);
+    assert.match(await q.getAttribute('#vivo .vivo-estado', 'class'), /vivo-estado-cumplida/);
+    await q.evaluate(() => localStorage.clear()); await q.close();
+  });
+
+  await paso('escritorio: IA con imagen: captura del chat con la imagen adjunta y de la tarjeta de confirmación', async () => {
+    const q = await nuevaPagina(escritorio, errores, 'escritorio-ia-img');
+    const gs = distintos(MULTI()).slice(0, 3);
+    const patas = gs.map((g) => ({ jugador: g.j, mercado: g.m, linea: U.escalera(g)[0].L, lado: 'mas', cuota: U.escalera(g)[0].cu }));
+    // un apellido compartido por dos jugadores de hoy (si lo hay): se elige a mano con el selector
+    const norm = (t) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z ]/g, '').replace(/\b(jr|sr|ii|iii|iv)\b/g, '').trim();
+    const apellidos = {}; GRUPOS.filter((g) => !g.per).forEach((g) => { const ap = norm(g.j).split(/\s+/).pop(); (apellidos[ap] = apellidos[ap] || new Map()).set(g.id, g); });
+    const comp = Object.entries(apellidos).find(([, m]) => m.size >= 2 && [...m.values()].some((g) => GRUPOS.some((x) => x.id === g.id && x.m === 'pts' && !x.per) && !gs.some((y) => y.id === g.id)));
+    const pts = comp && [...comp[1].values()].map((g) => GRUPOS.find((x) => x.id === g.id && x.m === 'pts' && !x.per)).filter(Boolean).find((g) => !gs.some((y) => y.id === g.id));
+    if (comp && pts) patas.push({ jugador: comp[0].toUpperCase(), mercado: 'pts', linea: U.escalera(pts)[0].L, lado: 'mas' });
+    await apiImagen(q, patas, { casa: 'Betano' });
+    await ir(q, '#/asistente'); await q.evaluate(([k, v]) => { localStorage.clear(); localStorage.setItem(k, v); }, [CL_IA, JSON.stringify({ clave: 'sk-ant-api03-CLAVEDEPRUEBA0001', modelo: 'claude-opus-5-5', recordar: true })]); await ir(q, '#/asistente');
+    await q.setInputFiles('#ia-archivo', { name: 'betano.png', mimeType: 'image/png', buffer: IMG_CHICA }); await q.waitForSelector('.ia-adj-img');
+    await captura(q, 'd-ia-imagen-adjunta');
+    await q.click('#ia-enviar'); await q.waitForSelector('.img-conf .cx');
+    assert.strictEqual(await q.locator('.img-conf .img-ok').count(), 3);
+    assert.strictEqual(await q.locator('.img-conf .cx-pata').count(), 3);
+    if (comp && pts) {
+      assert.strictEqual(await q.locator('.img-conf .img-ambigua').count(), 1);
+      assert.match(await q.textContent('.img-conf .img-ambigua'), /Elegí el jugador.*varios jugadores que coinciden/);
+      await q.selectOption('.img-conf [data-jug]', String(pts.id)); await esperar(q, 100);
+      assert.strictEqual(await q.locator('.img-conf .img-ok').count(), 4, 'al elegir el jugador la pata queda encontrada');
+      assert.strictEqual(await q.locator('.img-conf .cx-pata').count(), 4, 'y la tarjeta la suma');
+    }
+    await q.evaluate(() => document.querySelector('.img-conf').scrollIntoView({ block: 'start' })); await captura(q, 'd-ia-confirmacion');
+    await q.click('.img-conf [data-accion="descartar"]'); await esperar(q, 100);
+    assert.match(await q.textContent('.img-conf'), /Descartaste esta lectura/);
+    assert.strictEqual((await ticketGuardado(q)), null, 'descartar no carga nada');
+    await q.evaluate(() => localStorage.clear()); await q.close();
+  });
+
   await paso('móvil: la IA (API simulada): clave, herramientas, respuesta segura, tarjeta de combinada y «Cargar en mi combinada»', async () => {
     const q = await nuevaPagina(movil, errores, 'móvil-ia');
     const llamadas = [];
