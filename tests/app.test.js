@@ -486,3 +486,62 @@ test('escalera y totales viven en NbaUtil: la barra solo usa pasos con cuota y l
   assert.deepStrictEqual(U.escalera(null), []);
   assert.deepStrictEqual(U.totales([]), { cuota: null, p: null, indep: null, corr: 0, uno: null });
 });
+
+// ----------------------------------------------------------------- «Mis filtros» de Líneas (filtros.js usa estas funciones puras)
+const CRIT = (o) => Object.assign({ minP: 0.65, colores: ['verde'], grupo: 'pts', mercado: '', soloCompleto: true, ocultarBajas: true, orden: 'p', acierto: 't' }, o);
+
+test('filtros guardados: criterios válidos se normalizan y los inválidos se descartan', () => {
+  assert.deepStrictEqual(U.leerCriterios(CRIT({ colores: ['rojo', 'verde', 'verde', 'azul'] })).colores, ['verde', 'rojo'], 'sin repetidos ni colores raros, en orden de semáforo');
+  assert.strictEqual(U.leerCriterios(CRIT({ minP: 'rec' })).minP, 'rec');
+  assert.strictEqual(U.leerCriterios(CRIT({ mercado: 'fg3m' })).mercado, 'fg3m');
+  assert.strictEqual(U.leerCriterios(CRIT({ mercado: undefined })).mercado, '');
+  [null, 3, 'x', [], CRIT({ minP: 0.5 }), CRIT({ minP: '0.65' }), CRIT({ grupo: 'nada' }), CRIT({ orden: 'x' }), CRIT({ acierto: 'r10' }), CRIT({ colores: 'verde' }),
+    CRIT({ mercado: '<img src=x>' }), CRIT({ mercado: 5 })].forEach((c) => assert.strictEqual(U.leerCriterios(c), null, JSON.stringify(c)));
+  assert.strictEqual(U.leerCriterios(CRIT({ soloCompleto: 'si' })).soloCompleto, false);
+  assert.ok(U.mismosCriterios(CRIT(), CRIT({ colores: ['verde', 'verde'] })));
+  assert.ok(!U.mismosCriterios(CRIT(), CRIT({ orden: 'edge' })));
+  assert.ok(!U.mismosCriterios(CRIT(), null));
+});
+
+test('filtros guardados: localStorage corrupto o de otra versión no rompe nada y se queda con lo válido (tope de 8)', () => {
+  [undefined, null, 'no es json', 5, [], {}, { v: 2, filtros: [] }, { v: 1, filtros: 'x' }, { v: 1, filtros: [null, 3, 'a', {}, { id: 'f1', nombre: '', f: CRIT() }, { id: '<b>', nombre: 'x', f: CRIT() }, { id: 'f2', nombre: 'x', f: { minP: 9 } }] }]
+    .forEach((x) => assert.deepStrictEqual(U.leerFiltrosGuardados(x), [], JSON.stringify(x)));
+  const buenos = Array.from({ length: 12 }, (_, i) => ({ id: 'f' + (i + 1), nombre: 'Filtro ' + (i + 1), f: CRIT() }));
+  const l = U.leerFiltrosGuardados({ v: 1, filtros: [buenos[0], buenos[0], { id: 'f9', nombre: 'FILTRO 1', f: CRIT() }].concat(buenos.slice(1)) });
+  assert.strictEqual(l.length, U.FILTROS_MAX); assert.strictEqual(U.FILTROS_MAX, 8);
+  assert.deepStrictEqual(l.map((x) => x.id), ['f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7', 'f8'], 'sin ids ni nombres repetidos (sin distinguir mayúsculas)');
+  assert.deepStrictEqual(U.leerFiltrosGuardados(JSON.parse(JSON.stringify(U.serializarFiltros(l)))), l, 'ida y vuelta por JSON');
+  assert.strictEqual(U.serializarFiltros(l).v, 1);
+});
+
+test('filtros guardados: guardar (nuevo, actualizar por nombre, tope), renombrar, borrar y deshacer', () => {
+  assert.strictEqual(U.nombreFiltro('  Mis   \t verdes \n'), 'Mis verdes');
+  assert.strictEqual(U.nombreFiltro('x'.repeat(40)).length, U.NOMBRE_FILTRO_MAX);
+  assert.strictEqual(U.nombreFiltro(null), '');
+  let r = U.guardarFiltro([], '  Verdes  ', CRIT());
+  assert.strictEqual(r.estado, 'nuevo'); assert.deepStrictEqual(r.lista.map((x) => [x.id, x.nombre]), [['f1', 'Verdes']]);
+  const l1 = r.lista;
+  r = U.guardarFiltro(l1, 'verdes', CRIT({ orden: 'edge' }));
+  assert.strictEqual(r.estado, 'actualizado'); assert.strictEqual(r.lista.length, 1); assert.strictEqual(r.lista[0].id, 'f1'); assert.strictEqual(r.lista[0].f.orden, 'edge');
+  assert.strictEqual(l1[0].f.orden, 'p', 'no modifica la lista que recibe');
+  assert.strictEqual(U.guardarFiltro(l1, '   ', CRIT()).estado, 'sin-nombre');
+  assert.strictEqual(U.guardarFiltro(l1, 'otro', { minP: 3 }).estado, 'invalido');
+  let l = l1; for (let i = 2; i <= 8; i++) l = U.guardarFiltro(l, 'F' + i, CRIT()).lista;
+  assert.strictEqual(l.length, 8);
+  assert.strictEqual(U.guardarFiltro(l, 'uno más', CRIT()).estado, 'lleno');
+  assert.strictEqual(U.guardarFiltro(l, 'f3', CRIT({ grupo: 'reb' })).estado, 'actualizado', 'con el tope se puede actualizar uno existente');
+  // renombrar
+  assert.strictEqual(U.renombrarFiltro(l, 'f2', 'Nuevo').lista[1].nombre, 'Nuevo');
+  assert.strictEqual(U.renombrarFiltro(l, 'f2', 'F3').estado, 'repetido');
+  assert.strictEqual(U.renombrarFiltro(l, 'f2', 'f2').estado, 'ok', 'puede quedarse con su propio nombre (cambiando mayúsculas)');
+  assert.strictEqual(U.renombrarFiltro(l, 'f2', ' ').estado, 'sin-nombre');
+  assert.strictEqual(U.renombrarFiltro(l, 'zzz', 'a').estado, 'no-existe');
+  // borrar y deshacer
+  const b = U.borrarFiltro(l, 'f3');
+  assert.strictEqual(b.lista.length, 7); assert.strictEqual(b.filtro.id, 'f3'); assert.strictEqual(b.pos, 2);
+  assert.deepStrictEqual(U.restaurarFiltro(b.lista, b.filtro, b.pos), l);
+  assert.deepStrictEqual(U.restaurarFiltro(U.guardarFiltro(b.lista, 'F3', CRIT()).lista, b.filtro, b.pos).length, 8, 'si el nombre ya se usó, no se duplica');
+  assert.strictEqual(U.borrarFiltro(l, 'nada').filtro, null);
+  // el id nuevo es el primero libre
+  assert.strictEqual(U.guardarFiltro(b.lista, 'Otro', CRIT()).filtro.id, 'f3');
+});

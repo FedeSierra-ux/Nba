@@ -115,13 +115,17 @@
   }
   function pedirFaltantes() {
     var fechas = {}; E.lista.forEach(function (a) { fechas[a.fecha] = 1; });
-    Object.keys(fechas).forEach(function (f) {
+    pedirDias(Object.keys(fechas));
+  }
+  /* Pide los resultados de esos días que todavía no están (fin: se llama cuando llega cada uno). */
+  function pedirDias(fechas, fin) {
+    fechas.forEach(function (f) {
       if (f in E.res || E.pedidos[f]) return;
       // el día de los datos (o uno posterior) todavía no tiene resultados: resultados.py solo corrige días terminados
       if (A.S.data && f >= A.S.data.fecha) { E.res[f] = null; return; }
       E.pedidos[f] = true;
       A.pedirJSON('data/resultados/' + f + '.json', 5 * 60e3).then(function (d) { E.res[f] = d && typeof d === 'object' ? d : null; },
-        function () { E.res[f] = null; }).then(function () { delete E.pedidos[f]; if (A.S.vista === 'apuestas') pintar(); });
+        function () { E.res[f] = null; }).then(function () { delete E.pedidos[f]; if (A.S.vista === 'apuestas') pintar(); if (fin) fin(); });
     });
   }
   function calificadas() { return E.lista.map(function (a) { return { a: a, c: C.calificarApuesta(a, E.res[a.fecha] || null) }; }); }
@@ -231,6 +235,16 @@
     var hoy = A.S.data ? E.lista.filter(function (a) { return a.fecha === A.S.data.fecha && !a.manual; }).length : 0;
     return E.lista.length + (E.lista.length === 1 ? ' registrada' : ' registradas') + (hoy ? ' · ' + hoy + ' de hoy' : '') + '.';
   }
+  /* «Tus apuestas con este jugador» (página del jugador): sus patas en Mis apuestas con el resultado de cada una.
+     {total: apuestas registradas, h: C.historialJugador(...), cargando}. Los días sin resultados cargados se piden y se avisa con alCargar. */
+  function historialDe(id, nombre, alCargar) {
+    cargarLista();
+    var norm = root.NbaVivo && root.NbaVivo.normNombre, propias = C.apuestasConJugador(E.lista, id, nombre, norm);
+    var dias = propias.map(function (a) { return a.fecha; });
+    pedirDias(dias, alCargar);
+    return { total: E.lista.length, cargando: dias.some(function (f) { return E.pedidos[f]; }),
+      h: C.historialJugador(propias.map(function (a) { return { a: a, c: C.calificarApuesta(a, E.res[a.fecha] || null) }; }), id, nombre, norm) };
+  }
   /* Patas de las apuestas abiertas (de esa fecha o del día anterior, ver NbaUtil.sigueAbierta) para el panel «En vivo». */
   function patasAbiertas(fecha) {
     var out = [];
@@ -242,5 +256,5 @@
     return out;
   }
 
-  root.NbaApuestas = { init: init, abrir: abrir, formulario: formulario, cerrarFormulario: cerrarFormulario, resumenCorto: resumenCorto, patasAbiertas: patasAbiertas };
+  root.NbaApuestas = { init: init, abrir: abrir, formulario: formulario, cerrarFormulario: cerrarFormulario, resumenCorto: resumenCorto, patasAbiertas: patasAbiertas, historialDe: historialDe };
 })(typeof window !== 'undefined' ? window : globalThis);

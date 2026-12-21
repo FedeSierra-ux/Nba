@@ -142,8 +142,39 @@
     return { total: tot, casas: casas };
   }
 
+  // ----------------------------------------------------------------- historial por jugador («Tus apuestas con este jugador»)
+  var MUESTRA_HISTORIAL = 10;       // con menos patas resueltas, el porcentaje no dice mucho
+  /* ¿La pata es de este jugador? Por id y, si no coincide, por nombre normalizado (norm: normNombre de vivo.js, que se pasa para no duplicarla). */
+  function esPataDe(l, id, nombre, norm) {
+    if (!l) return false;
+    if (id != null && +l.id === +id) return true;
+    var n = typeof norm === 'function' ? norm : root.NbaVivo && root.NbaVivo.normNombre, nom = n && nombre ? n(nombre) : '';
+    return !!nom && n(l.j) === nom;
+  }
+  var apuestasConJugador = function (lista, id, nombre, norm) { return lista.filter(function (a) { return a.legs.some(function (l) { return esPataDe(l, id, nombre, norm); }); }); };
+  /* Patas de un jugador en apuestas ya calificadas ([{a, c: calificarApuesta(...)}]), de la más nueva a la más vieja, y su resumen.
+     Cada pata va con el resultado de ESA pata: ganada | perdida | anulada | abierta (todavía sin resultado) | sincalificar (período o apuesta marcada a mano).
+     pct = ganadas / (ganadas + perdidas), null si no hay resueltas; chica = menos de MUESTRA_HISTORIAL resueltas. */
+  function historialJugador(items, id, nombre, norm) {
+    var patas = [];
+    items.forEach(function (it) {
+      var a = it.a, c = it.c;
+      a.legs.forEach(function (l, i) {
+        if (!esPataDe(l, id, nombre, norm)) return;
+        var x = c && c.legs && c.legs[i] || {}, r = x.r || (l.per || a.manual ? 'sincalificar' : 'abierta');
+        patas.push({ apuesta: a.id, fecha: a.fecha, creada: a.creada || '', casa: a.casa, m: l.m, mn: l.mn, per: l.per || null, L: l.L, lado: l.lado, cu: l.cu, estado: r, v: esNum(x.v) ? x.v : null });
+      });
+    });
+    patas.sort(function (p, q) { return p.fecha < q.fecha ? 1 : p.fecha > q.fecha ? -1 : p.creada < q.creada ? 1 : p.creada > q.creada ? -1 : 0; });
+    var n = function (e) { return patas.filter(function (p) { return p.estado === e; }).length; };
+    var g = n(GANADA), pe = n(PERDIDA), res = g + pe;
+    return { patas: patas, n: patas.length, ganadas: g, perdidas: pe, anuladas: n(ANULADA), abiertas: n('abierta'), sinCalificar: n('sincalificar'),
+      resueltas: res, pct: res ? g / res : null, chica: res < MUESTRA_HISTORIAL };
+  }
+
   var api = { GANADA: GANADA, PERDIDA: PERDIDA, ANULADA: ANULADA, CASAS: CASAS, valorMercado: valorMercado, calificarPata: calificarPata,
     calificarCombinada: calificarCombinada, validarPata: validarPata, validarApuesta: validarApuesta, leerApuestas: leerApuestas,
-    calificarApuesta: calificarApuesta, resumenApuestas: resumenApuestas };
+    calificarApuesta: calificarApuesta, resumenApuestas: resumenApuestas,
+    MUESTRA_HISTORIAL: MUESTRA_HISTORIAL, esPataDe: esPataDe, apuestasConJugador: apuestasConJugador, historialJugador: historialJugador };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Calificar = api;
 })(typeof window !== 'undefined' ? window : globalThis);

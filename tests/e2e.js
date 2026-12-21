@@ -1753,6 +1753,216 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     await c.close();
   });
 
+  // ====================================================================== M: «Mis filtros» (Líneas) e historial por jugador
+  const CL_FILTROS = 'nba_semaforo_filtros_v1';
+  // contexto propio: el reloj simulado de pasos anteriores (page.clock vale para todo el contexto) haría que los datos de «hoy» figuren viejos
+  const movilM = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, locale: 'es-AR' });
+  await rutasBase(movilM);
+  const filtrosGuardados = (p) => p.evaluate((k) => JSON.parse(localStorage.getItem(k) || 'null'), CL_FILTROS);
+  const paginaLimpia = async (etiqueta, hash) => {             // el contexto comparte localStorage con los pasos anteriores: se parte de cero
+    const q = await paginaFresca(movilM, etiqueta, 8);
+    await q.evaluate(() => localStorage.clear()); await ir(q, hash);
+    return q;
+  };
+  const guardarFiltroUI = async (p, nombre) => {                      // «Guardar filtros» → nombre → Enter
+    if (!(await p.isVisible('#mf-form'))) await p.click('#mf-guardar');
+    await p.fill('#mf-nombre', nombre); await p.press('#mf-nombre', 'Enter'); await esperar(p, 80);
+  };
+  const controlesLineas = (p) => p.evaluate(() => ({
+    prob: document.querySelector('#f-prob').value, grupo: (document.querySelector('#f-grupo [aria-pressed="true"]') || {}).dataset.g,
+    colores: [...document.querySelectorAll('#f-color [aria-pressed="true"]')].map((b) => b.dataset.c), mercado: document.querySelector('#f-mercado').value,
+    completo: document.querySelector('#f-completo').checked, bajas: document.querySelector('#f-ocultar-bajas').checked,
+    orden: document.querySelector('#f-orden').value, acierto: document.querySelector('#f-acierto').value, acTxt: document.querySelector('#f-acierto-txt').textContent,
+    q: document.querySelector('#f-q').value, partido: document.querySelector('#f-partido').value, hash: location.hash,
+    contador: document.querySelector('#contador').textContent, n: document.querySelector('#mas-filtros-n').textContent,
+  }));
+  const chipsFiltros = (p) => p.$$eval('#mis-filtros [data-mf-aplicar]', (b) => b.map((x) => [x.textContent, x.getAttribute('aria-pressed')]));
+
+  await paso('móvil (M): «Mis filtros»: guardar, recargar, aplicar con un toque, actualizar, renombrar, borrar y deshacer (sin subir la primera fila)', async () => {
+    const q = await paginaLimpia('móvil-mis-filtros', '#/lineas');
+    // la primera fila de datos no sube: «Mis filtros» está dentro de «Más filtros» (plegado en el celular)
+    const fila = await q.evaluate(() => document.querySelector('#lineas .linea').getBoundingClientRect().top - (() => { const n = document.querySelector('#real-semaforo'); return n && !n.hidden ? n.getBoundingClientRect().height + 6 : 0; })());
+    assert.ok(fila < 360, 'primera fila de datos en ' + Math.round(fila) + ' px');
+    assert.strictEqual(await q.isVisible('#mis-filtros'), false, 'plegado con «Más filtros»');
+    await q.click('#mas-filtros summary');
+    assert.match(await q.textContent('#mis-filtros'), /Todavía no guardaste ninguno/);
+    assert.strictEqual(await q.getAttribute('#mis-filtros', 'role'), 'group');
+    // armar una combinación: partido (no se guarda), 70 %, solo puntos, sin dudosos, modelo completo, orden Modelo, acierto de la temporada
+    await selMas(q, '#f-partido', DATOS.partidos[0].gid); await selMas(q, '#f-prob', '0.70');
+    await q.click('#f-grupo [data-g="pts"]'); await q.check('#f-ocultar-bajas'); await q.check('#f-completo');
+    await q.selectOption('#f-orden', 'p'); await q.selectOption('#f-acierto', 't'); await q.fill('#f-q', 'a'); await esperar(q, 300);
+    const armado = await controlesLineas(q);
+    // vacío: pide el nombre y vuelve al campo
+    await q.click('#mf-guardar'); assert.strictEqual(await q.evaluate(() => document.activeElement.id), 'mf-nombre', 'el foco va al nombre');
+    assert.strictEqual(await q.getAttribute('#mf-guardar', 'aria-expanded'), 'true');
+    await q.press('#mf-nombre', 'Enter'); await esperar(q, 80);
+    assert.match(await q.textContent('#mf-error'), /Escribí un nombre/); assert.strictEqual(await q.getAttribute('#mf-nombre', 'aria-invalid'), 'true');
+    await q.fill('#mf-nombre', 'Puntos 70'); await q.press('#mf-nombre', 'Enter'); await esperar(q, 100);
+    assert.deepStrictEqual(await chipsFiltros(q), [['Puntos 70', 'true']]);
+    assert.strictEqual(await q.evaluate(() => document.activeElement.dataset.mfAplicar), 'f1', 'el foco queda en el filtro guardado');
+    assert.match(await q.textContent('#anuncio'), /Guardé «Puntos 70»/);
+    const g1 = await filtrosGuardados(q);
+    assert.deepStrictEqual(g1, { v: 1, filtros: [{ id: 'f1', nombre: 'Puntos 70', f: { minP: 0.7, colores: ['verde', 'amarillo'], grupo: 'pts', mercado: '', soloCompleto: true, ocultarBajas: true, orden: 'p', acierto: 't' } }] });
+    assert.ok(!JSON.stringify(g1).includes(DATOS.partidos[0].gid) && !/partido|"q"/.test(JSON.stringify(g1)), 'ni el partido ni la búsqueda se guardan');
+    await captura(q, 'm-mis-filtros');
+    await sinScrollHorizontal(q, 'Mis filtros');
+    // recarga limpia: todo vuelve a los valores de arranque y el filtro sigue ahí; un toque lo aplica
+    await ir(q, '#/lineas'); await q.click('#mas-filtros summary');
+    const base = await controlesLineas(q);
+    assert.deepStrictEqual([base.prob, base.grupo, base.completo, base.bajas, base.orden, base.acierto], ['0.60', 'principales', false, false, 'edge', 't']);   // la columna de acierto ya se recordaba entre visitas (no es de «Mis filtros»)
+    assert.deepStrictEqual(await chipsFiltros(q), [['Puntos 70', 'false']]);
+    await selMas(q, '#f-partido', DATOS.partidos[1].gid); await q.selectOption('#f-acierto', 'l5'); await esperar(q);
+    await q.click('#mis-filtros [data-mf-aplicar="f1"]'); await esperar(q, 250);
+    const ap = await controlesLineas(q);
+    assert.deepStrictEqual([ap.prob, ap.grupo, ap.colores, ap.completo, ap.bajas, ap.orden, ap.acierto, ap.acTxt], [armado.prob, armado.grupo, armado.colores, true, true, 'p', 't', 'Temp']);
+    assert.strictEqual(ap.partido, DATOS.partidos[1].gid, 'el partido elegido no se toca');
+    assert.ok(ap.hash.includes(encodeURIComponent(DATOS.partidos[1].gid)), 'la URL conserva el partido: ' + ap.hash);
+    assert.match(ap.n, /\(\d+ activos?\)/);
+    assert.deepStrictEqual(await chipsFiltros(q), [['Puntos 70', 'true']]);
+    assert.match(await q.textContent('#anuncio'), /Apliqué «Puntos 70»/);
+    assert.strictEqual(await q.evaluate(() => document.querySelector('#f-acierto-txt').textContent), 'Temp');
+    assert.strictEqual(await q.evaluate((k) => localStorage.getItem(k), CL_ACIERTO), JSON.stringify('t'), 'la columna de acierto también queda como en cualquier cambio');
+    // el contador coincide con aplicar a mano los mismos controles (partido incluido)
+    const filas = await q.locator(LID).count();
+    await q.selectOption('#f-orden', 'edge'); await esperar(q, 100);
+    assert.deepStrictEqual(await chipsFiltros(q), [['Puntos 70', 'false']], 'tocar un control deja de marcar el filtro');
+    assert.strictEqual(await q.locator(LID).count(), filas);
+    await q.click('#mis-filtros [data-mf-aplicar="f1"]'); await esperar(q, 200);
+    assert.strictEqual((await controlesLineas(q)).orden, 'p');
+    // «Limpiar filtros» y un filtro guardado conviven
+    await q.fill('#f-q', 'zzzzzz'); await esperar(q, 400);
+    await q.click('#lineas [data-limpiar]'); await esperar(q, 300);
+    assert.strictEqual((await controlesLineas(q)).prob, '0.60');
+    // actualizar: mismo nombre (sin distinguir mayúsculas) con otros criterios
+    await q.selectOption('#f-prob', '0.75'); await esperar(q, 100);
+    await guardarFiltroUI(q, 'puntos 70');
+    assert.deepStrictEqual((await filtrosGuardados(q)).filtros.map((x) => [x.nombre, x.f.minP]), [['puntos 70', 0.75]]);
+    assert.match(await q.textContent('#anuncio'), /Actualicé/);
+    // un segundo filtro y renombrar (el nombre repetido da error)
+    await q.click('#f-color [data-c="rojo"]'); await guardarFiltroUI(q, 'Con rojos');
+    assert.strictEqual((await chipsFiltros(q)).length, 2);
+    await q.click('#mf-editar'); assert.strictEqual(await q.getAttribute('#mf-editar', 'aria-pressed'), 'true');
+    assert.match(await q.getAttribute('[data-mf-renombrar="f2"]', 'aria-label'), /Renombrar «Con rojos»/);
+    await q.click('[data-mf-renombrar="f2"]'); assert.strictEqual(await q.inputValue('#mf-nombre'), 'Con rojos');
+    await q.fill('#mf-nombre', 'PUNTOS 70'); await q.press('#mf-nombre', 'Enter'); await esperar(q, 80);
+    assert.match(await q.textContent('#mf-error'), /Ya tenés otro filtro con ese nombre/);
+    await q.fill('#mf-nombre', 'Todo con rojos'); await q.press('#mf-nombre', 'Enter'); await esperar(q, 100);
+    assert.deepStrictEqual((await chipsFiltros(q)).map((c) => c[0]), ['puntos 70', 'Todo con rojos']);
+    assert.strictEqual((await filtrosGuardados(q)).filtros[1].id, 'f2');
+    // Escape cierra el formulario sin guardar
+    await q.click('#mf-guardar'); await q.fill('#mf-nombre', 'no'); await q.press('#mf-nombre', 'Escape'); await esperar(q, 60);
+    assert.strictEqual(await q.isVisible('#mf-form'), false); assert.strictEqual((await chipsFiltros(q)).length, 2);
+    // borrar (sin diálogo) con «Deshacer»
+    await q.click('[data-mf-borrar="f1"]'); await esperar(q, 100);
+    assert.deepStrictEqual((await chipsFiltros(q)).map((c) => c[0]), ['Todo con rojos']);
+    assert.match(await q.textContent('#toast'), /Borré «puntos 70»/);
+    await q.click('#toast .toast-btn'); await esperar(q, 100);
+    assert.deepStrictEqual((await chipsFiltros(q)).map((c) => c[0]), ['puntos 70', 'Todo con rojos'], 'vuelve en su lugar');
+    assert.deepStrictEqual((await filtrosGuardados(q)).filtros.map((x) => x.id), ['f1', 'f2']);
+    // borrar todos
+    await q.click('[data-mf-borrar="f1"]'); await q.click('[data-mf-borrar="f2"]'); await esperar(q, 100);
+    assert.match(await q.textContent('#mis-filtros'), /Todavía no guardaste ninguno/);
+    assert.strictEqual(await q.isVisible('#mf-editar'), false);
+    assert.deepStrictEqual((await filtrosGuardados(q)).filtros, []);
+    await q.close();
+  });
+
+  await paso('móvil (M): «Mis filtros»: tope de 8, avisa si no se puede guardar, y localStorage corrupto no rompe la página', async () => {
+    const q = await paginaLimpia('móvil-mis-filtros-2', '#/lineas'); await q.click('#mas-filtros summary');
+    for (let i = 1; i <= 8; i++) await guardarFiltroUI(q, 'Filtro ' + i);
+    assert.strictEqual((await chipsFiltros(q)).length, 8);
+    await q.click('#mf-guardar'); await q.fill('#mf-nombre', 'El noveno'); await q.press('#mf-nombre', 'Enter'); await esperar(q, 80);
+    assert.match(await q.textContent('#mf-error'), /Ya tenés 8 filtros guardados/);
+    assert.strictEqual((await chipsFiltros(q)).length, 8);
+    await q.press('#mf-nombre', 'Escape');
+    // el almacenamiento falla: se avisa, y el filtro queda hasta recargar
+    await q.evaluate(() => { const s = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (k === 'nba_semaforo_filtros_v1') throw new Error('QuotaExceededError'); return s.call(this, k, v); }; });
+    await q.click('#mf-editar'); await q.click('[data-mf-borrar="f8"]'); await esperar(q, 100);
+    assert.match(await q.textContent('#mf-msg'), /no pude actualizar lo guardado/);
+    await q.click('#toast .toast-x').catch(() => {});
+    await guardarFiltroUI(q, 'Sin espacio');
+    assert.match(await q.textContent('#mf-msg'), /no pude guardarlo en este navegador/);
+    assert.ok((await chipsFiltros(q)).some((c) => c[0] === 'Sin espacio'), 'igual se puede usar hasta recargar');
+    await q.close();
+    // corrupto: nunca rompe la página ni pinta filtros inventados
+    const casos = ['no es json', '{"v":1,"filtros":[{"id":"f1","nombre":"X","f":{"minP":9}},null,3,{"id":"<img>","nombre":"Y","f":{}}]}', '[1,2]', '{"v":2,"filtros":[]}', '"texto"', '{"v":1,"filtros":"x"}'];
+    for (const t of casos) {
+      const r = await paginaLimpia('móvil-mis-filtros-corrupto', '#/lineas');
+      await r.evaluate(([k, v]) => localStorage.setItem(k, v), [CL_FILTROS, t]);
+      await ir(r, '#/lineas');
+      const s = await st(r);
+      assert.ok(s.filas > 0, 'la lista se pinta con ' + t);
+      assert.strictEqual(await r.isHidden('#aviso'), true);
+      await r.click('#mas-filtros summary');
+      assert.match(await r.textContent('#mis-filtros'), /Todavía no guardaste ninguno/);
+      await guardarFiltroUI(r, 'Ya anda');
+      assert.deepStrictEqual((await chipsFiltros(r)).map((c) => c[0]), ['Ya anda'], 'se puede guardar después de un valor corrupto');
+      await r.evaluate(() => localStorage.clear()); await r.close();
+    }
+  });
+
+  await paso('móvil (M): un filtro guardado con un mercado que hoy no existe se aplica sin ese criterio y lo avisa', async () => {
+    const q = await paginaLimpia('móvil-mis-filtros-mercado', '#/lineas');
+    const f = { minP: 0.65, colores: ['verde'], grupo: 'todos', mercado: 'zz_nada', soloCompleto: false, ocultarBajas: false, orden: 'hit', acierto: 'u50' };
+    await q.evaluate(([k, v]) => localStorage.setItem(k, v), [CL_FILTROS, JSON.stringify({ v: 1, filtros: [{ id: 'f1', nombre: 'Viejo', f }] })]);
+    await ir(q, '#/lineas'); await q.click('#mas-filtros summary');
+    await q.click('[data-mf-aplicar="f1"]'); await esperar(q, 250);
+    const c = await controlesLineas(q);
+    assert.deepStrictEqual([c.prob, c.grupo, c.colores, c.mercado, c.orden, c.acierto], ['0.65', 'todos', ['verde'], '', 'hit', 'u50']);
+    assert.match(await q.textContent('#mf-msg'), /El mercado guardado no está en los datos de hoy/);
+    await q.evaluate(() => localStorage.clear()); await q.close();
+  });
+
+  await paso('móvil (M): «Tus apuestas con este jugador» en la página del jugador: patas, resultado de cada una, resumen y muestra chica', async () => {
+    const j = GRUPOS.find((g) => g.m === 'pts' && !g.per), otro = GRUPOS.find((g) => g.id !== j.id && g.m === 'pts' && !g.per);
+    const hoyET = datosFrescos().fecha, DIA = '2026-11-12';
+    const pata = (g, L, extra = {}) => Object.assign({ id: g.id, j: g.j, m: 'pts', mn: 'Puntos', L, lado: 'mas', gid: g.gid, eq: g.eq, riv: g.riv, cu: 1.8, p: 0.7, c: 'verde' }, extra);
+    const ap = (id, fecha, legs, creada) => ({ id, creada: creada || fecha + 'T12:00:00Z', fecha, casa: 'Betano', monto: 1000, cuota: 2.5, manual: null, legs });
+    const apuestas = [ap('m-g', DIA, [pata(j, 10.5), pata(otro, 9.5, { m: 'reb', mn: 'Rebotes', cu: 1.5 })]), ap('m-p', DIA, [pata(j, 35.5, { cu: 2.1 })], DIA + 'T13:00:00Z'), ap('m-a', hoyET, [pata(j, 20.5, { cu: 1.65 })]),
+      ap('m-n', DIA, [pata(j, 12.5, { per: '1Q' })], DIA + 'T11:00:00Z')];
+    const res = { fecha: DIA, completo: true, partidos: {}, jugadores: {} };
+    [j, otro].forEach((g) => { res.partidos[g.gid] = { estado: 3, local: g.eq, visita: g.riv, box: true }; res.jugadores[g.id] = { min: 30, pts: 30, reb: 8, ast: 4, fg3m: 2, stl: 1, blk: 0, tov: 1, fgm: 10, fga: 20, fta: 4, ftm: 3, pf: 2 }; });
+    const q = await paginaLimpia('móvil-historial-jugador', '');
+    await q.route('**/data/resultados/' + DIA + '.json', (r) => r.fulfill({ json: res }));
+    // sin apuestas registradas: la sección no aparece
+    await ir(q, '#/jugador/' + j.id + '?m=pts'); await q.waitForSelector('#jugador .gb');
+    assert.strictEqual(await q.locator('#j-apuestas section').count(), 0);
+    await q.evaluate(([k, v]) => localStorage.setItem(k, JSON.stringify(v)), [CL_APUESTAS, apuestas]);
+    await ir(q, '#/jugador/' + j.id + '?m=pts'); await q.waitForSelector('#j-apuestas .apu-j-r.ganada');
+    assert.strictEqual(await q.textContent('#h-j-apu'), 'Tus apuestas con este jugador');
+    assert.strictEqual(await q.evaluate(() => document.querySelector('#h-j-apu').tagName), 'H3');
+    const filas = await q.$$eval('#j-apuestas tbody tr', (t) => t.map((r) => [r.querySelector('th').textContent, r.children[1].textContent, r.children[2].textContent, r.children[3].textContent.replace(/\s+/g, ' ').trim()]));
+    assert.strictEqual(filas.length, 4, JSON.stringify(filas));
+    const f = (txt) => filas.find((x) => x[1].includes(txt));
+    assert.match(f('10,5')[3], /Ganada ?hizo 30/); assert.strictEqual(f('10,5')[2], '1,80'); assert.strictEqual(f('10,5')[0], '12/11');
+    assert.match(f('35,5')[3], /Perdida ?hizo 30/); assert.strictEqual(f('35,5')[2], '2,10');
+    assert.match(f('20,5')[3], /Abierta/); assert.strictEqual(f('20,5')[2], '1,65');
+    assert.match(f('12,5')[1], /\(1Q\)/); assert.match(f('12,5')[3], /Sin calificar/);
+    assert.ok(!filas.some((x) => /9,5/.test(x[1])), 'la pata de otro jugador no entra');
+    const res_ = (await q.textContent('#j-apuestas .apu-j-res')).replace(/\s+/g, ' ');
+    assert.match(res_, /4 patas · 1 ganada · 1 perdida · 1 abierta · 1 sin calificar Acierto 50% \(1 de 2\)/);
+    assert.match(await q.textContent('#j-apuestas .pc-aviso'), /Muestra chica: 2 patas resueltas \(menos de 10\)/);
+    assert.match(await q.textContent('#j-apuestas caption'), /^Patas de /);
+    assert.strictEqual(await q.locator('#j-apuestas thead th[scope="col"]').count(), 4);
+    assert.strictEqual(await q.locator('#j-apuestas tbody th[scope="row"]').count(), 4);
+    assert.deepStrictEqual(filas.map((x) => x[1].match(/\d+,\d/)[0]), ['20,5', '35,5', '10,5', '12,5'], 'de la más nueva a la más vieja (y, en el mismo día, la apuesta registrada más tarde primero)');
+    await sinScrollHorizontal(q, 'Historial por jugador'); await q.locator('#j-apuestas').scrollIntoViewIfNeeded(); await captura(q, 'm-historial-jugador');
+    // otro jugador con apuestas registradas pero ninguna con él
+    await ir(q, '#/jugador/' + otro.id + '?m=pts'); await q.waitForSelector('#j-apuestas .apu-j-res');
+    // «otro» sí tiene una pata de rebotes: aparece con su mercado
+    assert.match(await q.textContent('#j-apuestas'), /Más de 9,5 rebotes/);
+    const tercero = GRUPOS.find((g) => g.id !== j.id && g.id !== otro.id && g.m === 'pts' && !g.per);
+    await ir(q, '#/jugador/' + tercero.id + '?m=pts'); await q.waitForSelector('#jugador .gb');
+    assert.match(await q.textContent('#j-apuestas'), /Todavía no apostaste con este jugador/);
+    // corrupto: no rompe y la sección desaparece
+    await q.evaluate(([k]) => localStorage.setItem(k, '[{"fecha":"x"},null,5,"a"]'), [CL_APUESTAS]);
+    await ir(q, '#/jugador/' + j.id + '?m=pts'); await q.waitForSelector('#jugador .gb');
+    assert.strictEqual(await q.locator('#j-apuestas section').count(), 0);
+    await q.evaluate(() => localStorage.clear()); await q.close();
+  });
+
+  await movilM.close();
+
   {   // lo que dejaron estas pruebas en el almacenamiento del navegador no tiene que pasar a las siguientes
     const l = await movil.newPage(); await l.goto(BASE + 'data/hoy.json'); await l.evaluate(() => localStorage.clear()); await l.close();
   }
@@ -2141,6 +2351,34 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     assert.ok(r.dentro, 'la columna se desplaza por dentro');
     assert.ok(r.arriba >= -1 && r.arriba < 80, 'totales pegados arriba de la columna: ' + r.arriba);
     await q.close();
+  });
+  await paso('escritorio (M): «Mis filtros» a la vista en «Más filtros»: guardar y aplicar; historial por jugador sin desbordar', async () => {
+    const q = await nuevaPagina(escritorio, errores, 'escritorio-mis-filtros');
+    const hoyET = datosFrescos().fecha;
+    await q.route('**/data/hoy.json', (r) => r.fulfill({ json: datosFrescos(8) }));
+    await q.goto(BASE + 'data/hoy.json'); await q.evaluate((k) => { localStorage.removeItem(k); localStorage.removeItem('nba_semaforo_guia_v1'); }, CL_FILTROS);
+    await ir(q, '#/lineas');
+    assert.strictEqual(await q.isVisible('#mis-filtros'), true, 'en escritorio «Más filtros» arranca abierto');
+    await q.selectOption('#f-prob', '0.75'); await q.click('#f-grupo [data-g="reb"]'); await q.selectOption('#f-orden', 'hit'); await esperar(q, 200);
+    const armado = await controlesLineas(q);
+    await guardarFiltroUI(q, 'Rebotes 75');
+    await q.click('#f-grupo [data-g="todos"]'); await q.selectOption('#f-prob', '0.60'); await q.selectOption('#f-orden', 'edge'); await esperar(q, 200);
+    await q.click('[data-mf-aplicar="f1"]'); await esperar(q, 250);
+    const ap = await controlesLineas(q);
+    assert.deepStrictEqual([ap.prob, ap.grupo, ap.orden, ap.contador], [armado.prob, armado.grupo, armado.orden, armado.contador]);
+    assert.strictEqual(await q.getAttribute('[data-mf-aplicar="f1"]', 'aria-pressed'), 'true');
+    await captura(q, 'd-mis-filtros');
+    // historial por jugador (escritorio)
+    const j = GRUPOS.find((g) => g.m === 'pts' && !g.per);
+    const ap1 = { id: 'd-1', creada: hoyET + 'T12:00:00Z', fecha: hoyET, casa: 'Stake', monto: 500, cuota: 2, manual: null,
+      legs: [{ id: j.id, j: j.j, m: 'pts', mn: 'Puntos', L: 20.5, lado: 'mas', gid: j.gid, eq: j.eq, riv: j.riv, cu: 1.7, p: 0.7, c: 'verde' }] };
+    await q.evaluate(([k, v]) => localStorage.setItem(k, JSON.stringify(v)), [CL_APUESTAS, [ap1]]);
+    await ir(q, '#/jugador/' + j.id + '?m=pts'); await q.waitForSelector('#j-apuestas .apu-j-r.abierta');
+    assert.match(await q.textContent('#j-apuestas .apu-j-res'), /1 pata · 1 abierta/);
+    assert.strictEqual(await q.locator('#j-apuestas .pc-aviso').count(), 0, 'sin patas resueltas no hay aviso de muestra chica');
+    assert.ok(await q.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin scroll horizontal');
+    await q.locator('#j-apuestas').scrollIntoViewIfNeeded(); await captura(q, 'd-historial-jugador');
+    await q.evaluate(() => localStorage.clear()); await q.close();
   });
   await e.close();
 

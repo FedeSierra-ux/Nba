@@ -1457,3 +1457,45 @@ button.gb:focus-visible { outline: 2px solid var(--azul); outline-offset: 2px; z
 .confirmar-acc { display: flex; gap: 8px; flex-wrap: wrap; }
 .confirmar-acc .btn { flex: 1 1 90px; min-height: 40px; }
 @media (prefers-reduced-motion: reduce) { .toast-in { animation: none; } }
+
+/* ===== M ===== «Mis filtros» (Líneas, dentro de «Más filtros») y «Tus apuestas con este jugador» (página del jugador) */
+.mis-filtros { margin: 4px 0 8px; padding-top: 10px; border-top: 1px solid var(--borde); display: grid; gap: 8px; }
+.mf-cab { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.mf-cab b { font-size: var(--fs-sm); color: var(--texto); margin-right: 2px; }
+.mf-cab .btn { min-height: var(--alto-ctl-s); }
+.mf-form[hidden] { display: none; }
+.mf-form { display: grid; gap: 6px; }
+.mf-fila { display: flex; flex-wrap: wrap; gap: 8px; }
+.mf-fila input { flex: 1 1 180px; min-width: 0; min-height: var(--alto-ctl); background: var(--panel); border: 1px solid var(--borde-ctl); border-radius: 8px; padding: 0 10px; font-size: var(--fs-base); color: var(--texto); }
+.mf-fila input[aria-invalid="true"] { border-color: var(--rojo); }
+.mf-form .nota, .mf-form .reg-error { margin: 0; }
+.mf-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.mf-item { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; }
+.mf-item .chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mf-b { min-width: 32px; min-height: 32px; display: inline-grid; place-items: center; padding: 0; border-radius: 50%; border: 1px solid var(--borde-ctl); background: var(--panel2); color: var(--suave); font-size: 15px; line-height: 1; }
+.mf-b:hover { color: var(--texto); border-color: var(--texto); }
+.mf-borrar:hover { color: var(--rojo); border-color: var(--rojo); }
+.mf-vacio, .mf-msg { margin: 0; }
+.mf-msg:empty { display: none; }
+.mf-fallo { color: var(--amarillo); }
+@media (max-width: 640px) { .mf-fila input { font-size: 16px; } }     /* 16 px: evita el zoom de iOS */
+
+.apu-j-res { margin: 0 0 8px; font-size: var(--fs-sm); color: var(--suave); }
+.apu-j-res b { color: var(--texto); }
+.apu-j.jtabla th, .apu-j.jtabla td { text-align: left; }
+.apu-j.jtabla tbody tr { cursor: default; }
+.apu-j.jtabla tbody tr:hover td, .apu-j.jtabla tbody tr:hover th { background: transparent; }
+.apu-j.jtabla tbody th { position: static; box-shadow: none; padding-left: 6px; font-weight: 600; }
+.apu-j.jtabla thead th:first-child { padding-left: 6px; }
+.apu-j-ac { display: block; margin-top: 2px; }
+.apu-j.jtabla th, .apu-j.jtabla td { padding: 7px 5px; }
+.apu-j .apu-j-l, .apu-j .apu-j-r { white-space: normal; }
+.apu-j.jtabla tbody th, .apu-j .apu-j-cu { white-space: nowrap; }
+.apu-j .apu-j-r { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; line-height: 1.2; }
+.apu-j .apu-j-r small { display: block; font-weight: 500; color: var(--suave); }
+.apu-j .apu-j-r.ganada { color: var(--verde); } .apu-j .apu-j-r.perdida { color: var(--rojo); }
+.apu-j .apu-j-r.anulada, .apu-j .apu-j-r.abierta, .apu-j .apu-j-r.sincalificar { color: var(--suave); }
+.apu-j .res-ico.abierta, .apu-j .res-ico.sincalificar { background: transparent; color: var(--suave); border-style: dashed; }
+.apu-j-pie { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+.jsec-apu .pc-aviso { margin-bottom: 8px; }
+#j-apuestas:empty { display: none; }

@@ -39,13 +39,14 @@
     if (!gs || !gs.length) { E.id = null; E.g = null; sinDatos(cont, r); return 'nuevo'; }
     var g = gs.find(function (x) { return x.m === r.m && (x.per || '') === (r.per || ''); }) || gs[0];
     var L = U.lineaInicial(g, r.L), nuevo = E.id !== r.id;
-    if (!nuevo && E.g === g && E.L === L && cont.querySelector('#j-linea')) { refrescar(); return ''; }   // mismo jugador, mercado y línea (Atrás)
+    if (!nuevo && E.g === g && E.L === L && cont.querySelector('#j-linea')) { refrescar(); pintarApuestas(); return ''; }   // mismo jugador, mercado y línea (Atrás)
     var otroMercado = E.g !== g;
     E.id = r.id; E.gs = gs; E.g = g; E.L = L; E.barra = null;
     if (nuevo || otroMercado) E.vent = null;
-    if (nuevo) { E.ctx = 't'; cont.innerHTML = cabecera(g) + pestanas() + '<div id="j-mercado"></div>'; }
+    if (nuevo) { E.ctx = 't'; cont.innerHTML = cabecera(g) + pestanas() + '<div id="j-mercado"></div><div id="j-apuestas"></div>'; }
     marcarPestana();                     // también al abrir: la pestaña elegida (p. ej. «Triples») queda a la vista
     pintarMercado();
+    pintarApuestas();
     sincronizarUrl();
     A.titulo(g.j);
     return nuevo ? 'nuevo' : '';
@@ -345,6 +346,39 @@
     return '<section class="jsec jsec-al" aria-labelledby="h-j-al"><div class="jsec-cab"><h3 id="h-j-al">Alertas y lesiones</h3></div>' +
       (tags ? '<div class="jtags">' + tags + '</div>' : '<p class="nota">Sin alertas para esta línea.</p>') +
       (p ? A.lesiones(p) : '') + '</section>';
+  }
+
+  // ------------------------------------------------------------------ «Tus apuestas con este jugador» (de Mis apuestas, en este navegador)
+  var ETQ_APU = { ganada: 'Ganada', perdida: 'Perdida', anulada: 'Anulada', abierta: 'Abierta', sincalificar: 'Sin calificar' };
+  var ICO_APU = { ganada: '✓', perdida: '✗', anulada: '–', abierta: '…', sincalificar: '–' };
+  var APU_FILAS = 20;
+  var plural = function (n, uno, varios) { return n + ' ' + (n === 1 ? uno : varios); };
+  /* Sus patas en tus apuestas (calificadas con los resultados de cada día): fecha, mercado y línea, cuota, resultado y un resumen.
+     Sin ninguna apuesta registrada no se muestra nada; con apuestas pero sin este jugador, una línea. Es del jugador (no cambia al elegir mercado o línea). */
+  function pintarApuestas() {
+    var cont = $('#j-apuestas'); if (!cont || E.id == null || !E.g || !root.NbaApuestas || !root.NbaApuestas.historialDe) return;
+    var r = root.NbaApuestas.historialDe(E.id, E.g.j, pintarApuestas), h = r.h, esc = A.esc;
+    if (!r.total) { cont.innerHTML = ''; return; }
+    var cab = '<section class="jsec jsec-apu" aria-labelledby="h-j-apu"><div class="jsec-cab"><h3 id="h-j-apu">Tus apuestas con este jugador</h3>';
+    if (!h.n) { cont.innerHTML = cab + '</div><p class="nota">Todavía no apostaste con este jugador.</p></section>'; return; }
+    var partes = [plural(h.n, 'pata', 'patas')];
+    if (h.ganadas) partes.push(plural(h.ganadas, 'ganada', 'ganadas')); if (h.perdidas) partes.push(plural(h.perdidas, 'perdida', 'perdidas'));
+    if (h.anuladas) partes.push(plural(h.anuladas, 'anulada', 'anuladas')); if (h.abiertas) partes.push(plural(h.abiertas, 'abierta', 'abiertas'));
+    if (h.sinCalificar) partes.push(plural(h.sinCalificar, 'sin calificar', 'sin calificar'));
+    var filas = h.patas.slice(0, APU_FILAS).map(function (p) {
+      var hizo = (p.estado === 'ganada' || p.estado === 'perdida') && p.v != null ? '<small>hizo ' + esc(A.fL(p.v)) + '</small>' : '';
+      return '<tr><th scope="row">' + esc(A.diaMes(p.fecha)) + '</th>' +
+        '<td class="apu-j-l">' + esc(A.LADO[p.lado] || 'Más de') + ' ' + esc(A.fL(p.L)) + ' ' + esc(A.lectura(p)) + (p.per ? ' (' + esc(p.per) + ')' : '') + '</td>' +
+        '<td class="apu-j-cu">' + (p.cu ? esc(A.fC(p.cu)) : '—') + '</td>' +
+        '<td><span class="apu-j-r ' + p.estado + '"><span class="res-ico ' + p.estado + '" aria-hidden="true">' + ICO_APU[p.estado] + '</span><span>' + ETQ_APU[p.estado] + hizo + '</span></span></td></tr>';
+    }).join('');
+    cont.innerHTML = cab + '<span class="mut">Mis apuestas · este navegador</span></div>' +
+      '<p class="apu-j-res"><span>' + esc(partes.join(' · ')) + '</span> <span class="apu-j-ac">' + (h.pct == null ? 'Todavía sin patas resueltas' : 'Acierto <b>' + esc(A.fP(h.pct)) + '</b> (' + h.ganadas + ' de ' + h.resueltas + ')') + '</span></p>' +
+      (h.chica && h.resueltas ? '<p class="pc-aviso pc-aviso-corto">Muestra chica: ' + plural(h.resueltas, 'pata resuelta', 'patas resueltas') + ' (menos de ' + root.Calificar.MUESTRA_HISTORIAL + '). El porcentaje cambia mucho por azar: tomalo como referencia.</p>' : '') +
+      '<div class="tabla-x"><table class="jtabla apu-j"><caption class="sr-only">Patas de ' + esc(E.g.j) + ' en tus apuestas, de la más nueva a la más vieja</caption>' +
+      '<thead><tr><th scope="col">Fecha</th><th scope="col">Mercado y línea</th><th scope="col">Cuota</th><th scope="col">Resultado</th></tr></thead><tbody>' + filas + '</tbody></table></div>' +
+      '<div class="apu-j-pie"><p class="nota">' + (r.cargando ? 'Buscando resultados… ' : '') + (h.n > APU_FILAS ? 'Mostrando las ' + APU_FILAS + ' más recientes. ' : '') +
+        'Solo cuenta lo que registraste en este navegador. <a href="#/apuestas">Ver Mis apuestas ›</a></p></div></section>';
   }
 
   // ------------------------------------------------------------------ eventos

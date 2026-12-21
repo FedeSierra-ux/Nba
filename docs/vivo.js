@@ -213,5 +213,5 @@
       (meta ? '<span class="vivo-barra" aria-hidden="true"><i style="width:' + ancho + '%"></i></span>' : '') + '</li>';
   }
 
-  root.NbaVivo = { init: init, refrescar: function (f) { if (A) refrescar(f); } };
+  root.NbaVivo = { normNombre: normNombre, init: init, refrescar: function (f) { if (A) refrescar(f); } };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -102,3 +102,57 @@ test('validarPata guarda el lado local, el id de ESPN y la hora de inicio (segui
   const vieja = C.validarPata({ id: 5, m: 'pts', L: 20.5 });            // apuestas guardadas por versiones anteriores
   assert.deepStrictEqual([vieja.loc, vieja.espn, vieja.utc], [null, null, null]);
 });
+
+// ----------------------------------------------------------------- historial por jugador («Tus apuestas con este jugador»)
+const { normNombre } = require('../docs/vivo.js');
+const calificadas = (lista, res = RES) => lista.map((a) => ({ a, c: C.calificarApuesta(a, a.fecha === '2026-11-12' ? res : null) }));
+
+test('historial por jugador: sus patas de apuestas ganadas, perdidas, anuladas y abiertas, con el resultado de cada pata', () => {
+  const lista = C.leerApuestas(APUESTAS).apuestas;
+  const h = C.historialJugador(calificadas(lista), 9001, 'Marcos Ribeiro', normNombre);
+  assert.strictEqual(h.n, 4);                               // una pata en cada apuesta donde aparece (incluida la «perdida»: la pata ganó, la combinada no)
+  assert.deepStrictEqual([h.ganadas, h.perdidas, h.anuladas, h.abiertas, h.sinCalificar], [4, 0, 0, 0, 0]);
+  assert.strictEqual(h.resueltas, 4); assert.strictEqual(h.pct, 1);
+  assert.strictEqual(h.chica, true, 'menos de 10 patas resueltas: muestra chica');
+  assert.deepStrictEqual(h.patas.map((p) => p.cu).sort(), [1.35, 1.6, 1.85, 1.85]);
+  assert.strictEqual(h.patas[0].v, 24); assert.strictEqual(h.patas[0].fecha, '2026-11-12'); assert.strictEqual(h.patas[0].L, 18.5);
+  const iv = C.historialJugador(calificadas(lista), 9003, 'Iván Correa', normNombre);      // 0 minutos: anulada (empate)
+  assert.deepStrictEqual([iv.n, iv.anuladas, iv.resueltas, iv.pct], [2, 2, 0, null]);
+  const paz = C.historialJugador(calificadas(lista), 9006, 'Nico Paz', normNombre);        // partido en juego: abierta
+  assert.deepStrictEqual([paz.n, paz.abiertas, paz.pct], [1, 1, null]);
+  const nadie = C.historialJugador(calificadas(lista), 12345, 'Fulano Inexistente', normNombre);
+  assert.deepStrictEqual([nadie.n, nadie.patas, nadie.pct, nadie.chica], [0, [], null, true]);
+});
+
+test('historial por jugador: perdidas y porcentaje; por nombre normalizado cuando el id no coincide; período y apuesta manual: sin calificar', () => {
+  const base = (o) => ({ fecha: '2026-11-12', casa: 'Betano', monto: 100, cuota: 2, manual: null, legs: [{ id: 9001, j: 'Marcos Ribeiro', m: 'pts', L: 18.5, gid: '0022699001' }], ...o });
+  const lista = C.leerApuestas([
+    base({ id: 'a1', legs: [{ id: 9001, j: 'Marcos Ribeiro', m: 'pts', L: 30.5, gid: '0022699001' }] }),                        // perdida (hizo 24)
+    base({ id: 'a2', legs: [{ id: 9001, j: 'Marcos Ribeiro', m: 'pts', L: 18.5, gid: '0022699001', per: '1Q' }] }),              // período: no se califica
+    base({ id: 'a3', manual: 'perdida', legs: [{ id: 9001, j: 'Marcos Ribeiro', m: 'pts', L: 18.5, gid: '0022699003' }] }),          // marcada a mano y su partido sigue en juego
+    base({ id: 'a4', legs: [{ id: 77777, j: 'MÁRCOS Ribeiro Jr.', m: 'pts', L: 18.5, gid: '0022699001' }] }),                    // otro id, mismo nombre normalizado (no figura en el box: anulada)
+    base({ id: 'a5', legs: [{ id: 9002, j: 'Tomás Ledesma', m: 'reb', L: 7.5, gid: '0022699001' }] }),
+  ]).apuestas;
+  const items = calificadas(lista);
+  const h = C.historialJugador(items, 9001, 'Marcos Ribeiro', normNombre);
+  assert.strictEqual(h.n, 4);
+  assert.deepStrictEqual(h.patas.map((p) => [p.apuesta, p.estado]).sort(), [['a1', 'perdida'], ['a2', 'sincalificar'], ['a3', 'sincalificar'], ['a4', 'anulada']]);
+  assert.deepStrictEqual([h.ganadas, h.perdidas, h.anuladas, h.resueltas, h.sinCalificar], [0, 1, 1, 1, 2]);
+  assert.strictEqual(h.pct, 0);
+  assert.strictEqual(C.historialJugador(items, 9001, 'Marcos Ribeiro', normNombre).patas.find((p) => p.apuesta === 'a2').per, '1Q');
+  // sin función de normalización (Node, sin vivo.js cargado) solo se compara por id
+  assert.strictEqual(C.historialJugador(items, 9001, 'Marcos Ribeiro').n, 3);
+  assert.strictEqual(C.apuestasConJugador(lista, 9001, 'Marcos Ribeiro', normNombre).length, 4);
+  assert.strictEqual(C.apuestasConJugador(lista, 9002, 'Tomás Ledesma', normNombre).length, 1);
+});
+
+test('historial por jugador: de la más nueva a la más vieja y la muestra deja de ser chica con 10 patas resueltas', () => {
+  const dias = Array.from({ length: 10 }, (_, i) => '2026-11-' + String(i + 1).padStart(2, '0'));
+  const lista = dias.map((f, i) => ({ id: 'd' + i, fecha: f, casa: 'Betano', monto: 100, cuota: 2, manual: null, legs: [{ id: 9001, j: 'Marcos Ribeiro', m: 'pts', L: 18.5, gid: '0022699001' }] }));
+  const items = lista.map((a, i) => ({ a: C.validarApuesta(a), c: { legs: [{ r: i < 7 ? 'ganada' : 'perdida', v: 20 }] } }));
+  const h = C.historialJugador(items.slice().reverse(), 9001, 'Marcos Ribeiro');
+  assert.deepStrictEqual(h.patas.map((p) => p.fecha), dias.slice().reverse());
+  assert.deepStrictEqual([h.n, h.resueltas, h.chica, h.pct], [10, 10, false, 0.7]);
+  assert.strictEqual(C.historialJugador(items.slice(0, 9), 9001, 'x').chica, true);
+  assert.strictEqual(C.MUESTRA_HISTORIAL, 10);
+});
