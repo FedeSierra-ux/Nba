@@ -524,12 +524,12 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
       try { iniciar(d); }
       catch (e) {                            // un error al dibujar no es un error de red: decirlo distinto
         if (window.console) console.error(e);
-        $$('#info-actualizado').textContent = 'Error';
+        $$('#info-actualizado').textContent = 'Error'; $$('#fresca-txt').textContent = 'Error'; $$('#fresca').setAttribute('data-estado', 'muy-viejo');
         var a = $$('#aviso'); a.hidden = false;
         a.textContent = 'Los datos llegaron pero no pude mostrarlos (' + e.message + '). Probá recargar la página.';
       }
     }, function (e) {
-      $$('#info-actualizado').textContent = 'Sin datos';
+      $$('#info-actualizado').textContent = 'Sin datos'; $$('#fresca-txt').textContent = 'Sin datos'; $$('#fresca').setAttribute('data-estado', 'muy-viejo');
       var a = $$('#aviso'); a.hidden = false;
       a.textContent = 'No pude cargar data/hoy.json (' + e.message + '). Si abriste el archivo con doble clic, servilo con: python3 -m http.server -d docs';
     });
@@ -608,7 +608,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
       (d.reporte_lesiones ? ' · reporte de lesiones ' + String(d.reporte_lesiones).slice(11) + ' ET' : '') +
       (escaleras ? ' · escaleras de ' + escaleras : '');
     $$('#info-actualizado').textContent = info;
-    $$('#info-hoy').textContent = info;      // en celulares .barra-info está oculta: se repite arriba de Partidos
+    $$('#info-hoy').textContent = info;      // .barra-info ya no se ve (queda para el lector de pantalla): el texto completo se repite en la franja de Partidos
     var avisos = lista(d.avisos).slice();
     var hoyET = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date());
     if (d.fecha !== hoyET) avisos.unshift('Estos datos son del ' + f + ', no de hoy. Corré el script o esperá la próxima actualización.');
@@ -645,6 +645,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
   function partidos() {
     var d = S.data, cont = $$('#partidos');
     if (!d.partidos.length) { cont.innerHTML = '<div class="vacio">Hoy no hay partidos.</div>'; return; }
+    var P = window.NbaPantallas, resumen = P ? P.resumenDia(d.partidos, S.grupos, U, estadoDe) : null;   // líneas verdes por partido
     cont.innerHTML = d.partidos.map(function (p) {
       var desc = p.descanso || {}, tags = [], est = estadoDe(p.gid), sp = p.spread == null || !isFinite(+p.spread) ? null : +p.spread;
       if (sp != null) tags.push('<span class="tag">' + (sp === 0 ? 'Pick\'em' : p.fav ? esc(p.fav) + ' −' + fL(Math.abs(sp)) : 'Spread ' + fL(Math.abs(sp))) + '</span>');
@@ -659,14 +660,19 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
       var pb = p.p_blowout == null || !isFinite(+p.p_blowout) ? null : +p.p_blowout, nivel = pb == null ? '' : pb >= .45 ? 'alerta' : pb >= .38 ? 'medio' : 'ok';
       var pct = pb == null ? 0 : Math.max(0, Math.min(100, Math.round(pb * 100)));
       // zonas fijas (verde < 38 %, amarillo 38–45 %, rojo ≥ 45 %): el final del relleno tiene el color del nivel
+      var palizaTxt = nivel === 'alerta' ? 'probable' : nivel === 'medio' ? 'posible' : 'poco probable';
       var med = pb == null ? '' : '<div class="blowout"><div class="medidor" aria-hidden="true"><i style="width:' + (100 - pct) + '%"></i></div>' +
-        '<span class="tag ' + nivel + '" title="Probabilidad de que el margen final supere 14 puntos (titulares al banco)">Riesgo de blowout ' + pct + '%</span></div>';
+        '<span class="tag ' + nivel + '" title="Probabilidad de que el partido termine con más de 14 puntos de diferencia: ahí los titulares se van al banco"><span class="sr-only">Riesgo de </span>Paliza ' + palizaTxt + ' · ' + pct + '%</span>' +
+        (nivel !== 'ok' ? '<small class="paliza-txt">Si se define por más de 14 puntos, los titulares juegan menos y las líneas «más de» pierden chances.</small>' : '') + '</div>';
+      var nv = resumen ? resumen.porPartido[p.gid] || 0 : null;
+      var verdes = nv == null || est ? '' : '<div class="p-resumen"><span class="p-verdes' + (nv ? '' : ' nada') + '"><span class="dot ' + (nv ? 'verde' : '') + '" aria-hidden="true"></span>' +
+        (nv ? '<b>' + nv + '</b> ' + (nv === 1 ? 'línea verde' : 'líneas verdes') : 'Sin líneas verdes') + '</span></div>';
       var rec1 = p.records && p.records[p.visita] ? ' <small>(' + esc(p.records[p.visita]) + ')</small>' : '';
       var rec2 = p.records && p.records[p.local] ? ' <small>(' + esc(p.records[p.local]) + ')</small>' : '';
       return '<div class="partido' + (p.gid === S.partido ? ' sel' : '') + (est ? ' empezado' : '') + '" data-gid="' + esc(p.gid) + '">' +
         '<div class="p-cab"><span>' + badgeEstado(est) + esc(hora(p.utc)) + ' ART · ' + esc(p.estado_texto) + '</span><span class="p-prov">' + (p.proveedor ? 'spread: ' + esc(p.proveedor) : '') + '</span></div>' +
         '<a class="p-sel" href="#/lineas?partido=' + esc(encodeURIComponent(p.gid)) + '"><span class="p-equipos">' + esc(p.visita) + rec1 + ' <small>@</small> ' + esc(p.local) + rec2 + '</span>' +
-          '<span class="p-ver">Ver líneas <span aria-hidden="true">›</span></span></a>' +
+          '<span class="p-ver">Ver líneas <span aria-hidden="true">›</span></span></a>' + verdes +
         '<div class="p-datos">' + tags.join('') + '</div>' + med + lesiones(p) + '</div>';
     }).join('');
   }
@@ -779,7 +785,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     pintarLista();
   }
   function marcarMasFiltros() {
-    var n = (S.mercado ? 1 : 0) + (S.soloCompleto ? 1 : 0) + (S.menos ? 1 : 0);
+    var n = (S.mercado ? 1 : 0) + (S.soloCompleto ? 1 : 0) + (S.menos ? 1 : 0) + (S.partido ? 1 : 0) + (S.minP !== 0.6 ? 1 : 0);   // partido y probabilidad viven dentro de «Más filtros»
     $$('#mas-filtros-n').textContent = n ? '(' + n + (n === 1 ? ' activo)' : ' activos)') : '';
   }
 
@@ -900,8 +906,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
   }
 
   function contador() {
-    var l = S.lista, umbral = S.minP === 'rec' ? 'línea recomendada por el semáforo' : 'probabilidad ≥ ' + Math.round(S.minP * 100) + '%';
-    $$('#contador').textContent = l.length + (l.length === 1 ? ' jugador · ' : ' jugadores · ') + umbral + (S.mostrar < l.length ? ' · mostrando ' + S.mostrar : '');
+    var l = S.lista, pp = S.partido && S.porGid.get(S.partido), umbral = S.minP === 'rec' ? 'línea recomendada por el semáforo' : 'probabilidad ≥ ' + Math.round(S.minP * 100) + '%';
+    $$('#contador').textContent = l.length + (l.length === 1 ? ' jugador · ' : ' jugadores · ') + umbral + (S.mostrar < l.length ? ' · mostrando ' + S.mostrar : '') +
+      (pp ? ' · ' + pp.visita + ' @ ' + pp.local : '');
     $$('#ver-mas').hidden = S.mostrar >= l.length;
   }
   function pintarLista() {
@@ -1036,6 +1043,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
 
   function pintarTicket() {
     var legs = S.ticket, cont = $$('#ticket-cuerpo'), n = legs.length;
+    if (window.NbaPantallas) window.NbaPantallas.ticket(n);          // escritorio: la columna solo se ve con patas
     $$('#ticket-n').textContent = n;
     $$('#tab-ticket-n').textContent = n;
     $$('#tab-ticket-sr').textContent = n === 1 ? ' pata' : ' patas';
@@ -1269,7 +1277,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     apuestas: 'Mis apuestas', metodo: 'Cómo se calcula', asistente: 'Preguntale a la IA', jugador: 'Jugador' };
   var TITULO_ID = { partidos: 'h-partidos', lineas: 'h-lineas', sugeridas: 'h-sug', combinada: 'h-ticket', mas: 'h-mas', resultados: 'h-res', apuestas: 'h-apu', metodo: 'h-metodo', asistente: 'h-asistente', jugador: 'h-jugador' };
   var PESTANA = { resultados: 'mas', apuestas: 'mas', metodo: 'mas', asistente: 'mas' };       // secciones secundarias: se marca la pestaña «Más»
-  var MODULOS = ['NbaResultados', 'NbaApuestas', 'NbaVivo', 'NbaJugador', 'NbaAsistente'];
+  var MODULOS = ['NbaResultados', 'NbaApuestas', 'NbaVivo', 'NbaJugador', 'NbaAsistente', 'NbaPantallas'];
   var MQ = window.matchMedia('(max-width: 980px)');          // mismo corte que estilos.css
   var esMovil = function () { return MQ.matches; };
   try { if ('scrollRestoration' in history) history.scrollRestoration = 'manual'; } catch (e) { /* nada */ }
@@ -1309,7 +1317,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
       var atras = S.ultimaPrincipal || 'partidos';
       history.replaceState(null, '', hrefVista(atras));
       if (atras !== S.vista) mostrar(atras, { inicial: true });
-      if (!op.inicial) enfocar($('#h-ticket'));
+      if (!op.inicial) { if (window.NbaPantallas) window.NbaPantallas.abrirColumna(); enfocar($('#h-ticket')); }
       return;
     }
     if (r.vista === 'lineas' && S.data) {
@@ -1327,6 +1335,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     document.body.setAttribute('data-seccion', v);
     document.querySelectorAll('.vista').forEach(function (el) { el.hidden = el.getAttribute('data-vista') !== v; });
     var tab = v === 'jugador' ? S.origenJugador : PESTANA[v] || v;    // la página del jugador marca la pestaña desde la que se abrió
+    if (v === 'asistente' && !esMovil()) tab = '';                     // escritorio: la IA tiene su botón en la barra (se marca con NbaPantallas.vista)
+    if (window.NbaPantallas) window.NbaPantallas.vista(v);
     document.querySelectorAll('#nav-secciones a[data-vista]').forEach(function (a) {
       if (a.getAttribute('data-vista') === tab) a.setAttribute('aria-current', v === tab ? 'page' : 'true'); else a.removeAttribute('aria-current');
     });
@@ -1350,7 +1360,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     else if (v === 'mas' && window.NbaApuestas) $$('#hub-apuestas-n').textContent = window.NbaApuestas.resumenCorto();
   }
 
-  function abrirTicket() { if (esMovil()) ir('combinada'); else enfocar($('#h-ticket')); }
+  function abrirTicket() { if (esMovil()) ir('combinada'); else { if (window.NbaPantallas) window.NbaPantallas.abrirColumna(); enfocar($('#h-ticket')); } }
 
   function marcarPartido() {
     document.querySelectorAll('#partidos .partido').forEach(function (el) { el.classList.toggle('sel', el.dataset.gid === S.partido); });

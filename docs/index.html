@@ -17,17 +17,22 @@ window.__hoy.catch(function () {});</script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700&amp;family=Barlow:wght@500;700&amp;display=swap" media="print" onload="this.media='all'">
 <link rel="stylesheet" href="estilos.css?v=0.10.0">
 </head>
-<body data-seccion="partidos">
-<header class="barra">
-  <div class="marca"><span class="bola" aria-hidden="true"></span> NBA Semáforo</div>
+<body data-seccion="partidos" data-ticket="vacio">
+<header class="barra" id="barra">
+  <div class="marca"><span class="bola" aria-hidden="true"></span> NBA<span class="marca-resto"> Semáforo</span></div>
+  <!-- v0.11: mini-barra de frescura (hora de los datos + estado); el texto largo sigue en #info-actualizado (lo lee el lector de pantalla) y en Partidos -->
   <div class="barra-info" id="info-actualizado" aria-live="polite">Cargando…</div>
+  <span class="fresca" id="fresca" data-estado="">
+    <span class="fresca-dot" aria-hidden="true"></span><span class="fresca-txt" id="fresca-txt">Cargando…</span>
+  </span>
+  <a class="btn-ia" id="abrir-ia" href="#/asistente" title="Preguntale a la IA">
+    <svg class="sec-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4zM8 9h8M8 12h5"/></svg><span class="btn-ia-txt">IA</span><span class="sr-only"> (preguntale a la IA)</span>
+  </a>
   <a class="btn-metodo" id="link-metodo" href="#/metodo" aria-label="Cómo se calcula" title="Cómo se calcula">?</a>
   <a class="btn-ticket" id="abrir-ticket" href="#/combinada">
     <span class="bt-txt">Combinada</span> <b id="ticket-n">0</b> <span id="ticket-resumen">—</span>
   </a>
-</header>
-
-<nav class="secciones" id="nav-secciones" aria-label="Secciones">
+  <nav class="secciones" id="nav-secciones" aria-label="Secciones">
   <a href="#/partidos" data-vista="partidos" aria-current="page">
     <svg class="sec-ico" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3v18"/></svg>
     <span class="sec-txt">Partidos</span>
@@ -50,6 +55,7 @@ window.__hoy.catch(function () {});</script>
     <span class="sec-txt">Más</span>
   </a>
 </nav>
+</header>
 
 <div class="aviso" id="aviso" hidden></div>
 <div class="aviso aviso-ticket" id="aviso-ticket" role="status" hidden>
@@ -65,22 +71,52 @@ window.__hoy.catch(function () {});</script>
       <div class="seccion-cab">
         <h2 id="h-partidos" tabindex="-1">Partidos de hoy</h2>
       </div>
-      <p class="ayuda"><span class="solo-chico" id="info-hoy"></span>Tocá un partido para ver sus líneas «más de». <a href="#/metodo">Cómo se calcula el semáforo</a></p>
-      <a class="ia-tarjeta" href="#/asistente" id="ir-asistente">
-        <svg class="sec-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4zM8 9h8M8 12h5"/></svg>
-        <span class="ia-txt"><b>Preguntale a la IA</b><small>Consultá datos del día y pedile que te arme una combinada.</small></span>
-        <span class="ia-ir" aria-hidden="true">›</span>
-      </a>
+      <!-- v0.11: guía de 3 pasos (se descarta y no vuelve; pantallas.js) -->
+      <section class="onboard" id="onboard" aria-labelledby="h-onboard" hidden>
+        <div class="onboard-cab">
+          <h3 id="h-onboard">Primera vez acá: 3 pasos</h3>
+          <button type="button" class="onboard-x" id="onboard-cerrar" aria-label="Cerrar la guía">×</button>
+        </div>
+        <ol class="onboard-pasos">
+          <li><b>Qué es el semáforo.</b> Cada línea «más de» tiene un color: <span class="ob-v">verde</span> si el modelo la ve probable y sin alertas, <span class="ob-a">amarillo</span> si hay alguna alerta, <span class="ob-r">rojo</span> si conviene evitarla.</li>
+          <li><b>Cómo armar una combinada.</b> En Líneas o en Sugeridas tocá «+ Agregar». Sumás patas y la combinada te muestra la cuota total y la probabilidad de acertar todas.</li>
+          <li><b>Cómo leer la ventaja.</b> Es cuánto más probable ve el modelo la línea que la casa, en puntos. Positiva y moderada es buena señal; arriba de 15 puntos suele ser ruido: revisá.</li>
+        </ol>
+        <div class="onboard-pie">
+          <a href="#/metodo">Ver glosario (Brier, ROI, paliza, ventaja, cuota)</a>
+          <button type="button" class="btn secundario" id="onboard-ok">Entendido</button>
+        </div>
+      </section>
+      <!-- v0.11: franja resumen del día (se arma en pantallas.js) -->
+      <section class="franja" id="franja" aria-labelledby="h-franja">
+        <h3 class="sr-only" id="h-franja">Resumen del día</h3>
+        <div class="franja-cab">
+          <p class="franja-cifras" id="franja-cifras"><b>—</b> partidos</p>
+          <a class="franja-ia" href="#/asistente" id="ir-asistente">
+            <svg class="sec-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4zM8 9h8M8 12h5"/></svg>
+            <span>Preguntale a la IA</span><span class="ia-ir" aria-hidden="true">›</span>
+          </a>
+        </div>
+        <div class="franja-top-caja" id="franja-top-caja" hidden>
+          <p class="franja-lab" id="franja-lab">Top 3 líneas del día <span class="mut">(verdes, mayor ventaja)</span></p>
+          <ol class="franja-top" id="franja-top" aria-labelledby="franja-lab"></ol>
+        </div>
+        <p class="franja-datos" id="info-hoy"></p>
+      </section>
+      <p class="ayuda ayuda-partidos">Tocá un partido para ver sus líneas «más de». <a href="#/metodo">Cómo se calcula el semáforo</a></p>
+      <h3 class="sub-partidos sr-only">Partidos</h3>
+      <div id="partidos" class="partidos"></div>
       <section class="bajas" id="bajas" aria-labelledby="h-bajas" hidden>
         <div class="bajas-cab">
           <h3 id="h-bajas">Líneas que mejoran por las bajas <span class="contador" id="bajas-n"></span></h3>
-          <p class="ayuda">Cuando falta un compañero, sube la proyección de otros. Los de más subida, con su mejor línea «más de» (la probabilidad del modelo ya lo incluye). Solo partidos que no empezaron.</p>
+          <details class="ayuda-det bajas-como">
+            <summary>Ver cómo se calcula</summary>
+            <p class="ayuda">Cuando falta un compañero, sube la proyección de otros. Los de más subida, con su mejor línea «más de» (la probabilidad del modelo ya lo incluye). Solo partidos que no empezaron.</p>
+          </details>
         </div>
         <div class="tabla tabla-bajas"><div id="bajas-lista" class="lineas"></div></div>
         <button type="button" class="mas-btn" id="bajas-mas" hidden>Ver más</button>
       </section>
-      <h3 class="sub-partidos">Partidos</h3>
-      <div id="partidos" class="partidos"></div>
     </section>
 
     <!-- Vista: Líneas «más de» -->
@@ -88,21 +124,10 @@ window.__hoy.catch(function () {});</script>
       <div class="seccion-cab">
         <h2 id="h-lineas" tabindex="-1">Líneas «más de»</h2>
         <span class="contador" id="contador" aria-live="polite"></span>
-      </div>
-      <p class="ayuda">Cuota de Betano ≥ 1,30. Cada fila es la <b>línea más alta</b> que cumple la probabilidad mínima; <b>tocala</b> para ver al jugador (todas sus líneas, partido a partido y tasas de acierto). <b>Historial corto</b>: el mercado solo trae ~20 partidos. <b>Revisá</b>: ventaja de más de 15 puntos, casi siempre ruido.</p>
-
-      <div class="filtros filtros-base" role="group" aria-label="Partido y probabilidad">
-        <label class="campo">Partido
-          <select id="f-partido" autocomplete="off"><option value="">Todos los partidos</option></select>
-        </label>
-        <label class="campo">Probabilidad mínima
-          <select id="f-prob" autocomplete="off">
-            <option value="rec">Recomendada (semáforo)</option>
-            <option value="0.55">55%</option><option value="0.60" selected>60%</option><option value="0.65">65%</option>
-            <option value="0.70">70%</option><option value="0.75">75%</option><option value="0.80">80%</option>
-            <option value="0.85">85%</option><option value="0.90">90%</option>
-          </select>
-        </label>
+        <details class="ayuda-det ayuda-lineas" id="ayuda-lineas">
+          <summary><span aria-hidden="true">?</span> Cómo leer esto</summary>
+          <p class="ayuda">Cuota de Betano ≥ 1,30. Cada fila es la <b>línea más alta</b> que cumple la probabilidad mínima; <b>tocala</b> para ver al jugador (todas sus líneas, partido a partido y tasas de acierto). <b>Historial corto</b>: el mercado solo trae ~20 partidos. <b>Revisá</b>: ventaja de más de 15 puntos, casi siempre ruido.</p>
+        </details>
       </div>
 
       <div class="chips-grupo" id="f-grupo" role="group" aria-label="Tipo de mercado">
@@ -124,10 +149,22 @@ window.__hoy.catch(function () {});</script>
         <input id="f-q" type="search" placeholder="Buscar jugador o equipo" aria-label="Buscar jugador o equipo" autocomplete="off">
       </div>
 
-
       <div class="lista-barra">
         <details class="mas-filtros" id="mas-filtros">
           <summary>Más filtros <span class="mut" id="mas-filtros-n"></span></summary>
+          <div class="filtros filtros-base" role="group" aria-label="Partido y probabilidad">
+            <label class="campo">Partido
+              <select id="f-partido" autocomplete="off"><option value="">Todos los partidos</option></select>
+            </label>
+            <label class="campo">Probabilidad mínima
+              <select id="f-prob" autocomplete="off">
+                <option value="rec">Recomendada (semáforo)</option>
+                <option value="0.55">55%</option><option value="0.60" selected>60%</option><option value="0.65">65%</option>
+                <option value="0.70">70%</option><option value="0.75">75%</option><option value="0.80">80%</option>
+                <option value="0.85">85%</option><option value="0.90">90%</option>
+              </select>
+            </label>
+          </div>
           <div class="filtros">
             <select id="f-mercado" aria-label="Mercado exacto" autocomplete="off"><option value="">Cualquier mercado</option></select>
           </div>
@@ -221,8 +258,9 @@ window.__hoy.catch(function () {});</script>
     <!-- Vista: Más (índice de secciones secundarias) -->
     <section class="vista" id="vista-mas" data-vista="mas" aria-labelledby="h-mas" hidden>
       <div class="seccion-cab"><h2 id="h-mas" tabindex="-1">Más</h2></div>
-      <ul class="hub">
-        <li><a class="hub-item" href="#/asistente">
+      <h3 class="hub-grupo" id="hub-g-herr">Herramientas</h3>
+      <ul class="hub" aria-labelledby="hub-g-herr">
+        <li><a class="hub-item hub-ia" href="#/asistente">
           <svg class="hub-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4zM8 9h8M8 12h5"/></svg>
           <span class="hub-txt"><b>Preguntale a la IA</b><small>Consultá los datos del día y pedile que te arme combinadas. Usa tu propia clave de Anthropic.</small></span>
           <span class="hub-flecha" aria-hidden="true">›</span></a></li>
@@ -230,13 +268,19 @@ window.__hoy.catch(function () {});</script>
           <svg class="hub-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
           <span class="hub-txt"><b>Resultados y calibración</b><small>Cuánto acertó el semáforo y cómo salieron las sugeridas en los días ya jugados.</small></span>
           <span class="hub-flecha" aria-hidden="true">›</span></a></li>
+      </ul>
+      <h3 class="hub-grupo" id="hub-g-mio">Lo mío</h3>
+      <ul class="hub" aria-labelledby="hub-g-mio">
         <li><a class="hub-item" href="#/apuestas">
           <svg class="hub-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16v12H4zM4 10h16M8 14h3"/></svg>
           <span class="hub-txt"><b>Mis apuestas</b><small>Lo que apostaste, corregido con los resultados. <span id="hub-apuestas-n"></span></small></span>
           <span class="hub-flecha" aria-hidden="true">›</span></a></li>
+      </ul>
+      <h3 class="hub-grupo" id="hub-g-ayuda">Ayuda</h3>
+      <ul class="hub" aria-labelledby="hub-g-ayuda">
         <li><a class="hub-item" href="#/metodo">
           <svg class="hub-ico" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5v.01"/></svg>
-          <span class="hub-txt"><b>Cómo se calcula</b><small>De dónde salen los datos, el modelo, el semáforo y sus límites.</small></span>
+          <span class="hub-txt"><b>Cómo se calcula</b><small>De dónde salen los datos, el modelo, el semáforo y sus límites. Con glosario.</small></span>
           <span class="hub-flecha" aria-hidden="true">›</span></a></li>
       </ul>
     </section>
@@ -259,7 +303,21 @@ window.__hoy.catch(function () {});</script>
     <section class="vista" id="vista-metodo" data-vista="metodo" aria-labelledby="h-metodo" hidden>
       <a class="volver" href="#/mas"><span aria-hidden="true">‹</span> Más</a>
       <div class="seccion-cab"><h2 id="h-metodo" tabindex="-1">Cómo se calcula el semáforo y qué límites tiene</h2></div>
+      <p class="ayuda metodo-atajos"><a href="#glosario">Ir al glosario ↓</a> · <button type="button" class="link-btn" id="ver-guia">Volver a ver la guía de inicio</button></p>
       <div id="metodo" class="metodo"></div>
+      <section class="metodo glosario" id="glosario" aria-labelledby="h-glosario">
+        <h3 id="h-glosario" tabindex="-1">Glosario</h3>
+        <dl>
+          <dt>Semáforo</dt><dd>El color de cada línea «más de»: verde (probable y sin alertas), amarillo (con alguna alerta) o rojo (evitar).</dd>
+          <dt>Cuota</dt><dd>Lo que paga la casa por cada peso apostado, con el peso incluido. A cuota 1,50, con $100 cobrás $150 si acertás. La probabilidad que insinúa es 1 ÷ cuota (66,7% a 1,50), antes de descontar el margen de la casa.</dd>
+          <dt>Ventaja (edge)</dt><dd>Probabilidad del modelo menos la de la casa (sin su margen), en puntos. Si el modelo dice 65% y Betano 58%, la ventaja es +7. No es una ganancia asegurada: depende de que el modelo acierte.</dd>
+          <dt>Paliza (blowout)</dt><dd>Partido que se define por más de 14 puntos de diferencia. En una paliza los titulares juegan menos minutos y las líneas «más de» de sus estadísticas tienen menos chances.</dd>
+          <dt>Brier</dt><dd>Nota de las probabilidades: promedia el error al cuadrado entre lo que se dijo (por ejemplo 70%) y lo que pasó (1 si se dio, 0 si no). Más bajo es mejor; 0,25 es lo mismo que tirar una moneda.</dd>
+          <dt>ROI</dt><dd>Ganancia o pérdida sobre lo apostado. Si apostaste $1.000 en total y quedaste $100 arriba, tu ROI es +10%.</dd>
+          <dt>Back-to-back</dt><dd>Equipo que juega dos días seguidos: suele haber más descanso de titulares y menos rendimiento.</dd>
+          <dt>Probabilidad conjunta</dt><dd>Chance de acertar todas las patas de una combinada. Es siempre menor que la de cada pata: por eso más patas es más cuota pero mucho más riesgo.</dd>
+        </dl>
+      </section>
     </section>
   </div>
 
@@ -287,6 +345,7 @@ window.__hoy.catch(function () {});</script>
 <script src="vivo.js?v=0.10.0"></script>
 <script src="jugador.js?v=0.10.0"></script>
 <script src="asistente.js?v=0.10.0"></script>
+<script src="pantallas.js?v=0.10.0"></script>
 <script src="app.js?v=0.10.0"></script>
 </body>
 </html>
