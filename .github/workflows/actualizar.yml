@@ -8,10 +8,10 @@ name: Actualizar datos NBA
 # Cómo se publica depende de la configuración de GitHub Pages. Se detecta en cada corrida y, si no se puede detectar,
 # la corrida FALLA (no se asume nada); lo más estable es fijarla con la variable del repositorio PAGES_MODO = workflow
 # (Settings → Secrets and variables → Actions → Variables), que es como está configurado hoy el sitio:
-#   * Source = «GitHub Actions» (build_type = workflow): hoy.json y version.json NO van al repositorio; el sitio se despliega
-#     desde esta corrida (artefacto de Pages) y solo se suben a git los archivos chicos (historial, resultados, calibración),
-#     solo en las corridas completas.
-#   * Source = «Deploy from a branch» (legacy, la configuración de antes): se sube todo docs/data a la rama (hoy.json y
+#   * Source = «GitHub Actions» (build_type = workflow): hoy.json, tg.json (el registro de partidos de cada jugador, que la página
+#     baja aparte al abrir un jugador) y version.json NO van al repositorio; el sitio se despliega desde esta corrida (artefacto
+#     de Pages) y solo se suben a git los archivos chicos (historial, resultados, calibración), solo en las corridas completas.
+#   * Source = «Deploy from a branch» (legacy, la configuración de antes): se sube todo docs/data a la rama (hoy.json, tg.json y
 #     version.json con git add -f: están en .gitignore), pero solo en las corridas completas; las livianas generan y no
 #     publican (para que el repositorio no crezca mientras no se cambie Pages).
 # Disparo externo (cron-job.org / Cloudflare Worker) para tener datos más frescos que el cron de GitHub: ver scripts/DISPARO_EXTERNO.md.
@@ -131,8 +131,9 @@ jobs:
           MODO: ${{ steps.modo.outputs.modo }}
         run: |
           if [ "$MODO" = "liviano" ]; then
-            # base: el hoy.json publicado (de él salen las escaleras). Si no se puede leer, es de otro día o su última
-            # corrida completa fue hace más de 6 h (completo_en), actualizar.py hace solo una corrida completa y lo avisa.
+            # base: el hoy.json publicado (de él salen las escaleras) y, al lado, su tg.json (los registros de partidos). Si no se
+            # puede leer alguno, es de otro día o su última corrida completa fue hace más de 6 h (completo_en), actualizar.py hace
+            # solo una corrida completa y lo avisa.
             base="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/data/hoy.json"
             python3 scripts/actualizar.py --liviano --base "$base"
           else
@@ -141,9 +142,10 @@ jobs:
             python3 scripts/actualizar.py --base "$base"
           fi
 
-      - name: Validar hoy.json
+      - name: Validar hoy.json, tg.json y version.json
         # JSON.parse de Node (el mismo parser estricto que el navegador): Python escribe NaN/Infinity sin quejarse y esos
-        # valores no son JSON. Si falla, la corrida se corta acá: no se commitea ni se despliega nada.
+        # valores no son JSON. También verifica que hoy.json, tg.json y version.json sean de la misma corrida (hashes y tamaños).
+        # Si falla, la corrida se corta acá: no se commitea ni se despliega nada.
         run: node scripts/validar_datos.js docs/data
 
       - name: Velocidad real de los datos
@@ -162,8 +164,8 @@ jobs:
         run: node scripts/foto_sugeridas.js
 
       - name: Subir el sitio a Pages
-        # Pages por workflow: se publica la carpeta docs/ tal como quedó en esta corrida, con el hoy.json recién generado
-        # (que no está en git). Lo despliega el trabajo «desplegar».
+        # Pages por workflow: se publica la carpeta docs/ tal como quedó en esta corrida, con el hoy.json, el tg.json y el
+        # version.json recién generados (que no están en git). Lo despliega el trabajo «desplegar».
         if: steps.pages.outputs.build_type == 'workflow'
         uses: actions/upload-pages-artifact@v3
         with:
@@ -172,8 +174,8 @@ jobs:
 
       - name: Publicar en el repositorio
         # Pages por workflow: solo los archivos chicos y persistentes (historial, resultados, calibración y calibrador), solo en las
-        # completas y solo si cambiaron. hoy.json no se sube nunca (si falla, el sitio se despliega igual).
-        # Pages legacy: todo docs/data (incluido hoy.json), pero solo en las completas; las livianas no publican.
+        # completas y solo si cambiaron. hoy.json y tg.json no se suben nunca (si falla, el sitio se despliega igual).
+        # Pages legacy: todo docs/data (incluidos hoy.json y tg.json), pero solo en las completas; las livianas no publican.
         continue-on-error: ${{ steps.pages.outputs.build_type == 'workflow' }}
         env:
           TIPO: ${{ steps.pages.outputs.build_type }}
@@ -190,9 +192,9 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if [ "$TIPO" = "workflow" ]; then
-            # hoy.json y version.json no están en git (.gitignore): van solo en el artefacto de Pages. Si algún día volvieran a
+            # hoy.json, tg.json y version.json no están en git (.gitignore): van solo en el artefacto de Pages. Si algún día volvieran a
             # estar versionados, se dejan como estaban para que el rebase no encuentre cambios sin guardar.
-            git checkout -- docs/data/hoy.json docs/data/version.json 2>/dev/null || true
+            git checkout -- docs/data/hoy.json docs/data/tg.json docs/data/version.json 2>/dev/null || true
             rutas=()
             for r in docs/data/historial docs/data/resultados docs/data/calibracion.json docs/data/calibrador.json; do
               if [ -e "$r" ]; then rutas+=("$r"); fi
@@ -201,7 +203,7 @@ jobs:
             mensaje="Historial y calibración"
           else
             git add docs/data
-            git add -f docs/data/hoy.json docs/data/version.json     # -f: están en .gitignore (en modo workflow no se versionan)
+            git add -f docs/data/hoy.json docs/data/tg.json docs/data/version.json     # -f: están en .gitignore (en modo workflow no se versionan)
             mensaje="Datos actualizados"
           fi
           if git diff --cached --quiet; then

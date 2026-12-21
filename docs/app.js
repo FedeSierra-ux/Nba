@@ -427,6 +427,45 @@ var NbaUtil = (function () {
   var esVentana = function (v) { return VENT_ID.indexOf(v) >= 0; };
   /* Ventana guardada por una versión anterior («r10», «rt») o basura → una de VENTANAS. */
   var leerVentana = function (v) { return esVentana(v) ? v : v === 'rt' ? 't' : 'l10'; };
+  /* El registro de partidos (tg) no viaja en hoy.json: está en data/tg.json y hoy.json marca con htg = true los grupos que lo tienen.
+     Se baja una sola vez, la primera vez que hace falta (página del jugador, IA), y queda en memoria; la página lo pide con ?h=<tg_hash de hoy.json>
+     (así nunca usa uno de otra corrida y el navegador lo conserva entre corridas livianas). Un hoy.json anterior trae g.tg adentro: sigue sirviendo. */
+  var TG = { url: null, mapa: null, promesa: null };
+  /* Registro de un grupo: el que trae adentro o el de tg.json si ya se bajó (null si no hay o todavía no llegó). */
+  function tgDe(g) {
+    if (!g) return null;
+    if (Array.isArray(g.tg) && g.tg.length) return g.tg;
+    return TG.mapa && Array.isArray(TG.mapa[gkey(g)]) ? TG.mapa[gkey(g)] : null;
+  }
+  /* Pide tg.json (una vez; un fallo se reintenta una vez y no queda en memoria: el pedido siguiente vuelve a probar). d = hoy.json (para tg_hash).
+     Devuelve una promesa del mapa {clave de grupo: registro}. fetchFn: solo para pruebas. */
+  function cargarTg(d, fetchFn) {
+    var hash = d && typeof d.tg_hash === 'string' && /^[0-9a-f]{8,64}$/.test(d.tg_hash) ? d.tg_hash : '';
+    var url = 'data/tg.json' + (hash ? '?h=' + hash : '');
+    if (TG.promesa && TG.url === url) return TG.promesa;
+    var f = fetchFn || (typeof fetch !== 'undefined' ? fetch.bind(null) : null);
+    if (!f) return Promise.reject(new Error('este navegador no puede pedir archivos'));
+    var intento = function (n) {
+      return f(url, hash ? undefined : { cache: 'no-cache' }).then(function (r) {
+        if (!r.ok) throw new Error(r.status === 404 ? 'no está data/tg.json' : 'HTTP ' + r.status);
+        return r.json();
+      }).then(function (doc) {
+        if (!doc || !doc.tg || typeof doc.tg !== 'object' || Array.isArray(doc.tg)) throw new Error('formato inesperado');
+        return doc.tg;
+      }).catch(function (e) {
+        if (n <= 1) throw e;
+        return new Promise(function (ok) { setTimeout(ok, 900); }).then(function () { return intento(n - 1); });
+      });
+    };
+    TG.url = url; TG.mapa = null;
+    var p = intento(2).then(function (m) { if (TG.promesa === p) TG.mapa = m; return m; });
+    TG.promesa = p;
+    p.catch(function () { if (TG.promesa === p) { TG.promesa = null; TG.url = null; } });
+    return p;
+  }
+  /* Solo para pruebas: deja el registro cargado (o, con null, lo descarga de la memoria). */
+  function fijarTg(mapa) { TG.mapa = mapa || null; TG.url = mapa ? 'data/tg.json' : null; TG.promesa = mapa ? Promise.resolve(mapa) : null; }
+
   /* Filas válidas del registro tg (del más viejo al más nuevo): [valor, min, local, margen, b2b, fecha, rival, temporada]. */
   var filasTg = function (tg) { return (Array.isArray(tg) ? tg : []).filter(function (r) { return Array.isArray(r) && esN(r[0]); }); };
   /* Partidos de una ventana: los últimos N o los de esta temporada (r[7] === 1). */
@@ -436,13 +475,11 @@ var NbaUtil = (function () {
     var n = { l5: 5, l10: 10, l20: 20, u50: 50 }[v] || f.length;
     return f.slice(Math.max(0, f.length - n));
   }
-  /* Acierto de la línea L en cada ventana del registro: {l5: {k, n, p}, …}; p = null sin partidos. «Superar» = valor > L. */
+  /* Acierto de la línea L en cada ventana del registro: {l5: {k, n, p}, …}; p = null sin partidos. «Superar» = valor > L.
+     Es la misma cuenta (contarLinea, más abajo) que usan aciertoLinea y las líneas cercanas: una sola regla para la tabla, los chips y las tiras. */
   function aciertos(tg, L) {
     var out = {};
-    VENT_ID.forEach(function (v) {
-      var x = filasVentana(tg, v), k = x.filter(function (r) { return r[0] > L; }).length;
-      out[v] = { k: k, n: x.length, p: x.length ? k / x.length : null };
-    });
+    VENT_ID.forEach(function (v) { var x = contarLinea(tg, L, v); out[v] = { k: x.k, n: x.n, p: x.p }; });
     return out;
   }
   /* Lo mismo, desde lo que publica el script en cada paso (h = tasa, n = partidos): sirve para los mercados sin registro. */
@@ -454,6 +491,99 @@ var NbaUtil = (function () {
     });
     return out;
   }
+  // ----------------------------------------------------------------- v0.12: líneas cercanas y «probar otra línea»
+  /* Con menos partidos que esto el porcentaje cambia mucho por azar: se avisa «muestra chica». */
+  var MUESTRA_CHICA = 10, LINEA_MAX = 999;
+  var NOMINAL = { l5: 5, l10: 10, l20: 20 };            // partidos que pide cada ventana (la temporada y los últimos 50 no tienen tamaño fijo)
+  /* Lo que el usuario escribe («22,5», «22.5», 22.5) → {ok: true, L} o {ok: false, motivo: 'vacia' | 'invalida' | 'no_positiva' | 'muy_alta' | 'decimales'}.
+     Línea válida: mayor que 0, hasta 999 y con un solo decimal (la app muestra las líneas con uno). */
+  function leerLinea(txt) {
+    if (txt == null || (typeof txt === 'string' && !txt.trim())) return { ok: false, motivo: 'vacia' };
+    var v = typeof txt === 'number' ? txt : leerDecimal(txt, false);
+    if (typeof txt === 'string' && /^\s*-/.test(txt)) return { ok: false, motivo: 'no_positiva' };
+    if (!esN(v)) return { ok: false, motivo: 'invalida' };
+    if (v <= 0) return { ok: false, motivo: 'no_positiva' };
+    if (v > LINEA_MAX) return { ok: false, motivo: 'muy_alta' };
+    if (Math.abs(v * 10 - Math.round(v * 10)) > 1e-9) return { ok: false, motivo: 'decimales' };
+    return { ok: true, L: Math.round(v * 10) / 10 };
+  }
+  var MOTIVO_LINEA = { vacia: 'Escribí una línea, por ejemplo 22,5.', invalida: 'No entiendo esa línea: escribí un número, por ejemplo 22,5.',
+    no_positiva: 'La línea tiene que ser mayor que 0, por ejemplo 22,5.', muy_alta: 'Esa línea es demasiado alta: probá con un valor menor que ' + LINEA_MAX + '.',
+    decimales: 'Usá como máximo un decimal, por ejemplo 22,5.' };
+  var txtMotivoLinea = function (m) { return MOTIVO_LINEA[m] || MOTIVO_LINEA.invalida; };
+  /* Acierto de UNA línea en UNA ventana del registro tg: {k, n, e, p, ventana, de, corta, chica} o null si la línea no es válida.
+     k = partidos que la superaron (valor > L, igual que el resto de la página), n = partidos de la ventana, e = partidos que igualaron la línea
+     (solo pasa con líneas enteras: en una apuesta real se anulan; acá no cuentan como «superó»), p = k / n (null sin partidos),
+     de = tamaño pedido (5, 10, 20; null en temporada y últimos 50), corta = la ventana tiene menos partidos que los pedidos,
+     chica = menos de MUESTRA_CHICA partidos (los últimos 5 no se marcan: ya son 5). ventana = id de VENTANAS; otra cosa = todo el registro. */
+  function aciertoLinea(registro, linea, ventana) {
+    var l = leerLinea(linea); return l.ok ? contarLinea(registro, l.L, ventana) : null;
+  }
+  /* La cuenta, sin validar la línea (las de Betano ya vienen bien). */
+  function contarLinea(registro, L, ventana) {
+    var v = esVentana(ventana) ? ventana : 'todo', filas = v === 'todo' ? filasTg(registro) : filasVentana(registro, v);
+    var k = 0, e = 0;
+    filas.forEach(function (r) { if (r[0] > L) k++; else if (r[0] === L) e++; });
+    var n = filas.length, de = NOMINAL[v] || null;
+    return { k: k, n: n, e: e, p: n ? k / n : null, ventana: v, de: de, corta: de != null && n < de, chica: v !== 'l5' && n < MUESTRA_CHICA };
+  }
+  /* Registro de respaldo cuando el mercado no trae tg: sus últimos 10 valores (sin fecha ni rival), con la forma de las filas de tg. */
+  function filasDeUlt(g) {
+    var ult = (g && Array.isArray(g.ult) ? g.ult : []).filter(esN);
+    return ult.map(function (v) { return [v, null, null, null, null, null, null, 1]; });
+  }
+  /* Una fila de «líneas cercanas» para la línea L (sirve para las cercanas y para «probar otra línea»). Devuelve null si L no es válida.
+     registro = tg del grupo (o vacío: se usan los últimos 10 valores de g.ult). La cuota sale del paso publicado con esa línea; sin paso
+     no hay cuota, ni modelo, ni ventaja, ni semáforo (salen de la cuota): solo historial.
+     {L, cuota, paso, principal, tasas: {l5, l10, l20, t}, tira: [{v, fecha, rival, local, previa, res: 'si'|'no'|'igual'}] (hasta 10, del más viejo al más nuevo),
+      superoUlt: {k, n, e}, partidos, fuente: 'registro' | 'ult' | 'ninguna', chica, hayIguales}. */
+  function filaLinea(g, registro, linea) {
+    var l = leerLinea(linea); if (!l.ok || !g) return null;
+    var L = l.L, filas = filasTg(registro), fuente = filas.length ? 'registro' : 'ult';
+    if (fuente === 'ult') { filas = filasDeUlt(g); if (!filas.length) fuente = 'ninguna'; }
+    var paso = (Array.isArray(g.pasos) ? g.pasos : []).find(function (s) { return esN(s.L) && Math.abs(s.L - L) < 1e-9; }) || null;
+    var desdePaso = paso ? aciertosPaso(paso) : null, tasas = {};
+    ['l5', 'l10', 'l20', 't'].forEach(function (v) {
+      var a = filas.length ? aciertoLinea(filas, L, v) : null;
+      // sin registro, L20 y temporada no se pueden calcular de 10 valores: solo se muestran las que publica el script para las líneas con cuota
+      if (fuente !== 'registro' && (v === 'l20' || v === 't')) a = null;
+      if (a && a.n) { tasas[v] = a; return; }
+      var x = fuente !== 'registro' && desdePaso && desdePaso[v] && desdePaso[v].n ? desdePaso[v] : null;
+      tasas[v] = x ? { k: x.k, n: x.n, e: 0, p: x.p, ventana: v, de: NOMINAL[v] || null, corta: NOMINAL[v] ? x.n < NOMINAL[v] : false, chica: v !== 'l5' && x.n < MUESTRA_CHICA, delScript: true }
+        : { k: 0, n: 0, e: 0, p: null, ventana: v, de: NOMINAL[v] || null, corta: false, chica: false, sin: true };
+    });
+    var ult = filas.slice(Math.max(0, filas.length - 10)), iguales = 0;
+    var tira = ult.map(function (r) {
+      var res = r[0] > L ? 'si' : r[0] === L ? 'igual' : 'no'; if (res === 'igual') iguales++;
+      return { v: r[0], fecha: r[5] || null, rival: r[6] || null, local: r[2] === 1 ? true : r[2] === 0 ? false : null, previa: r[7] === 0, res: res };
+    });
+    return { L: L, cuota: paso && esNum(paso.cu) ? +paso.cu : null, paso: paso, principal: esN(g.L) && Math.abs(g.L - L) < 1e-9, tasas: tasas, tira: tira,
+      superoUlt: { k: tira.filter(function (x) { return x.res === 'si'; }).length, n: tira.length, e: iguales },
+      partidos: filas.length, fuente: fuente, chica: filas.length < MUESTRA_CHICA, hayIguales: iguales > 0 };
+  }
+  /* Paso natural entre líneas: 1 (las líneas de Betano son x,5: de 22,5 a 23,5); si el mercado publica líneas más juntas, la menor distancia (mínimo 0,5). */
+  function pasoLineas(g) {
+    var Ls = (g && Array.isArray(g.pasos) ? g.pasos : []).map(function (s) { return s.L; }).filter(esN).sort(function (a, b) { return a - b; }), m = 1;
+    for (var i = 1; i < Ls.length; i++) { var d = Math.round((Ls[i] - Ls[i - 1]) * 2) / 2; if (d > 0 && d < m) m = d; }
+    return m;
+  }
+  /* Líneas alrededor de la elegida (opciones.L; si no, la principal de Betano): `abajo` escalones por debajo y `arriba` por encima (3 y 3 por defecto),
+     del paso natural del mercado, sin pasar de 0 ni repetir. Cada una con su fila de filaLinea. Si el mercado publica una línea que cae dentro del rango
+     pero fuera de la grilla, también entra. Devuelve {centro, paso, fuente, partidos, chica, corto, filas: [filaLinea…] de menor a mayor línea} o null sin línea de referencia.
+     corto = el mercado no trae el registro completo (solo últimos 10) o tiene menos de 20 partidos. */
+  function lineasCercanas(g, registro, opciones) {
+    var op = opciones || {}, c = leerLinea(op.L != null ? op.L : g && g.L);
+    if (!g || !c.ok) return null;
+    var paso = op.paso > 0 ? +op.paso : pasoLineas(g), ab = esN(op.abajo) ? op.abajo : 3, ar = esN(op.arriba) ? op.arriba : 3, Ls = [];
+    var r1 = function (x) { return Math.round(x * 100) / 100; };
+    for (var i = -ab; i <= ar; i++) { var x = r1(c.L + i * paso); if (x > 0 && x <= LINEA_MAX) Ls.push(x); }
+    var lo = Ls[0], hi = Ls[Ls.length - 1];
+    (Array.isArray(g.pasos) ? g.pasos : []).forEach(function (s) { if (esN(s.L) && s.L >= lo && s.L <= hi && Ls.indexOf(s.L) < 0) Ls.push(s.L); });
+    Ls.sort(function (a, b) { return a - b; });
+    var filas = Ls.map(function (L) { return filaLinea(g, registro, L); }).filter(Boolean), f0 = filas[0] || { fuente: 'ninguna', partidos: 0, chica: true };
+    return { centro: c.L, paso: paso, fuente: f0.fuente, partidos: f0.partidos, chica: f0.chica, corto: f0.fuente !== 'registro' || f0.partidos < 20, filas: filas };
+  }
+
   /* Ventana inicial del gráfico del jugador: la temporada si ya jugó 10 partidos o más; si no, los últimos 20. */
   var ventanaGrafico = function (tg) { return filasVentana(tg, 't').length >= 10 ? 't' : 'l20'; };
   /* Escala de color de una tasa de acierto: ≥ 70 % alto, 55–70 % medio, 45–55 % neutro, < 45 % bajo. */
@@ -483,7 +613,7 @@ var NbaUtil = (function () {
      sus tasas y su ventaja son más ruidosas («historial corto»). Una ventaja de más de 15 puntos casi siempre es ruido de pocos partidos,
      una lesión o una cuota mal cargada: se marca «revisá». */
   var VENTAJA_ALTA = 0.15;
-  var historialCompleto = function (g) { return filasTg(g && g.tg).length > 0; };
+  var historialCompleto = function (g) { return !!(g && g.htg) || filasTg(tgDe(g)).length > 0; };
   var ventajaAlta = function (e) { return esN(e) && e > VENTAJA_ALTA; };
   /* Partidos en los que se basan las tasas de un paso: el mayor n publicado (en un mercado sin registro, ≈ 20). */
   var partidosPaso = function (s) { var n = (s && s.n) || {}; return VENT_ID.reduce(function (a, v) { return esN(n[v]) && n[v] > a ? n[v] : a; }, 0); };
@@ -561,20 +691,119 @@ var NbaUtil = (function () {
     return !!(remoto && remoto.generado_en && actual && new Date(remoto.generado_en).getTime() > new Date(actual).getTime() + 60e3);
   }
 
+  /* ---- Logos de equipos (CDN público de la NBA, igual que las fotos; no se copia nada al repo).
+     Código → [id de franquicia NBA, nombre]. Los códigos de hoy.json son los de ESPN/LudoProps; los alias cubren las otras grafías. */
+  var EQUIPOS = {
+    ATL: [1610612737, 'Atlanta Hawks'], BOS: [1610612738, 'Boston Celtics'], CLE: [1610612739, 'Cleveland Cavaliers'], NOP: [1610612740, 'New Orleans Pelicans'],
+    CHI: [1610612741, 'Chicago Bulls'], DAL: [1610612742, 'Dallas Mavericks'], DEN: [1610612743, 'Denver Nuggets'], GSW: [1610612744, 'Golden State Warriors'],
+    HOU: [1610612745, 'Houston Rockets'], LAC: [1610612746, 'Los Angeles Clippers'], LAL: [1610612747, 'Los Angeles Lakers'], MIA: [1610612748, 'Miami Heat'],
+    MIL: [1610612749, 'Milwaukee Bucks'], MIN: [1610612750, 'Minnesota Timberwolves'], BKN: [1610612751, 'Brooklyn Nets'], NYK: [1610612752, 'New York Knicks'],
+    ORL: [1610612753, 'Orlando Magic'], IND: [1610612754, 'Indiana Pacers'], PHI: [1610612755, 'Philadelphia 76ers'], PHX: [1610612756, 'Phoenix Suns'],
+    POR: [1610612757, 'Portland Trail Blazers'], SAC: [1610612758, 'Sacramento Kings'], SAS: [1610612759, 'San Antonio Spurs'], OKC: [1610612760, 'Oklahoma City Thunder'],
+    TOR: [1610612761, 'Toronto Raptors'], UTA: [1610612762, 'Utah Jazz'], MEM: [1610612763, 'Memphis Grizzlies'], WAS: [1610612764, 'Washington Wizards'],
+    DET: [1610612765, 'Detroit Pistons'], CHA: [1610612766, 'Charlotte Hornets']
+  };
+  var ALIAS_EQUIPO = { GS: 'GSW', NY: 'NYK', SA: 'SAS', NO: 'NOP', NOR: 'NOP', UTAH: 'UTA', WSH: 'WAS', PHO: 'PHX', BRK: 'BKN', CHO: 'CHA' };
+  var eqCodigo = function (c) { var k = String(c == null ? '' : c).trim().toUpperCase(); k = ALIAS_EQUIPO[k] || k; return EQUIPOS.hasOwnProperty(k) ? k : ''; };
+  /* Id de franquicia NBA de un código (con alias), o null. */
+  function idEquipo(c) { var k = eqCodigo(c); return k ? EQUIPOS[k][0] : null; }
+  function nombreEquipo(c) { var k = eqCodigo(c); return k ? EQUIPOS[k][1] : ''; }
+  /* Versión «D» (para fondos oscuros): la «L» pierde los negros y azules marinos (Spurs, Heat, Pelicans, Jazz…) sobre el fondo de la app. */
+  var logoUrl = function (id) { return 'https://cdn.nba.com/logos/nba/' + id + '/global/D/logo.svg'; };
+  var logosFallidos = {};   // ids cuyo logo no cargó: no se vuelve a pedir (se ve solo el código)
+  /* Marca (o desmarca, con false) que el logo de ese id no cargó. */
+  function logoFallido(id, si) { if (si === false) delete logosFallidos[id]; else logosFallidos[id] = true; }
+  /* <img> del logo del equipo (tam px, cuadrado fijo: no mueve el layout). alt vacío porque el código ya está al lado como texto;
+     con conNombre (no hay código a la vista) el alt es el nombre del equipo. Código desconocido o logo que ya falló → ''. */
+  function logoEquipo(codigo, tam, conNombre) {
+    var k = eqCodigo(codigo); if (!k || logosFallidos[EQUIPOS[k][0]]) return '';
+    var t = tam || 18, id = EQUIPOS[k][0];
+    return '<img class="logo-eq" src="' + logoUrl(id) + '" width="' + t + '" height="' + t + '" loading="lazy" decoding="async" alt="' + (conNombre ? EQUIPOS[k][1] : '') +
+      '" referrerpolicy="no-referrer" data-eqid="' + id + '">';
+  }
+
+  // ----------------------------------------------------------------- «Mis filtros» de Líneas (filtros.js): criterios guardados con nombre
+  /* Se guardan solo criterios estables (el partido elegido y la búsqueda cambian a diario y no entran).
+     Formato en localStorage: {v: 1, filtros: [{id, nombre, f: {minP, colores, grupo, mercado, soloCompleto, ocultarBajas, orden, acierto}}]}. */
+  var FILTROS_MAX = 8, NOMBRE_FILTRO_MAX = 24;
+  var FILTRO_PROBS = [0.55, 0.60, 0.65, 0.70, 0.75, 0.80, 0.85, 0.90], FILTRO_GRUPOS = ['principales', 'todos', 'pts', 'reb', 'ast', 'combos', 'otros'], FILTRO_COLORES = ['verde', 'amarillo', 'rojo'];
+  var nombreFiltro = function (t) { return String(t == null ? '' : t).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, NOMBRE_FILTRO_MAX).trim(); };
+  var claveNombre = function (t) { return nombreFiltro(t).toLowerCase(); };
+  /* Criterios de Líneas → criterios limpios o null si no se pueden usar (valores fuera de los que ofrecen los controles). */
+  function leerCriterios(f) {
+    if (!f || typeof f !== 'object') return null;
+    var p = f.minP === 'rec' ? 'rec' : FILTRO_PROBS.filter(function (x) { return typeof f.minP === 'number' && Math.abs(x - f.minP) < 1e-9; })[0];
+    if (p == null || !Array.isArray(f.colores) || FILTRO_GRUPOS.indexOf(f.grupo) < 0 || ORDENES.indexOf(f.orden) < 0 || !esVentana(f.acierto)) return null;
+    if (f.mercado != null && typeof f.mercado !== 'string') return null;
+    var mercado = f.mercado || ''; if (mercado && !/^[a-z0-9_]{1,12}$/.test(mercado)) return null;
+    return { minP: p, colores: FILTRO_COLORES.filter(function (c) { return f.colores.indexOf(c) >= 0; }), grupo: f.grupo, mercado: mercado,
+      soloCompleto: f.soloCompleto === true, ocultarBajas: f.ocultarBajas === true, orden: f.orden, acierto: f.acierto };
+  }
+  var mismosCriterios = function (a, b) { return !!a && !!b && JSON.stringify(leerCriterios(a)) === JSON.stringify(leerCriterios(b)); };
+  /* Lo guardado (cualquier cosa que haya en localStorage) → lista válida: sin repetidos, hasta FILTROS_MAX. Basura → []. */
+  function leerFiltrosGuardados(x) {
+    var arr = x && typeof x === 'object' && x.v === 1 && Array.isArray(x.filtros) ? x.filtros : [], out = [], ids = {}, nombres = {};
+    arr.forEach(function (it) {
+      if (!it || typeof it !== 'object' || out.length >= FILTROS_MAX) return;
+      var f = leerCriterios(it.f), nombre = nombreFiltro(it.nombre), id = typeof it.id === 'string' && /^f\d{1,6}$/.test(it.id) ? it.id : '';
+      if (!f || !nombre || !id || ids[id] || nombres[claveNombre(nombre)]) return;
+      ids[id] = nombres[claveNombre(nombre)] = 1; out.push({ id: id, nombre: nombre, f: f });
+    });
+    return out;
+  }
+  var serializarFiltros = function (lista) { return { v: 1, filtros: lista }; };
+  function idFiltro(lista) { var n = 1; while (lista.some(function (x) { return x.id === 'f' + n; })) n++; return 'f' + n; }
+  /* Guarda los criterios con un nombre: si ya hay uno con ese nombre (sin distinguir mayúsculas) lo actualiza.
+     → {lista, estado: 'nuevo' | 'actualizado' | 'lleno' | 'sin-nombre' | 'invalido', filtro}. No modifica la lista que recibe. */
+  function guardarFiltro(lista, nombre, criterios) {
+    var n = nombreFiltro(nombre), f = leerCriterios(criterios), k = claveNombre(n);
+    if (!n) return { lista: lista, estado: 'sin-nombre' };
+    if (!f) return { lista: lista, estado: 'invalido' };
+    var i = -1; lista.forEach(function (x, j) { if (claveNombre(x.nombre) === k) i = j; });
+    if (i >= 0) { var nueva = lista.slice(); nueva[i] = { id: lista[i].id, nombre: n, f: f }; return { lista: nueva, estado: 'actualizado', filtro: nueva[i] }; }
+    if (lista.length >= FILTROS_MAX) return { lista: lista, estado: 'lleno' };
+    var nuevo = { id: idFiltro(lista), nombre: n, f: f };
+    return { lista: lista.concat([nuevo]), estado: 'nuevo', filtro: nuevo };
+  }
+  /* → {lista, estado: 'ok' | 'sin-nombre' | 'repetido' | 'no-existe'} */
+  function renombrarFiltro(lista, id, nombre) {
+    var n = nombreFiltro(nombre), k = claveNombre(n), i = -1; lista.forEach(function (x, j) { if (x.id === id) i = j; });
+    if (i < 0) return { lista: lista, estado: 'no-existe' };
+    if (!n) return { lista: lista, estado: 'sin-nombre' };
+    if (lista.some(function (x) { return x.id !== id && claveNombre(x.nombre) === k; })) return { lista: lista, estado: 'repetido' };
+    var nueva = lista.slice(); nueva[i] = { id: id, nombre: n, f: lista[i].f };
+    return { lista: nueva, estado: 'ok', filtro: nueva[i] };
+  }
+  /* → {lista, filtro (el borrado), pos (dónde estaba)} */
+  function borrarFiltro(lista, id) {
+    var pos = -1; lista.forEach(function (x, j) { if (x.id === id) pos = j; });
+    if (pos < 0) return { lista: lista, filtro: null, pos: -1 };
+    return { lista: lista.filter(function (x) { return x.id !== id; }), filtro: lista[pos], pos: pos };
+  }
+  /* Vuelve a meter un filtro borrado (Deshacer) en su lugar, si hay lugar y su nombre sigue libre. */
+  function restaurarFiltro(lista, filtro, pos) {
+    if (!filtro || lista.length >= FILTROS_MAX || lista.some(function (x) { return x.id === filtro.id || claveNombre(x.nombre) === claveNombre(filtro.nombre); })) return lista;
+    var nueva = lista.slice(); nueva.splice(Math.max(0, Math.min(pos, nueva.length)), 0, filtro); return nueva;
+  }
+
   return { fL: fL, fC: fC, fP: fP, fMonto: fMonto, fmtML: fmtML, leerDecimal: leerDecimal, leerCuota: leerCuota, leerMonto: leerMonto,
     corto: corto, etiquetas: etiquetas, gkey: gkey, cuotaDe: cuotaDe, nuevaPata: nuevaPata, refrescarPata: refrescarPata, recPaso: recPaso, RANGO: RANGO,
     splits: splits, contextoHoy: contextoHoy, tipoMercado: tipoMercado, armarCombinada: armarCombinada,
     CUOTA_MIN: CUOTA_MIN, recLinea: recLinea, filtrarCuotaMin: filtrarCuotaMin, iniciales: iniciales,
-    VENTANAS: VENTANAS, esVentana: esVentana, leerVentana: leerVentana, filasTg: filasTg, filasVentana: filasVentana, aciertos: aciertos, aciertosPaso: aciertosPaso,
+    VENTANAS: VENTANAS, esVentana: esVentana, leerVentana: leerVentana, filasTg: filasTg, tgDe: tgDe, cargarTg: cargarTg, fijarTg: fijarTg, filasVentana: filasVentana, aciertos: aciertos, aciertosPaso: aciertosPaso,
+    leerLinea: leerLinea, txtMotivoLinea: txtMotivoLinea, aciertoLinea: aciertoLinea, filaLinea: filaLinea, lineasCercanas: lineasCercanas, pasoLineas: pasoLineas, MUESTRA_CHICA: MUESTRA_CHICA,
     ventanaGrafico: ventanaGrafico, nivelAcierto: nivelAcierto, insignias: insignias, INSIGNIA: INSIGNIA, fEdge: fEdge, fEv: fEv,
     VENTAJA_ALTA: VENTAJA_ALTA, historialCompleto: historialCompleto, ventajaAlta: ventajaAlta, partidosPaso: partidosPaso,
     ORDENES: ORDENES, ordenarLista: ordenarLista, resumenValores: resumenValores, pasoRotulos: pasoRotulos,
     esMasNuevo: esMasNuevo, ordenarMercados: ordenarMercados, hrefJugador: hrefJugador, leerRutaJugador: leerRutaJugador, lineaInicial: lineaInicial,
     beneficiadosBajas: beneficiadosBajas, lineaBaja: lineaBaja, fSigno: fSigno, MERC_BAJAS: MERC_BAJAS,
+    EQUIPOS: EQUIPOS, idEquipo: idEquipo, nombreEquipo: nombreEquipo, logoUrl: logoUrl, logoEquipo: logoEquipo, logoFallido: logoFallido,
     ESTADOS: ESTADOS, SIN_LESION: SIN_LESION, estadoJugador: estadoJugador, esDudoso: esDudoso, txtEstado: txtEstado,
     escalera: escalera, totales: totales, cuotaTotalPatas: cuotaTotalPatas, calcularCombinada: calcularCombinada, etiquetaFuente: etiquetaFuente,
     avisosCombinada: avisosCombinada, veredictoCombinada: veredictoCombinada, agruparPorJugador: agruparPorJugador,
-    MUESTRA_LINEAS: MUESTRA_LINEAS, MUESTRA_COMBS: MUESTRA_COMBS, hitReal: hitReal, txtHitReal: txtHitReal, fechaET: fechaET, sumarDias: sumarDias, sigueAbierta: sigueAbierta, firmaApuesta: firmaApuesta };
+    MUESTRA_LINEAS: MUESTRA_LINEAS, MUESTRA_COMBS: MUESTRA_COMBS, hitReal: hitReal, txtHitReal: txtHitReal, fechaET: fechaET, sumarDias: sumarDias, sigueAbierta: sigueAbierta, firmaApuesta: firmaApuesta,
+    FILTROS_MAX: FILTROS_MAX, NOMBRE_FILTRO_MAX: NOMBRE_FILTRO_MAX, nombreFiltro: nombreFiltro, leerCriterios: leerCriterios, mismosCriterios: mismosCriterios, leerFiltrosGuardados: leerFiltrosGuardados,
+    serializarFiltros: serializarFiltros, guardarFiltro: guardarFiltro, renombrarFiltro: renombrarFiltro, borrarFiltro: borrarFiltro, restaurarFiltro: restaurarFiltro };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
 
@@ -788,13 +1017,14 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
   /* Encabezado «L10 ▾»: un <select> nativo transparente sobre un rótulo corto (el rótulo largo no entra en 390 px). */
   function marcarAcierto() {
     var f = $('#f-acierto'); if (f) f.value = S.acierto;
-    $$('#f-acierto-txt').textContent = VENT[S.acierto].corto;
+    $$('#f-acierto-txt').textContent = VENT[S.acierto].corto; marcarMisFiltros();
     if (f) f.setAttribute('aria-label', VENT[S.acierto].corto + ' · columna de acierto: qué partidos mirar');   // empieza con el texto visible («L10»)
   }
   /* Orden: el selector de la barra y los encabezados «Modelo» / «Ventaja» (que también ordenan) quedan en sincronía. */
   function marcarOrden() {
     var f = $('#f-orden'); if (f) f.value = S.orden;
     document.querySelectorAll('.cab-tabla [data-orden]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.orden === S.orden ? 'true' : 'false'); });
+    marcarMisFiltros();
   }
 
   function cabecera() {
@@ -870,7 +1100,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
       var rec2 = p.records && p.records[p.local] ? ' <small>(' + esc(p.records[p.local]) + ')</small>' : '';
       return '<div class="partido' + (p.gid === S.partido ? ' sel' : '') + (est ? ' empezado' : '') + '" data-gid="' + esc(p.gid) + '">' +
         '<div class="p-cab"><span>' + badgeEstado(est) + esc(hora(p.utc)) + ' ART · ' + esc(p.estado_texto) + '</span><span class="p-prov">' + (p.proveedor ? 'spread: ' + esc(p.proveedor) : '') + '</span></div>' +
-        '<a class="p-sel" href="#/lineas?partido=' + esc(encodeURIComponent(p.gid)) + '"><span class="p-equipos">' + esc(p.visita) + rec1 + ' <small>@</small> ' + esc(p.local) + rec2 + '</span>' +
+        '<a class="p-sel" href="#/lineas?partido=' + esc(encodeURIComponent(p.gid)) + '"><span class="p-equipos"><span class="p-eq">' + U.logoEquipo(p.visita, 20) + esc(p.visita) + rec1 + ' <small>@</small></span> <span class="p-eq">' + U.logoEquipo(p.local, 20) + esc(p.local) + rec2 + '</span></span>' +
           '<span class="p-ver">Ver líneas <span aria-hidden="true">›</span></span></a>' + verdes +
         '<div class="p-datos">' + tags.join('') + '</div>' + med + lesiones(p) + '</div>';
     }).join('');
@@ -988,7 +1218,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
   function marcarMasFiltros() {
     var n = (S.mercado ? 1 : 0) + (S.soloCompleto ? 1 : 0) + (S.menos ? 1 : 0) + (S.ocultarBajas ? 1 : 0) + (S.partido ? 1 : 0) + (S.minP !== 0.6 ? 1 : 0);   // partido y probabilidad viven dentro de «Más filtros»
     $$('#mas-filtros-n').textContent = n ? '(' + n + (n === 1 ? ' activo)' : ' activos)') : '';
+    marcarMisFiltros();
   }
+  var marcarMisFiltros = function () { if (window.NbaFiltros) window.NbaFiltros.marcar(); };   // «Mis filtros»: qué filtro guardado coincide con los controles
 
   // ----------------------------------------------------------------- filas (tabla densa estilo props.cash)
   /* Gráfico de los últimos 10 (el más reciente a la derecha) con la línea punteada. Verde = superó la línea; rojo = no.
@@ -1028,6 +1260,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
   }
   function fotoFallida(e) {
     var im = e.target;
+    if (im && im.tagName === 'IMG' && im.classList.contains('logo-eq')) { U.logoFallido(im.dataset.eqid); im.remove(); return; }   // logo de equipo: desaparece y queda el código
     if (!im || im.tagName !== 'IMG' || !im.classList.contains('foto')) return;
     S.sinFoto.add(+im.dataset.id);
     var sp = document.createElement('span');
@@ -1097,7 +1330,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     var tags = etiquetas(g, s, 2, true, true);
     return '<article class="linea c-' + c + (est ? ' empezado' : '') + '" data-k="' + esc(k) + '" data-href="' + esc(href) + '">' +
       '<div class="col-jug">' + foto(g) +
-        '<div class="jug-cab" title="' + esc(g.j + ' · ' + g.eq + ' ' + (g.loc ? 'vs' : '@') + ' ' + g.riv) + '"><a class="nombre" href="' + esc(href) + '">' + esc(g.j) + '</a> <span class="mut">' + esc(g.eq) + ' ' + (g.loc ? 'vs' : '@') + ' ' + esc(g.riv) +
+        '<div class="jug-cab" title="' + esc(g.j + ' · ' + g.eq + ' ' + (g.loc ? 'vs' : '@') + ' ' + g.riv) + '"><a class="nombre" href="' + esc(href) + '">' + esc(g.j) + '</a> <span class="mut">' + U.logoEquipo(g.eq, 16) + esc(g.eq) + ' ' + (g.loc ? 'vs' : '@') + ' ' + U.logoEquipo(g.riv, 16) + esc(g.riv) +
           '<span class="jug-min"> · ' + Math.round(g.min || 0) + '\u00a0min</span></span>' + badgeEstado(est) + '</div>' +
         '<div class="apuesta">Más de <b>' + fL(s.L) + '</b> ' + esc(lectura(g)) + (g.per ? ' (' + esc(g.per) + ')' : '') + '<span class="sr-only">. Semáforo ' + c + '.</span></div>' +
         '<div class="jug-meta"><span class="sr-only">Cuota </span>' + pillCuota(s.cu, true) + chipEstado(g) + tagHistorial(g, s) + tags + '</div>' +
@@ -1144,6 +1377,21 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     marcarPartido(); history.replaceState(null, '', hrefVista('lineas'));
     aplicarFiltros(); anunciar('Filtros restablecidos: ' + S.lista.length + (S.lista.length === 1 ? ' jugador.' : ' jugadores.'));
     enfocar($('#lineas .nombre') || $('#h-lineas'));
+  }
+  /* «Mis filtros» (filtros.js): pone los criterios guardados en S, sincroniza los controles y la URL y repinta. El partido elegido no se toca.
+     Devuelve false si el mercado exacto guardado ya no está en los datos de hoy (se aplica sin ese criterio). */
+  function ponerFiltros(x) {
+    var hay = !x.mercado || S.grupos.some(function (g) { return g.m === x.mercado; }), vent = S.acierto;
+    S.minP = x.minP; S.grupo = x.grupo; S.colores = new Set(x.colores); S.mercado = hay ? x.mercado : ''; S.soloCompleto = x.soloCompleto; S.ocultarBajas = x.ocultarBajas;
+    S.orden = x.orden; S.acierto = x.acierto; S.scroll.lineas = 0;
+    $$('#f-prob').value = x.minP === 'rec' ? 'rec' : x.minP.toFixed(2); $$('#f-mercado').value = S.mercado; $$('#f-completo').checked = S.soloCompleto; $$('#f-ocultar-bajas').checked = S.ocultarBajas;
+    document.querySelectorAll('#f-grupo .chip').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.g === S.grupo ? 'true' : 'false'); });
+    document.querySelectorAll('#f-color .sem').forEach(function (b) { b.setAttribute('aria-pressed', S.colores.has(b.dataset.c) ? 'true' : 'false'); });
+    marcarOrden(); marcarAcierto();
+    if (S.acierto !== vent) { guardar(CLAVE_ACIERTO, S.acierto); repintarColHit('#bajas-lista', function (k) { return (S.bajas || []).find(function (b) { return gkey(b.g) === k; }); }); }
+    history.replaceState(null, '', hrefVista('lineas'));
+    aplicarFiltros();
+    return hay;
   }
   /* «Ver más» (o llegar al final de la lista): agrega solo los jugadores nuevos, sin volver a armar los que ya están. */
   function agregarFilas(desde) {
@@ -1414,6 +1662,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     toast((modo === 'sumar' ? 'Sumada «' : 'Cargada «') + nombre + '»: ' + cierre, [{ txt: 'Deshacer', deshacer: true, fn: function () {
       S.ticket = antes; S.notaTicket = ''; cambioTicket(); anunciar('Carga deshecha. Combinada: ' + S.ticket.length + (S.ticket.length === 1 ? ' pata.' : ' patas.'));
     } }]);
+    if (op.alCargar) op.alCargar(modo);       // quien pidió la carga (p. ej. la IA al leer una imagen) se entera cuando de verdad se cargó
   }
   /* Confirmación en una barra abajo (role=group, no modal): «Reemplazar / Sumar / Cancelar». Escape cancela y devuelve el foco. */
   var pendienteCarga = null;
@@ -1490,8 +1739,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     pintarRealSugeridas();
   }
   /* Patas {g, s} → Mi combinada (si ya hay patas, pregunta: reemplazar / sumar / cancelar) y abre «Mi combinada». */
-  function cargarPatas(legs, nombre) {
-    cargarEnTicket(legs.map(function (l) { return U.nuevaPata(l.g, l.s, 'mas'); }), nombre);
+  function cargarPatas(legs, nombre, op) {
+    cargarEnTicket(legs.map(function (l) { return U.nuevaPata(l.g, l.s, 'mas'); }), nombre, op);
   }
 
   // ----------------------------------------------------------------- acierto real (data/calibracion.json) junto al semáforo y a las sugeridas
@@ -1631,7 +1880,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     apuestas: 'Mis apuestas', metodo: 'Cómo se calcula', asistente: 'Preguntale a la IA', jugador: 'Jugador' };
   var TITULO_ID = { partidos: 'h-partidos', lineas: 'h-lineas', sugeridas: 'h-sug', combinada: 'h-ticket', mas: 'h-mas', resultados: 'h-res', apuestas: 'h-apu', metodo: 'h-metodo', asistente: 'h-asistente', jugador: 'h-jugador' };
   var PESTANA = { resultados: 'mas', apuestas: 'mas', metodo: 'mas', asistente: 'mas' };       // secciones secundarias: se marca la pestaña «Más»
-  var MODULOS = ['NbaTarjeta', 'NbaResultados', 'NbaApuestas', 'NbaVivo', 'NbaJugador', 'NbaAsistente', 'NbaPantallas'];
+  var MODULOS = ['NbaTarjeta', 'NbaResultados', 'NbaApuestas', 'NbaVivo', 'NbaJugador', 'NbaAsistente', 'NbaPantallas', 'NbaFiltros'];
   var MQ = window.matchMedia('(max-width: 980px)');          // mismo corte que estilos.css
   var esMovil = function () { return MQ.matches; };
   try { if ('scrollRestoration' in history) history.scrollRestoration = 'manual'; } catch (e) { /* nada */ }
@@ -1865,7 +2114,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     // página del jugador (jugador.js) y enlaces desde otras secciones
     foto: foto, pillCuota: pillCuota, insignias: insignias, etiquetasHtml: etiquetas, botonMas: botonMas, legDe: legDe, alternar: alternar,
     claseSigno: claseSigno, tagHistorial: tagHistorial, txtHistorial: txtHistorial, marcaAlta: marcaAlta, TXT_ALTA: TXT_ALTA, hrefJugadorHoy: hrefJugadorHoy, lnkJug: lnkJug, hrefVista: hrefVista, lesiones: lesiones,
-    cargarPatas: cargarPatas, toast: toast, chipEstado: chipEstado,
+    cargarPatas: cargarPatas, toast: toast, chipEstado: chipEstado, ponerFiltros: ponerFiltros,
     titulo: function (t) { S.tituloJugador = t; if (S.vista === 'jugador') document.title = (t || TITULOS.jugador) + ' · NBA Semáforo'; }
   };
 

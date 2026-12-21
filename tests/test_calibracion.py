@@ -310,13 +310,18 @@ class CorridaConValidacion(CrudoSintetico, unittest.TestCase):
         hoy = json.loads(crudo, parse_constant=lambda c: self.fail("constante no JSON: " + c))
         with open(os.path.join(salida, "version.json"), encoding="utf-8") as fh:
             ver = json.load(fh)
-        self.assertEqual(set(ver), {"fecha", "generado_en", "completo_en", "modo", "bytes", "hash"})
+        self.assertEqual(set(ver), {"fecha", "generado_en", "completo_en", "modo", "bytes", "hash", "tg_bytes", "tg_hash"})
         self.assertEqual((ver["fecha"], ver["generado_en"], ver["completo_en"], ver["modo"]),
                          (hoy["fecha"], hoy["generado_en"], hoy["completo_en"], hoy["modo"]))
         self.assertEqual(ver["bytes"], len(crudo))
         self.assertEqual(ver["hash"], hashlib.sha256(crudo).hexdigest()[:16])
-        self.assertLess(len(json.dumps(ver)), 250)
-        self.assertEqual(sorted(os.listdir(salida)), ["historial", "hoy.json", "version.json"])
+        with open(os.path.join(salida, "tg.json"), "rb") as fh:
+            tg_crudo = fh.read()
+        json.loads(tg_crudo, parse_constant=lambda c: self.fail("constante no JSON: " + c))
+        self.assertEqual((ver["tg_bytes"], ver["tg_hash"]), (len(tg_crudo), hashlib.sha256(tg_crudo).hexdigest()[:16]))
+        self.assertEqual(hoy["tg_hash"], ver["tg_hash"])
+        self.assertLess(len(json.dumps(ver)), 300)
+        self.assertEqual(sorted(os.listdir(salida)), ["historial", "hoy.json", "tg.json", "version.json"])
         self.assertEqual(hoy["modelo"]["calibracion"]["origen"], "defecto")
         self.assertEqual({k: hoy["modelo"]["calibracion"][k] for k in "abc"}, cal.DEFECTO)
 

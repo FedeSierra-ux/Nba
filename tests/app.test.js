@@ -248,6 +248,101 @@ test('aciertos: superar = valor > línea, con k/n por ventana y null sin partido
   assert.deepStrictEqual(p.l20, { k: 0, n: 0, p: null });
   assert.deepStrictEqual(U.aciertosPaso(null).l10, { k: 0, n: 0, p: null });
 });
+// ---------------------------------------------------------------- v0.12: líneas cercanas y «probar otra línea»
+// valores 10,13,16,19,22 en ciclo; TG7 tiene 16 partidos (12 de esta temporada)
+const GLC = (extra) => Object.assign({ id: 7, m: 'pts', L: 15.5, ult: [10, 13, 16, 19, 22, 10, 13, 16, 19, 22], pasos: [
+  { L: 13.5, cu: 1.4, p: 0.7, c: 'verde', h: { l5: 0.6, l10: 0.7, l20: 0.75, t: 0.7, u50: 0.7 }, n: { l5: 5, l10: 10, l20: 16, t: 12, u50: 16 } },
+  { L: 15.5, cu: 1.9, p: 0.5, c: 'amarillo', edge: 0.02 }, { L: 17.5, cu: 2.4, p: 0.4, c: 'rojo' }] }, extra);
+test('leerLinea: coma o punto, mayor que 0, un decimal; todo lo demás se rechaza con el motivo', () => {
+  assert.deepStrictEqual(U.leerLinea('22,5'), { ok: true, L: 22.5 });
+  assert.deepStrictEqual(U.leerLinea(' 22.5 '), { ok: true, L: 22.5 });
+  assert.deepStrictEqual(U.leerLinea(22.5), { ok: true, L: 22.5 });
+  assert.deepStrictEqual(U.leerLinea('22'), { ok: true, L: 22 });
+  const motivo = (x) => U.leerLinea(x).motivo;
+  assert.strictEqual(motivo(''), 'vacia'); assert.strictEqual(motivo('   '), 'vacia'); assert.strictEqual(motivo(null), 'vacia');
+  assert.strictEqual(motivo('abc'), 'invalida'); assert.strictEqual(motivo('22,5,5'), 'invalida'); assert.strictEqual(motivo(NaN), 'invalida');
+  assert.strictEqual(motivo('0'), 'no_positiva'); assert.strictEqual(motivo('-3'), 'no_positiva'); assert.strictEqual(motivo(-1.5), 'no_positiva');
+  assert.strictEqual(motivo('22,25'), 'decimales'); assert.strictEqual(motivo('1000'), 'muy_alta');
+  assert.match(U.txtMotivoLinea('no_positiva'), /mayor que 0/);
+});
+test('aciertoLinea: k/n/e por ventana con la regla «superó = valor > línea»; coma decimal; ventana mayor que el registro; línea inválida', () => {
+  const cuenta = (rs, L) => rs.filter((r) => r[0] > L).length;
+  const a = U.aciertoLinea(TG7, 15.5, 'l10');
+  assert.deepStrictEqual([a.k, a.n, a.e, a.p, a.de, a.corta, a.chica], [cuenta(U.filasVentana(TG7, 'l10'), 15.5), 10, 0, cuenta(U.filasVentana(TG7, 'l10'), 15.5) / 10, 10, false, false]);
+  assert.deepStrictEqual(U.aciertoLinea(TG7, '15,5', 'l10'), a, 'la coma decimal vale igual que el punto');
+  // misma cuenta que la tabla «Todas las líneas»: aciertos() es esta función por ventana
+  for (const v of ['l5', 'l10', 'l20', 't', 'u50']) { const x = U.aciertoLinea(TG7, 15.5, v), y = U.aciertos(TG7, 15.5)[v]; assert.deepStrictEqual([x.k, x.n, x.p], [y.k, y.n, y.p], v); }
+  // ventana mayor que el registro: L20 con 16 partidos → n = 16, corta
+  const l20 = U.aciertoLinea(TG7, 15.5, 'l20');
+  assert.deepStrictEqual([l20.n, l20.de, l20.corta], [16, 20, true]);
+  // línea entera: igualar la línea no es superarla; se cuenta aparte (apuesta anulada)
+  const ent = U.aciertoLinea(TG7, 16, 'u50');
+  assert.strictEqual(ent.k, cuenta(TG7, 16)); assert.strictEqual(ent.e, TG7.filter((r) => r[0] === 16).length); assert.ok(ent.e > 0);
+  // sin partidos, muestra chica, temporada, ventana desconocida
+  assert.deepStrictEqual(U.aciertoLinea([], 10.5, 'l10'), { k: 0, n: 0, e: 0, p: null, ventana: 'l10', de: 10, corta: true, chica: true });
+  assert.strictEqual(U.aciertoLinea(TG7.slice(-6), 15.5, 'u50').chica, true);
+  assert.strictEqual(U.aciertoLinea(TG7.slice(-6), 15.5, 'l5').chica, false, 'los últimos 5 no se marcan: ya son 5');
+  assert.strictEqual(U.aciertoLinea(TG7, 15.5, 't').n, 12);
+  assert.strictEqual(U.aciertoLinea(TG7, 15.5, 'zzz').n, 16, 'ventana desconocida: todo el registro');
+  // línea inválida → null
+  for (const malo of ['', 'abc', '0', '-2', '22,25', NaN, null, undefined]) assert.strictEqual(U.aciertoLinea(TG7, malo, 'l5'), null, String(malo));
+});
+test('lineasCercanas: 3 por debajo y 3 por encima, de menor a mayor; con cuota solo las publicadas; sin cuota no hay modelo', () => {
+  const g = GLC(), r = U.lineasCercanas(g, TG7);
+  assert.deepStrictEqual(r.filas.map((f) => f.L), [12.5, 13.5, 14.5, 15.5, 16.5, 17.5, 18.5]);
+  assert.deepStrictEqual([r.centro, r.paso, r.fuente, r.partidos, r.chica, r.corto], [15.5, 1, 'registro', 16, false, true], 'con 16 partidos el registro es corto (< 20)');
+  assert.deepStrictEqual(r.filas.map((f) => f.cuota), [null, 1.4, null, 1.9, null, 2.4, null]);
+  assert.deepStrictEqual(r.filas.map((f) => f.principal), [false, false, false, true, false, false, false]);
+  const con = r.filas[3], sin = r.filas[2];
+  assert.strictEqual(con.paso.p, 0.5); assert.strictEqual(sin.paso, null, 'sin cuota: nada del modelo (ni probabilidad ni ventaja ni semáforo)');
+  // las tasas salen del mismo helper (aciertoLinea) que el resto de la página
+  for (const f of r.filas) for (const v of ['l5', 'l10', 'l20', 't']) assert.deepStrictEqual(f.tasas[v], U.aciertoLinea(TG7, f.L, v), f.L + ' ' + v);
+  // tira: los últimos 10, del más viejo al más nuevo, con ✓/✗ coherentes con la línea
+  assert.strictEqual(sin.tira.length, 10);
+  assert.deepStrictEqual(sin.tira.map((x) => x.v), TG7.slice(-10).map((r) => r[0]));
+  assert.ok(sin.tira.every((x) => x.res === (x.v > 14.5 ? 'si' : 'no')));
+  assert.deepStrictEqual([sin.tira[9].fecha, sin.tira[9].rival, sin.tira[9].local], [TG7[15][5], 'AAA', TG7[15][2] === 1]);
+  assert.strictEqual(sin.superoUlt.n, 10); assert.strictEqual(sin.superoUlt.k, sin.tira.filter((x) => x.res === 'si').length);
+  // centro elegido, escalones y paso a pedido; nunca líneas ≤ 0 ni repetidas
+  assert.deepStrictEqual(U.lineasCercanas(g, TG7, { L: 13.5, abajo: 1, arriba: 1 }).filas.map((f) => f.L), [12.5, 13.5, 14.5]);
+  assert.deepStrictEqual(U.lineasCercanas(GLC({ L: 1.5 }), TG7, { L: 1.5 }).filas.map((f) => f.L), [0.5, 1.5, 2.5, 3.5, 4.5]);
+  assert.deepStrictEqual(U.lineasCercanas(g, TG7, { paso: 2, abajo: 1, arriba: 1 }).filas.map((f) => f.L), [13.5, 15.5, 17.5]);
+  assert.strictEqual(U.lineasCercanas(g, TG7, { L: 'x' }), null); assert.strictEqual(U.lineasCercanas(null, TG7), null);
+});
+test('lineasCercanas: una sola línea publicada (Kessler) sigue trayendo las vecinas; una línea de Betano fuera de la grilla también entra', () => {
+  const g = { id: 1, m: 'pra', L: 23.5, ult: [27, 29, 23, 21, 23, 28, 22, 23, 23, 25], pasos: [{ L: 23.5, cu: 1.88, p: 0.54, c: 'rojo' }] };
+  const r = U.lineasCercanas(g, TG7.map((x) => [x[0] + 10].concat(x.slice(1))));
+  assert.deepStrictEqual(r.filas.map((f) => f.L), [20.5, 21.5, 22.5, 23.5, 24.5, 25.5, 26.5]);
+  assert.strictEqual(r.filas.filter((f) => f.cuota != null).length, 1);
+  const fuera = U.lineasCercanas(GLC({ pasos: GLC().pasos.concat([{ L: 16, cu: 1.7, p: 0.5, c: 'amarillo' }]) }), TG7);
+  assert.ok(fuera.filas.some((f) => f.L === 16 && f.cuota === 1.7), 'línea entera publicada dentro del rango');
+  assert.strictEqual(U.pasoLineas(GLC({ pasos: [{ L: 10.5 }, { L: 11 }] })), 0.5, 'si el mercado publica de a 0,5 el paso es 0,5');
+  assert.strictEqual(U.pasoLineas(GLC()), 1);
+});
+test('lineasCercanas: muestra chica, sin registro (solo últimos 10) y ventana mayor que el registro', () => {
+  // muestra chica: menos de 10 partidos
+  const chica = U.lineasCercanas(GLC(), TG7.slice(-6));
+  assert.deepStrictEqual([chica.fuente, chica.partidos, chica.chica], ['registro', 6, true]);
+  assert.strictEqual(chica.filas[0].tira.length, 6); assert.strictEqual(chica.filas[0].tasas.l10.corta, true); assert.strictEqual(chica.filas[0].tasas.l10.n, 6);
+  // sin registro (mercado de 20 partidos): los últimos 10 del grupo; L5/L10 se calculan, L20 y Temp solo donde el script las publica (línea con cuota)
+  const sinReg = U.lineasCercanas(GLC(), null);
+  assert.deepStrictEqual([sinReg.fuente, sinReg.partidos, sinReg.corto], ['ult', 10, true]);
+  const f135 = sinReg.filas.find((f) => f.L === 13.5), f145 = sinReg.filas.find((f) => f.L === 14.5);
+  assert.deepStrictEqual([f145.tasas.l10.n, f145.tasas.l10.k], [10, 6]); assert.strictEqual(f145.tira.length, 10);
+  assert.ok(f145.tasas.l20.sin && f145.tasas.l20.p === null && f145.tasas.t.sin, 'sin cuota y sin registro: no se inventa L20 ni Temp');
+  assert.deepStrictEqual([f135.tasas.l20.p, f135.tasas.l20.n, f135.tasas.l20.delScript], [0.75, 16, true], 'con cuota: lo que publica el script');
+  assert.strictEqual(f135.tira[0].fecha, null); assert.strictEqual(f135.tira[0].rival, null);
+  // sin nada de historial
+  const nada = U.lineasCercanas(GLC({ ult: [] }), []);
+  assert.deepStrictEqual([nada.fuente, nada.partidos, nada.filas[0].tira.length, nada.filas[0].tasas.l5.p], ['ninguna', 0, 0, null]);
+});
+test('filaLinea: línea entera marca los partidos que igualaron; línea inválida → null; la coma vale igual que el punto', () => {
+  const f = U.filaLinea(GLC(), TG7, '16');
+  assert.strictEqual(f.hayIguales, true); assert.ok(f.tira.some((x) => x.res === 'igual')); assert.strictEqual(f.cuota, null);
+  assert.deepStrictEqual(U.filaLinea(GLC(), TG7, '15,5'), U.filaLinea(GLC(), TG7, 15.5));
+  assert.strictEqual(U.filaLinea(GLC(), TG7, '15,5').cuota, 1.9);
+  assert.strictEqual(U.filaLinea(GLC(), TG7, 'x'), null); assert.strictEqual(U.filaLinea(GLC(), TG7, ''), null); assert.strictEqual(U.filaLinea(GLC(), TG7, -1), null);
+});
 test('ventanaGrafico: Temporada con 10 partidos o más de esta temporada; si no, Últ. 20', () => {
   assert.strictEqual(U.ventanaGrafico(TG7), 't');
   assert.strictEqual(U.ventanaGrafico(TG7.map((r, i) => (i < 7 ? r.slice(0, 7).concat([0]) : r))), 'l20');   // 9 de esta temporada
@@ -311,9 +406,13 @@ test('resumenValores y rótulos del gráfico', () => {
 test('datos reales: las tasas calculadas del registro (tg) coinciden con las que publica el script (h, n)',
   { skip: process.env.SKIP_DATOS_REALES === '1' || !fs.existsSync(path.join(__dirname, '../docs/data/hoy.json')) }, () => {
   const d = JSON.parse(fs.readFileSync(path.join(__dirname, '../docs/data/hoy.json'), 'utf8'));
+  // el registro está en data/tg.json (un hoy.json anterior lo trae adentro de cada grupo)
+  const ruta = path.join(__dirname, '../docs/data/tg.json');
+  const lateral = fs.existsSync(ruta) ? JSON.parse(fs.readFileSync(ruta, 'utf8')).tg : {};
+  const tgDe = (g) => (Array.isArray(g.tg) && g.tg.length ? g.tg : lateral[U.gkey(g)]);
   let n = 0;
-  d.grupos.filter((g) => Array.isArray(g.tg) && g.tg.length).forEach((g) => g.pasos.forEach((s) => {
-    const a = U.aciertos(g.tg, s.L);
+  d.grupos.filter((g) => (tgDe(g) || []).length).forEach((g) => g.pasos.forEach((s) => {
+    const a = U.aciertos(tgDe(g), s.L);
     for (const v of ['l5', 'l10', 'l20', 't', 'u50']) {
       assert.strictEqual(a[v].n, s.n[v], `${g.j} ${g.m} ${s.L} ${v} n`);
       if (a[v].p == null) assert.strictEqual(s.h[v], null); else assert.ok(Math.abs(a[v].p - s.h[v]) < 0.0006, `${g.j} ${g.m} ${s.L} ${v}`);
@@ -322,6 +421,7 @@ test('datos reales: las tasas calculadas del registro (tg) coinciden con las que
   }));
   assert.ok(n > 0);
   // ninguna clave retirada del contrato
+  d.grupos.forEach((g) => { if (d.tg_hash) { assert.ok(!('tg' in g) && !('temp' in g), 'el registro va en tg.json'); assert.strictEqual(!!g.htg, !!lateral[U.gkey(g)], 'htg = tiene registro en tg.json ' + g.j + ' ' + g.m); } });
   d.grupos.forEach((g) => { ['aj', 'min_ult', 'dvp', 'sd', 'cu_mas', 'cu_menos'].forEach((k) => assert.ok(!(k in g), k)); g.pasos.forEach((s) => assert.ok(!('pm' in s) && !('pk' in s))); });
 });
 test('honestidad: historial corto (sin tg), partidos del paso y ventaja muy alta (> 15 puntos)', () => {
@@ -329,6 +429,8 @@ test('honestidad: historial corto (sin tg), partidos del paso y ventaja muy alta
   assert.strictEqual(U.historialCompleto({ m: 'pf' }), false);
   assert.strictEqual(U.historialCompleto({ tg: [] }), false);
   assert.strictEqual(U.historialCompleto(null), false);
+  assert.strictEqual(U.historialCompleto({ htg: true }), true, 'hoy.json marca con htg los grupos que tienen registro en tg.json');
+  assert.strictEqual(U.historialCompleto({ htg: false, m: 'pf' }), false);
   assert.strictEqual(U.partidosPaso({ n: { l5: 5, l10: 10, l20: 20, t: 13, u50: 20 } }), 20);
   assert.strictEqual(U.partidosPaso({ n: { l5: 5, l10: 8, l20: 8, t: 8, u50: 8 } }), 8);
   assert.strictEqual(U.partidosPaso({}), 0);
@@ -485,4 +587,165 @@ test('escalera y totales viven en NbaUtil: la barra solo usa pasos con cuota y l
   assert.deepStrictEqual(U.escalera({ pasos: [{ L: 5.5, cu: 1.7, p: 0.7 }] }).length, 1, 'una sola línea publicada: la tarjeta no muestra barra');
   assert.deepStrictEqual(U.escalera(null), []);
   assert.deepStrictEqual(U.totales([]), { cuota: null, p: null, indep: null, corr: 0, uno: null });
+});
+
+// ------------------------------------------------------------------ registro de partidos aparte (data/tg.json)
+const FILA = [20, 30, 1, 5, 0, '2026-11-20', 'AAA', 1];
+const resp = (status, json) => Promise.resolve({ ok: status >= 200 && status < 300, status, json: () => (json instanceof Error ? Promise.reject(json) : Promise.resolve(json)) });
+const unGrupo = (extra) => Object.assign({ id: 7, m: 'pts', per: null, htg: true }, extra);
+
+test('tgDe: el registro embebido (hoy.json anterior) gana; si no, el de tg.json ya bajado; si no, null', () => {
+  U.fijarTg(null);
+  assert.strictEqual(U.tgDe(unGrupo()), null);
+  assert.strictEqual(U.tgDe(null), null);
+  const emb = [FILA];
+  assert.strictEqual(U.tgDe(unGrupo({ tg: emb })), emb);
+  assert.strictEqual(U.historialCompleto(unGrupo({ htg: undefined, tg: emb })), true);
+  U.fijarTg({ '7|pts|': [FILA, FILA] });
+  assert.strictEqual(U.tgDe(unGrupo()).length, 2);
+  assert.strictEqual(U.tgDe(unGrupo({ m: 'reb' })), null, 'otra clave');
+  assert.strictEqual(U.tgDe(unGrupo({ tg: emb })), emb);
+  assert.strictEqual(U.historialCompleto({ id: 7, m: 'pts' }), true, 'sin htg pero con registro cargado');
+  U.fijarTg(null);
+  assert.strictEqual(U.tgDe(unGrupo()), null);
+});
+
+test('cargarTg: pide data/tg.json?h=<hash> una sola vez, comparte la promesa y deja el mapa en memoria', async () => {
+  U.fijarTg(null);
+  const pedidos = [];
+  const f = (url, op) => { pedidos.push([url, op]); return resp(200, { fecha: 'x', tg: { '7|pts|': [FILA] } }); };
+  const d = { tg_hash: '0123456789abcdef' };
+  const [a, b] = [U.cargarTg(d, f), U.cargarTg(d, f)];
+  assert.strictEqual(a, b);
+  assert.deepStrictEqual(await a, { '7|pts|': [FILA] });
+  await U.cargarTg(d, f);
+  assert.deepStrictEqual(pedidos, [['data/tg.json?h=0123456789abcdef', undefined]], 'con hash: URL versionada y caché normal del navegador');
+  assert.deepStrictEqual(U.tgDe(unGrupo()), [FILA]);
+  // otra corrida (otro hash): se vuelve a pedir
+  await U.cargarTg({ tg_hash: 'fedcba9876543210' }, f);
+  assert.strictEqual(pedidos.length, 2);
+  // sin hash (o con basura en el hash, que va a una URL): sin ?h= y revalidando
+  U.fijarTg(null); pedidos.length = 0;
+  await U.cargarTg({ tg_hash: '../x?y' }, f);
+  assert.deepStrictEqual(pedidos, [['data/tg.json', { cache: 'no-cache' }]]);
+  U.fijarTg(null);
+});
+
+test('cargarTg: reintenta una vez; si sigue fallando rechaza y el pedido siguiente vuelve a probar (no queda el fallo en memoria)', async () => {
+  U.fijarTg(null);
+  let n = 0;
+  const flojo = () => (++n === 1 ? Promise.reject(new TypeError('Failed to fetch')) : resp(200, { tg: { '7|pts|': [FILA] } }));
+  assert.deepStrictEqual(await U.cargarTg({}, flojo), { '7|pts|': [FILA] });
+  assert.strictEqual(n, 2, 'un reintento');
+  U.fijarTg(null); n = 0;
+  const roto = () => { n++; return resp(404, null); };
+  await assert.rejects(U.cargarTg({}, roto), /no está data\/tg\.json/);
+  assert.strictEqual(n, 2);
+  assert.strictEqual(U.tgDe(unGrupo()), null);
+  await assert.rejects(U.cargarTg({}, () => resp(200, { sin: 'tg' })), /formato inesperado/);
+  await assert.rejects(U.cargarTg({}, () => resp(500, {})), /HTTP 500/);
+  const bien = await U.cargarTg({}, () => resp(200, { tg: {} }));            // el fallo anterior no quedó guardado
+  assert.deepStrictEqual(bien, {});
+  U.fijarTg(null);
+});
+
+test('logos de equipos: las 30 franquicias tienen id único de la NBA y los códigos de hoy.json (y su local_id/visita_id) coinciden', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const cods = Object.keys(U.EQUIPOS);
+  assert.strictEqual(cods.length, 30);
+  const ids = cods.map((c) => U.idEquipo(c));
+  assert.strictEqual(new Set(ids).size, 30, 'ids únicos');
+  ids.forEach((id) => assert.ok(id >= 1610612737 && id <= 1610612766, 'id de franquicia: ' + id));
+  for (const f of ['hoy.ejemplo.json', 'hoy.json']) {
+    const ruta = path.join(__dirname, '../docs/data', f);
+    if (!fs.existsSync(ruta)) continue;
+    const d = JSON.parse(fs.readFileSync(ruta, 'utf8'));
+    assert.ok(d.partidos.length, f);
+    d.partidos.forEach((p) => {
+      ['local', 'visita'].forEach((k) => {
+        assert.ok(U.idEquipo(p[k]), f + ': código sin id ' + p[k]);
+        if (p[k + '_id'] != null) assert.strictEqual(U.idEquipo(p[k]), +p[k + '_id'], f + ': ' + p[k]);
+      });
+    });
+    d.grupos.forEach((g) => { assert.ok(U.idEquipo(g.eq), f + ': eq ' + g.eq); assert.ok(U.idEquipo(g.riv), f + ': riv ' + g.riv); });
+  }
+});
+test('logos de equipos: alias de ESPN/otras fuentes, mayúsculas y código desconocido (sin error)', () => {
+  [['GS', 'GSW'], ['NY', 'NYK'], ['SA', 'SAS'], ['NO', 'NOP'], ['UTAH', 'UTA'], ['WSH', 'WAS'], ['PHO', 'PHX'], ['BRK', 'BKN'], ['CHO', 'CHA'], [' lal ', 'LAL']]
+    .forEach(([alias, c]) => assert.strictEqual(U.idEquipo(alias), U.idEquipo(c), alias));
+  ['', null, undefined, 'XXX', 'toString', '__proto__', 'constructor', 'LA'].forEach((c) => {
+    assert.strictEqual(U.idEquipo(c), null, String(c)); assert.strictEqual(U.logoEquipo(c, 16), ''); assert.strictEqual(U.nombreEquipo(c), '');
+  });
+  assert.strictEqual(U.nombreEquipo('NO'), 'New Orleans Pelicans');
+});
+test('logoEquipo: <img> de tamaño fijo, perezoso, sin referrer, alt vacío (o el nombre si no hay código a la vista) y se omite si ya falló', () => {
+  const h = U.logoEquipo('LAL', 18);
+  assert.match(h, /^<img class="logo-eq" src="https:\/\/cdn\.nba\.com\/logos\/nba\/1610612747\/global\/D\/logo\.svg" width="18" height="18" loading="lazy" decoding="async" alt="" referrerpolicy="no-referrer" data-eqid="1610612747">$/);
+  assert.strictEqual(U.logoUrl(1610612747), 'https://cdn.nba.com/logos/nba/1610612747/global/D/logo.svg');
+  assert.match(U.logoEquipo('GS', 16, true), /alt="Golden State Warriors"/);
+  assert.match(U.logoEquipo('PHI'), /width="18" height="18"/);
+  U.logoFallido(1610612747);
+  assert.strictEqual(U.logoEquipo('LAL', 18), '', 'logo que falló: no se vuelve a pedir');
+  assert.ok(U.logoEquipo('PHI', 18));
+  U.logoFallido(1610612747, false);
+  assert.ok(U.logoEquipo('LAL', 18));
+});
+
+// ----------------------------------------------------------------- «Mis filtros» de Líneas (filtros.js usa estas funciones puras)
+const CRIT = (o) => Object.assign({ minP: 0.65, colores: ['verde'], grupo: 'pts', mercado: '', soloCompleto: true, ocultarBajas: true, orden: 'p', acierto: 't' }, o);
+
+test('filtros guardados: criterios válidos se normalizan y los inválidos se descartan', () => {
+  assert.deepStrictEqual(U.leerCriterios(CRIT({ colores: ['rojo', 'verde', 'verde', 'azul'] })).colores, ['verde', 'rojo'], 'sin repetidos ni colores raros, en orden de semáforo');
+  assert.strictEqual(U.leerCriterios(CRIT({ minP: 'rec' })).minP, 'rec');
+  assert.strictEqual(U.leerCriterios(CRIT({ mercado: 'fg3m' })).mercado, 'fg3m');
+  assert.strictEqual(U.leerCriterios(CRIT({ mercado: undefined })).mercado, '');
+  [null, 3, 'x', [], CRIT({ minP: 0.5 }), CRIT({ minP: '0.65' }), CRIT({ grupo: 'nada' }), CRIT({ orden: 'x' }), CRIT({ acierto: 'r10' }), CRIT({ colores: 'verde' }),
+    CRIT({ mercado: '<img src=x>' }), CRIT({ mercado: 5 })].forEach((c) => assert.strictEqual(U.leerCriterios(c), null, JSON.stringify(c)));
+  assert.strictEqual(U.leerCriterios(CRIT({ soloCompleto: 'si' })).soloCompleto, false);
+  assert.ok(U.mismosCriterios(CRIT(), CRIT({ colores: ['verde', 'verde'] })));
+  assert.ok(!U.mismosCriterios(CRIT(), CRIT({ orden: 'edge' })));
+  assert.ok(!U.mismosCriterios(CRIT(), null));
+});
+
+test('filtros guardados: localStorage corrupto o de otra versión no rompe nada y se queda con lo válido (tope de 8)', () => {
+  [undefined, null, 'no es json', 5, [], {}, { v: 2, filtros: [] }, { v: 1, filtros: 'x' }, { v: 1, filtros: [null, 3, 'a', {}, { id: 'f1', nombre: '', f: CRIT() }, { id: '<b>', nombre: 'x', f: CRIT() }, { id: 'f2', nombre: 'x', f: { minP: 9 } }] }]
+    .forEach((x) => assert.deepStrictEqual(U.leerFiltrosGuardados(x), [], JSON.stringify(x)));
+  const buenos = Array.from({ length: 12 }, (_, i) => ({ id: 'f' + (i + 1), nombre: 'Filtro ' + (i + 1), f: CRIT() }));
+  const l = U.leerFiltrosGuardados({ v: 1, filtros: [buenos[0], buenos[0], { id: 'f9', nombre: 'FILTRO 1', f: CRIT() }].concat(buenos.slice(1)) });
+  assert.strictEqual(l.length, U.FILTROS_MAX); assert.strictEqual(U.FILTROS_MAX, 8);
+  assert.deepStrictEqual(l.map((x) => x.id), ['f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7', 'f8'], 'sin ids ni nombres repetidos (sin distinguir mayúsculas)');
+  assert.deepStrictEqual(U.leerFiltrosGuardados(JSON.parse(JSON.stringify(U.serializarFiltros(l)))), l, 'ida y vuelta por JSON');
+  assert.strictEqual(U.serializarFiltros(l).v, 1);
+});
+
+test('filtros guardados: guardar (nuevo, actualizar por nombre, tope), renombrar, borrar y deshacer', () => {
+  assert.strictEqual(U.nombreFiltro('  Mis   \t verdes \n'), 'Mis verdes');
+  assert.strictEqual(U.nombreFiltro('x'.repeat(40)).length, U.NOMBRE_FILTRO_MAX);
+  assert.strictEqual(U.nombreFiltro(null), '');
+  let r = U.guardarFiltro([], '  Verdes  ', CRIT());
+  assert.strictEqual(r.estado, 'nuevo'); assert.deepStrictEqual(r.lista.map((x) => [x.id, x.nombre]), [['f1', 'Verdes']]);
+  const l1 = r.lista;
+  r = U.guardarFiltro(l1, 'verdes', CRIT({ orden: 'edge' }));
+  assert.strictEqual(r.estado, 'actualizado'); assert.strictEqual(r.lista.length, 1); assert.strictEqual(r.lista[0].id, 'f1'); assert.strictEqual(r.lista[0].f.orden, 'edge');
+  assert.strictEqual(l1[0].f.orden, 'p', 'no modifica la lista que recibe');
+  assert.strictEqual(U.guardarFiltro(l1, '   ', CRIT()).estado, 'sin-nombre');
+  assert.strictEqual(U.guardarFiltro(l1, 'otro', { minP: 3 }).estado, 'invalido');
+  let l = l1; for (let i = 2; i <= 8; i++) l = U.guardarFiltro(l, 'F' + i, CRIT()).lista;
+  assert.strictEqual(l.length, 8);
+  assert.strictEqual(U.guardarFiltro(l, 'uno más', CRIT()).estado, 'lleno');
+  assert.strictEqual(U.guardarFiltro(l, 'f3', CRIT({ grupo: 'reb' })).estado, 'actualizado', 'con el tope se puede actualizar uno existente');
+  // renombrar
+  assert.strictEqual(U.renombrarFiltro(l, 'f2', 'Nuevo').lista[1].nombre, 'Nuevo');
+  assert.strictEqual(U.renombrarFiltro(l, 'f2', 'F3').estado, 'repetido');
+  assert.strictEqual(U.renombrarFiltro(l, 'f2', 'f2').estado, 'ok', 'puede quedarse con su propio nombre (cambiando mayúsculas)');
+  assert.strictEqual(U.renombrarFiltro(l, 'f2', ' ').estado, 'sin-nombre');
+  assert.strictEqual(U.renombrarFiltro(l, 'zzz', 'a').estado, 'no-existe');
+  // borrar y deshacer
+  const b = U.borrarFiltro(l, 'f3');
+  assert.strictEqual(b.lista.length, 7); assert.strictEqual(b.filtro.id, 'f3'); assert.strictEqual(b.pos, 2);
+  assert.deepStrictEqual(U.restaurarFiltro(b.lista, b.filtro, b.pos), l);
+  assert.deepStrictEqual(U.restaurarFiltro(U.guardarFiltro(b.lista, 'F3', CRIT()).lista, b.filtro, b.pos).length, 8, 'si el nombre ya se usó, no se duplica');
+  assert.strictEqual(U.borrarFiltro(l, 'nada').filtro, null);
+  // el id nuevo es el primero libre
+  assert.strictEqual(U.guardarFiltro(b.lista, 'Otro', CRIT()).filtro.id, 'f3');
 });

@@ -1,4 +1,4 @@
-/* NBA Semáforo v0.11.0 — tema oscuro estilo props.cash: fondo casi negro, tarjetas apenas más claras, un verde brillante para
+/* NBA Semáforo v0.12.0 — tema oscuro estilo props.cash: fondo casi negro, tarjetas apenas más claras, un verde brillante para
    lo positivo (acierto, ventaja, acción principal), rojo para lo que no llega y ámbar para el amarillo del semáforo.
    Números grandes en Barlow Condensed; texto en Barlow (con fuentes del sistema mientras carga o sin red). */
 :root {
@@ -1457,3 +1457,188 @@ button.gb:focus-visible { outline: 2px solid var(--azul); outline-offset: 2px; z
 .confirmar-acc { display: flex; gap: 8px; flex-wrap: wrap; }
 .confirmar-acc .btn { flex: 1 1 90px; min-height: 40px; }
 @media (prefers-reduced-motion: reduce) { .toast-in { animation: none; } }
+
+/* ===== L (logos) ===== */
+/* Logo del equipo junto a su código (CDN de la NBA). Tamaño fijo por atributos width/height: no mueve el layout. Si no carga, el <img>
+   se quita y queda solo el código. El margen va en el <img> (no en un espacio) para que sin logo no quede hueco. */
+.logo-eq { display: inline-block; flex: none; object-fit: contain; vertical-align: -.25em; margin-right: .3em; max-width: none; background: none; border: 0; }
+/* En línea con texto chico (fila de Líneas, ticket, top 3): no agrandan el renglón */
+.jug-cab .logo-eq, .cx-quien .logo-eq, .ft-txt .logo-eq { vertical-align: -3px; margin-right: 3px; }
+.jug-cab .mut .logo-eq ~ .logo-eq, .cx-quien small .logo-eq ~ .logo-eq { margin-left: 1px; }
+.p-eq { white-space: nowrap; }                       /* cada equipo es una unidad: si no entran los dos en una línea, baja el segundo entero */
+.p-equipos { font-size: 22px; }
+.p-equipos small { font-size: 12px; }
+.p-equipos .logo-eq { width: 20px; height: 20px; margin-right: 4px; vertical-align: -3px; }
+.jcab-eq .logo-eq { vertical-align: -5px; margin-right: 6px; }
+.jcab-partido .logo-eq { vertical-align: -4px; margin: 0 4px 0 2px; }
+/* ===== IMG ===== lectura de una combinada desde una imagen (chat de la IA) + estado de cada pata y de la combinada en «En vivo» */
+.ia-form { flex-wrap: wrap; }
+.ia-clip { flex: none; width: 44px; height: 48px; display: grid; place-items: center; border: 1px solid var(--borde-ctl); border-radius: 24px; background: var(--panel2); color: var(--suave); }
+.ia-clip:hover { color: var(--texto); border-color: var(--texto); }
+.ia-clip svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ia-adj { flex: 1 0 100%; display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: var(--panel); border: 1px solid var(--borde2); border-radius: var(--radio); }
+.ia-adj[hidden] { display: none; }
+.ia-adj-img { width: 64px; height: 64px; object-fit: cover; border-radius: var(--radio-s); border: 1px solid var(--borde2); flex: none; background: var(--panel3); }
+.ia-adj-txt { flex: 1; min-width: 0; display: grid; gap: 2px; font-size: var(--fs-sm); }
+.ia-adj-txt small { color: var(--suave); font-size: var(--fs-xs); }
+.ia-adj-priv { color: var(--texto); }
+.ia-quitar { flex: none; min-height: var(--alto-ctl); padding: 0 14px; border: 1px solid var(--borde-ctl); border-radius: var(--radio-s); }
+.ia { position: relative; }
+.ia.ia-arrastre { outline: 2px dashed var(--verde); outline-offset: 4px; border-radius: var(--radio-l); }
+.ia-yo-img { display: block; max-width: min(240px, 100%); max-height: 200px; margin-top: 8px; border-radius: var(--radio-s); border: 1px solid var(--borde2); }
+.ia-aviso-img { margin-top: 6px; }
+
+.img-conf { display: grid; gap: 10px; margin-top: 10px; padding: 12px; background: var(--panel); border: 1px solid var(--borde2); border-radius: var(--radio-l); }
+.img-h { margin: 0; font-size: 12.5px; color: var(--suave); text-transform: uppercase; letter-spacing: .08em; }
+.img-sub, .img-resumen { margin: 0; color: var(--suave); font-size: var(--fs-sm); }
+.img-resumen { color: var(--texto); }
+.img-conf .img-patas { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.img-pata { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 10px; padding: 8px 10px; background: var(--panel2); border: 1px solid var(--borde); border-left: 4px solid var(--borde-ctl); border-radius: var(--radio); }
+.img-pata.img-ok { border-left-color: var(--verde); } .img-pata.img-aviso, .img-pata.img-ambigua { border-left-color: var(--amarillo); } .img-pata.img-no { border-left-color: var(--rojo); }
+.img-ico { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font-size: 13px; font-weight: 800; line-height: 1; margin-top: 1px; }
+.img-ok .img-ico { background: var(--verde); color: #04170c; } .img-aviso .img-ico, .img-ambigua .img-ico { background: var(--amarillo); color: #231a00; } .img-no .img-ico { background: var(--rojo); color: #2a0606; }
+.img-cuerpo { min-width: 0; display: grid; gap: 3px; }
+.img-cuerpo p { margin: 0; }
+.img-tit { line-height: 1.35; overflow-wrap: anywhere; font-size: var(--fs-base); }
+.img-tit small { color: var(--suave); font-size: var(--fs-xs); }
+.img-est { display: inline-block; font-size: 11.5px; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: var(--panel3); color: var(--texto); }
+.img-leido, .img-cuotas, .img-info { font-size: var(--fs-xs); color: var(--suave); }
+.img-cuotas b { color: var(--texto); }
+.img-motivo { font-size: var(--fs-sm); color: var(--texto); }
+.img-no .img-motivo { color: #ffd0d0; }
+.img-sel { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: var(--fs-sm); color: var(--suave); }
+.img-sel select { min-height: var(--alto-ctl); max-width: 100%; padding: 0 10px; background: var(--panel); color: var(--texto); border: 1px solid var(--borde-ctl); border-radius: var(--radio-s); font: inherit; }
+.img-descartada { margin: 0; color: var(--suave); }
+.img-vivo { display: inline-flex; align-items: center; min-height: var(--alto-ctl-l); padding: 0 16px; text-decoration: none; }
+.ia-msg a.img-vivo { color: var(--tinta-acento); }
+
+/* En vivo: estado de cada pata con texto (no solo color) y de la combinada entera */
+.vivo-est { display: inline-block; margin-left: 4px; padding: 0 8px; border-radius: 999px; font-size: 11.5px; font-weight: 700; line-height: 1.7; white-space: nowrap; vertical-align: 1px; background: var(--panel3); color: var(--texto); }
+.vivo-est.ganada { background: color-mix(in srgb, var(--verde) 22%, var(--panel)); color: var(--verde); }
+.vivo-est.perdida { background: color-mix(in srgb, var(--rojo) 22%, var(--panel)); color: var(--rojo); }
+.vivo-est.abierta { background: color-mix(in srgb, var(--azul) 16%, var(--panel)); color: var(--azul); }
+.vivo-estado { display: flex; align-items: center; gap: 10px; margin: 0; padding: 8px 10px; border-radius: var(--radio); border: 1px solid var(--borde2); background: var(--panel2); }
+.vivo-estado > span:last-child { display: grid; line-height: 1.25; }
+.vivo-estado b { font-size: var(--fs-md); } .vivo-estado small { color: var(--suave); font-size: var(--fs-xs); }
+.vivo-estado-ico { display: inline-grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 50%; font-weight: 800; background: var(--verde); color: #04170c; }
+.vivo-estado-verde { border-color: var(--verde); background: color-mix(in srgb, var(--verde) 10%, var(--panel)); }
+.vivo-estado-cumplida { border-color: var(--verde); background: color-mix(in srgb, var(--verde) 18%, var(--panel)); }
+.vivo-estado-fallada { border-color: var(--rojo); background: color-mix(in srgb, var(--rojo) 12%, var(--panel)); }
+.vivo-estado-fallada .vivo-estado-ico { background: var(--rojo); color: #2a0606; }
+.vivo-estado-anulada .vivo-estado-ico { background: transparent; color: var(--suave); border: 1px dashed var(--suave); }
+@media (forced-colors: active) {
+  .ia-clip, .ia-adj, .img-conf, .img-pata, .img-est, .vivo-est, .vivo-estado, .img-ico, .vivo-estado-ico { border: 1px solid CanvasText; forced-color-adjust: none; background: Canvas; color: CanvasText; }
+}
+/* ===== M ===== «Mis filtros» (Líneas, dentro de «Más filtros») y «Tus apuestas con este jugador» (página del jugador) */
+.mis-filtros { margin: 4px 0 8px; padding-top: 10px; border-top: 1px solid var(--borde); display: grid; gap: 8px; }
+.mf-cab { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.mf-cab b { font-size: var(--fs-sm); color: var(--texto); margin-right: 2px; }
+.mf-cab .btn { min-height: var(--alto-ctl-s); }
+.mf-form[hidden] { display: none; }
+.mf-form { display: grid; gap: 6px; }
+.mf-fila { display: flex; flex-wrap: wrap; gap: 8px; }
+.mf-fila input { flex: 1 1 180px; min-width: 0; min-height: var(--alto-ctl); background: var(--panel); border: 1px solid var(--borde-ctl); border-radius: 8px; padding: 0 10px; font-size: var(--fs-base); color: var(--texto); }
+.mf-fila input[aria-invalid="true"] { border-color: var(--rojo); }
+.mf-form .nota, .mf-form .reg-error { margin: 0; }
+.mf-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.mf-item { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; }
+.mf-item .chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mf-b { min-width: 32px; min-height: 32px; display: inline-grid; place-items: center; padding: 0; border-radius: 50%; border: 1px solid var(--borde-ctl); background: var(--panel2); color: var(--suave); font-size: 15px; line-height: 1; }
+.mf-b:hover { color: var(--texto); border-color: var(--texto); }
+.mf-borrar:hover { color: var(--rojo); border-color: var(--rojo); }
+.mf-vacio, .mf-msg { margin: 0; }
+.mf-msg:empty { display: none; }
+.mf-fallo { color: var(--amarillo); }
+@media (max-width: 640px) { .mf-fila input { font-size: 16px; } }     /* 16 px: evita el zoom de iOS */
+
+.apu-j-res { margin: 0 0 8px; font-size: var(--fs-sm); color: var(--suave); }
+.apu-j-res b { color: var(--texto); }
+.apu-j.jtabla th, .apu-j.jtabla td { text-align: left; }
+.apu-j.jtabla tbody tr { cursor: default; }
+.apu-j.jtabla tbody tr:hover td, .apu-j.jtabla tbody tr:hover th { background: transparent; }
+.apu-j.jtabla tbody th { position: static; box-shadow: none; padding-left: 6px; font-weight: 600; }
+.apu-j.jtabla thead th:first-child { padding-left: 6px; }
+.apu-j-ac { display: block; margin-top: 2px; }
+.apu-j.jtabla th, .apu-j.jtabla td { padding: 7px 5px; }
+.apu-j .apu-j-l, .apu-j .apu-j-r { white-space: normal; }
+.apu-j.jtabla tbody th, .apu-j .apu-j-cu { white-space: nowrap; }
+.apu-j .apu-j-r { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; line-height: 1.2; }
+.apu-j .apu-j-r small { display: block; font-weight: 500; color: var(--suave); }
+.apu-j .apu-j-r.ganada { color: var(--verde); } .apu-j .apu-j-r.perdida { color: var(--rojo); }
+.apu-j .apu-j-r.anulada, .apu-j .apu-j-r.abierta, .apu-j .apu-j-r.sincalificar { color: var(--suave); }
+.apu-j .res-ico.abierta, .apu-j .res-ico.sincalificar { background: transparent; color: var(--suave); border-style: dashed; }
+.apu-j-pie { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+.jsec-apu .pc-aviso { margin-bottom: 8px; }
+#j-apuestas:empty { display: none; }
+
+/* ===== N ===== */
+/* Líneas cercanas y «Probar otra línea» (página del jugador): cuántas veces superó cada línea cercana, con o sin cuota, y los últimos 10 partidos
+   de cada una (✓ superó · ✗ no superó). Las líneas sin cuota llevan borde punteado: son solo historial. */
+.jsec-lc { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; container-type: inline-size; }
+.jsec-lc .jsec-cab { margin-bottom: 0; }
+.jsec-lc .nota { margin: 0; }
+.lc-aviso { margin: 0; padding: 8px 10px; border-radius: 8px; font-size: 12.5px; line-height: 1.4; color: var(--suave); background: var(--panel2); border: 1px dashed var(--borde-ctl); }
+.lc-aviso-error { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; border-style: solid; color: var(--amarillo); background: color-mix(in srgb, var(--amarillo) 9%, var(--panel)); border-color: color-mix(in srgb, var(--amarillo) 45%, transparent); }
+.lc-lista { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.lc-fila { display: grid; gap: 8px; min-width: 0; padding: 10px; border: 1px solid var(--borde2); border-radius: var(--radio); background: var(--panel2);
+  grid-template-columns: minmax(0, 1fr); grid-template-areas: "cab" "mod" "hits" "tira" "acc"; }
+.lc-fila.lc-sin { border-style: dashed; border-color: var(--borde-ctl); background: var(--panel); }
+.lc-fila.lc-elegida { border-color: var(--verde); box-shadow: inset 3px 0 0 var(--verde); }
+.lc-fila-prueba { border-color: var(--azul); border-style: solid; }
+.lc-fila > * { min-width: 0; }
+.lc-cab { grid-area: cab; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.lc-l { margin: 0; margin-right: auto; font-size: 16px; font-weight: 600; line-height: 1.2; }
+.lc-l b { font-family: var(--f-num); font-size: 24px; font-weight: 700; }
+.lc-nocuota { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border: 1px dashed var(--borde-ctl); border-radius: 6px; font-size: 12px; font-weight: 700; color: var(--suave); white-space: nowrap; }
+.lc-ins-sel { color: var(--verde); background: color-mix(in srgb, var(--verde) 10%, transparent); }
+.lc-ins-prueba { color: var(--azul); background: color-mix(in srgb, var(--azul) 10%, transparent); }
+.lc-mod { grid-area: mod; margin: 0; font-size: var(--fs-xs); line-height: 1.35; color: var(--suave); }
+.lc-mod b { color: var(--texto); } .lc-mod b.pos { color: var(--verde); } .lc-mod b.neg { color: var(--rojo); }
+.lc-hits { grid-area: hits; list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.lc-hit { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding: 6px 2px 5px; border-radius: 8px; background: var(--hb); color: var(--hc); line-height: 1.05; text-align: center; }
+.lc-hit-v { font-size: var(--fs-2xs); font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+.lc-hit b { margin-top: 2px; font-family: var(--f-num); font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.lc-hit small { font-family: var(--f-num); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.lc-hit-n { margin-top: 2px; font-style: normal; font-size: var(--fs-2xs); font-weight: 600; line-height: 1.15; color: var(--suave); }
+.lc-hit.hit-nulo .lc-hit-v { color: var(--suave); }
+.lc-tira { grid-area: tira; list-style: none; margin: 0; padding: 0; display: flex; justify-content: flex-end; gap: 3px; }
+.lc-p { flex: 0 0 calc((100% - 27px) / 10); max-width: 40px; display: flex; flex-direction: column; align-items: center; padding: 3px 0 2px; border: 1px solid transparent; border-radius: 6px; font-family: var(--f-num); line-height: 1.1; }
+.lc-p.ok { color: var(--verde); background: color-mix(in srgb, var(--verde) 16%, var(--panel)); border-color: color-mix(in srgb, var(--verde) 50%, transparent); }
+.lc-p.no { color: var(--rojo); background: color-mix(in srgb, var(--rojo) 14%, var(--panel)); border-color: color-mix(in srgb, var(--rojo) 45%, transparent); }
+.lc-p.ig { color: var(--amarillo); background: var(--panel3); border-color: var(--amarillo); border-style: dashed; }
+.lc-p.prev { border-style: dashed; }                                         /* temporada pasada: borde punteado (no solo más tenue) */
+.lc-p-s { font-size: 15px; font-weight: 800; }
+.lc-p-v { font-size: 12.5px; font-weight: 600; color: var(--texto); font-variant-numeric: tabular-nums; }
+.lc-sinpj { grid-area: tira; margin: 0; font-size: var(--fs-xs); color: var(--suave); }
+.lc-acc { grid-area: acc; }
+.lc-add { width: 100%; min-height: var(--alto-ctl); }
+.lc-add.en-ticket { color: var(--verde); border-color: var(--verde); background: color-mix(in srgb, var(--verde) 14%, var(--panel2)); }
+.lc-add:disabled { color: var(--suave); background: transparent; border-style: dashed; }
+.lc-nopuede { margin: 0; font-size: var(--fs-xs); line-height: 1.35; color: var(--suave); }
+.lc-ley { margin: 0; font-size: var(--fs-xs); line-height: 1.4; color: var(--suave); }
+.lc-probar { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding-top: 10px; border-top: 1px solid var(--borde); }
+.lc-probar-l { font-size: var(--fs-sm); font-weight: 700; color: var(--texto); }
+.lc-probar-ctl { display: flex; gap: 8px; }
+.lc-probar input { flex: 1 1 auto; min-width: 0; max-width: 260px; min-height: var(--alto-ctl); padding: 0 10px; background: var(--panel2); border: 1px solid var(--borde-ctl); border-radius: 8px; font-size: 16px; font-variant-numeric: tabular-nums; color: var(--texto); }
+.lc-probar input::placeholder { color: var(--tenue); }
+.lc-probar input[aria-invalid="true"] { border-color: var(--rojo); }
+.lc-probar .btn { min-width: 64px; }
+.lc-msg { margin: 0; font-size: var(--fs-sm); line-height: 1.4; color: var(--suave); }
+.lc-msg:empty { display: none; }
+.lc-msg-err { color: var(--rojo); }
+@media (max-width: 360px) { .lc-hit b { font-size: 19px; } .lc-hits { gap: 4px; } }
+@media (pointer: coarse) { .lc-add, .lc-probar input, .lc-probar .btn, .lc-aviso .btn { min-height: 44px; } }
+/* con lugar (el cuadro, no la pantalla: la columna de la combinada le quita ancho): línea y modelo a la izquierda, tasas y tira al lado */
+@container (min-width: 700px) {
+  .lc-fila { grid-template-columns: minmax(190px, 230px) minmax(0, 1fr) minmax(0, 1.25fr); column-gap: 16px; align-items: center;
+    grid-template-areas: "cab hits tira" "mod hits tira" "acc hits tira"; }
+  .lc-hits, .lc-tira { align-self: center; }
+  .lc-tira { justify-content: flex-start; }
+}
+@media (min-width: 981px) {
+  #j-linea { grid-template-areas: "sel sel" "lc lc" "graf graf" "hits hits" "pc ctx" "tab tab" "al al"; }
+  #j-linea > .jsec-lc { grid-area: lc; }
+}
+@media (forced-colors: active) {
+  .lc-hit, .lc-p, .lc-fila, .lc-nocuota { border: 1px solid CanvasText; forced-color-adjust: none; background: Canvas; color: CanvasText; }
+}

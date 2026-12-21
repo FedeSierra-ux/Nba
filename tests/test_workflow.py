@@ -56,6 +56,13 @@ class Actualizar(unittest.TestCase):
             self.assertLess(i_val, self.txt.index(paso), paso)
         self.assertLess(self.txt.index("- name: Generar datos"), i_val)
 
+    def test_tg_json_se_trata_igual_que_hoy_json(self):
+        """tg.json (registro de partidos) no se versiona (.gitignore), va en el artefacto de Pages y, con Pages legacy, se sube con -f."""
+        self.assertIn("docs/data/tg.json", leer(os.path.join(RAIZ, ".gitignore")).splitlines())
+        self.assertIn("git add -f docs/data/hoy.json docs/data/tg.json docs/data/version.json", self.txt)
+        self.assertIn("git checkout -- docs/data/hoy.json docs/data/tg.json docs/data/version.json", self.txt)
+        self.assertRegex(self.txt, r"(?s)upload-pages-artifact@v3\s+with:\s+path: docs\b")       # docs/ completo: incluye data/tg.json
+
     def test_sube_calibrador_json(self):
         self.assertIn("docs/data/calibrador.json", self.txt)
 

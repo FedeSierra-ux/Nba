@@ -66,7 +66,7 @@
       var g = x.g, s = x.s;
       return '<li><a class="ft" href="' + A.esc(U.hrefJugador(g.id, g.m, g.per, s.L)) + '">' +
         '<span class="ft-n" aria-hidden="true">' + (i + 1) + '</span>' +
-        '<span class="ft-txt"><b>' + A.esc(g.j) + '</b><small>Más de ' + A.fL(s.L) + ' ' + A.esc(A.lectura(g)) + ' · @' + A.fC(s.cu) + '</small></span>' +
+        '<span class="ft-txt"><b>' + A.esc(g.j) + '</b><small>' + U.logoEquipo(g.eq, 16, true) + 'Más de ' + A.fL(s.L) + ' ' + A.esc(A.lectura(g)) + ' · @' + A.fC(s.cu) + '</small></span>' +
         '<span class="ft-num"><b>' + A.fP(s.p) + '</b><small>' + A.esc(U.fEdge(s.edge)) + '<span class="sr-only"> puntos de ventaja</span></small></span></a></li>';
     }).join('');
   }

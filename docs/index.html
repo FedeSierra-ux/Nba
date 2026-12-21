@@ -15,7 +15,7 @@ window.__hoy.catch(function () {});</script>
 <link rel="preconnect" href="https://cdn.nba.com">
 <!-- Barlow 500/700 + Barlow Condensed 700 (números grandes): 3 archivos. El 600 se resuelve con el 700 y el 400 no se usa. No bloquea el primer pintado: se aplica cuando llega; sin red, quedan las fuentes del sistema -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700&amp;family=Barlow:wght@500;700&amp;display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="estilos.css?v=0.11.0">
+<link rel="stylesheet" href="estilos.css?v=0.12.0">
 </head>
 <body data-seccion="partidos" data-ticket="vacio">
 <a class="saltar" id="saltar" href="#contenido">Saltar al contenido</a>
@@ -138,7 +138,7 @@ window.__hoy.catch(function () {});</script>
         <span class="contador" id="contador" aria-live="polite"></span>
         <details class="ayuda-det ayuda-lineas" id="ayuda-lineas">
           <summary><span aria-hidden="true">?</span> Cómo leer esto</summary>
-          <p class="ayuda">Cuota de Betano ≥ 1,30. Cada fila es la <b>línea más alta</b> que cumple la probabilidad mínima; <b>tocala</b> para ver al jugador (todas sus líneas, partido a partido y tasas de acierto). <b>Historial corto</b>: el mercado solo trae ~20 partidos. <b>Revisá</b>: ventaja de más de 15 puntos, casi siempre ruido.</p>
+          <p class="ayuda">Cuota de Betano ≥ 1,30. Cada fila es la <b>línea más alta</b> que cumple la probabilidad mínima; <b>tocala</b> para ver al jugador (todas sus líneas, partido a partido y tasas de acierto). <b>Historial corto</b>: el mercado solo trae ~20 partidos. <b>Revisá</b>: ventaja de más de 15 puntos, casi siempre ruido. En «Más filtros», <b>Mis filtros</b> guarda tus criterios con un nombre para volver a aplicarlos con un toque; el partido elegido y la búsqueda no se guardan porque cambian todos los días.</p>
         </details>
       </div>
 
@@ -185,6 +185,7 @@ window.__hoy.catch(function () {});</script>
             <label class="check"><input type="checkbox" id="f-ocultar-bajas" autocomplete="off"> Ocultar dudosos y bajas</label>
             <label class="check"><input type="checkbox" id="f-menos" autocomplete="off"> Mostrar también «menos de» en la página del jugador</label>
           </div>
+          <div class="mis-filtros" id="mis-filtros" role="group" aria-labelledby="mf-tit"></div>
         </details>
         <label class="orden">Ordenar por
           <select id="f-orden" autocomplete="off">
@@ -356,18 +357,19 @@ window.__hoy.catch(function () {});</script>
     </div>
   </aside>
 </main>
-<footer class="pie">NBA Semáforo v0.11.0 · <a href="#/metodo">Cómo se calcula</a> · Análisis estadístico, no garantiza resultados. Apostá con responsabilidad.</footer>
+<footer class="pie">NBA Semáforo v0.12.0 · <a href="#/metodo">Cómo se calcula</a> · Análisis estadístico, no garantiza resultados. Apostá con responsabilidad.</footer>
 <div class="sr-only" id="anuncio" aria-live="polite"></div>
-<script src="correlacion.js?v=0.11.0"></script>
-<script src="sugeridas.js?v=0.11.0"></script>
-<script src="calificar.js?v=0.11.0"></script>
-<script src="resultados.js?v=0.11.0"></script>
-<script src="apuestas.js?v=0.11.0"></script>
-<script src="vivo.js?v=0.11.0"></script>
-<script src="jugador.js?v=0.11.0"></script>
-<script src="tarjeta.js?v=0.11.0"></script>
-<script src="asistente.js?v=0.11.0"></script>
-<script src="pantallas.js?v=0.11.0"></script>
-<script src="app.js?v=0.11.0"></script>
+<script src="correlacion.js?v=0.12.0"></script>
+<script src="sugeridas.js?v=0.12.0"></script>
+<script src="calificar.js?v=0.12.0"></script>
+<script src="resultados.js?v=0.12.0"></script>
+<script src="apuestas.js?v=0.12.0"></script>
+<script src="vivo.js?v=0.12.0"></script>
+<script src="jugador.js?v=0.12.0"></script>
+<script src="tarjeta.js?v=0.12.0"></script>
+<script src="asistente.js?v=0.12.0"></script>
+<script src="pantallas.js?v=0.12.0"></script>
+<script src="filtros.js?v=0.12.0"></script>
+<script src="app.js?v=0.12.0"></script>
 </body>
 </html>

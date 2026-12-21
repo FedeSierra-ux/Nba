@@ -64,3 +64,54 @@ test('version.json tiene que describir a ese hoy.json', () => {
   assert.ok(validar(carpeta(txt, JSON.stringify(Object.assign({}, v, { bytes: 1 })))).some((x) => /bytes/.test(x)));
   assert.ok(validar(carpeta(txt, JSON.stringify(Object.assign({}, v, { generado_en: '2026-12-03T00:00:00Z' })))).some((x) => /distinto/.test(x)));
 });
+
+// ------------------------------------------------------------------ tg.json (registro de partidos aparte)
+const FILA = [20, 30, 1, 5, 0, '2026-11-20', 'AAA', 1];
+const hash16 = (t) => crypto.createHash('sha256').update(t).digest('hex').slice(0, 16);
+/* Una carpeta con hoy.json (un grupo «htg»), tg.json y version.json coherentes; los cambios se aplican antes de escribir. */
+function conTg(cambios = {}) {
+  const tgDoc = Object.assign({ fecha: HOY.fecha, completo_en: HOY.completo_en, n: 1, tg: { '1|pts|': [FILA] } }, cambios.tg);
+  const tgTxt = cambios.tgTxt || JSON.stringify(tgDoc);
+  const hoy = Object.assign({}, HOY, { tg_hash: hash16(tgTxt), grupos: [{ id: 1, m: 'pts', htg: true, pasos: [{ L: 9.5, cu: 1.5, p: 0.6 }] }] }, cambios.hoy);
+  const hoyTxt = JSON.stringify(hoy);
+  const ver = Object.assign(JSON.parse(version(hoyTxt)), { tg_bytes: Buffer.byteLength(tgTxt), tg_hash: hash16(tgTxt) }, cambios.ver);
+  const d = carpeta(hoyTxt, JSON.stringify(ver));
+  if (cambios.sinTg !== true) fs.writeFileSync(path.join(d, 'tg.json'), tgTxt);
+  return d;
+}
+
+test('tg.json coherente con hoy.json y version.json: sin problemas', () => {
+  const d = conTg();
+  assert.deepStrictEqual(validar(d), []);
+  const r = spawnSync(process.execPath, [SCRIPT, d], { encoding: 'utf8' });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stdout, /tg\.json \(1 registros\)/);
+  assert.deepStrictEqual(validar(conTg({ hoy: { grupos: [] , partidos: [] }, tg: { tg: {}, n: 0 } })), [], 'un día sin registros: tg.json vacío');
+});
+
+test('un hoy.json de formato anterior (sin htg ni tg_hash) no necesita tg.json', () => {
+  assert.deepStrictEqual(validar(carpeta(JSON.stringify(HOY))), []);
+});
+
+test('tg.json: falta, roto, de otra corrida, incompleto o con basura', () => {
+  assert.ok(validar(conTg({ sinTg: true })).some((x) => /tg\.json: no se puede leer/.test(x)));
+  assert.ok(validar(conTg({ tgTxt: '{"tg":{"1|pts|":[[NaN]]}}' })).some((x) => /tg\.json: no es JSON válido/.test(x)));
+  assert.ok(validar(conTg({ tg: { completo_en: '2026-12-02T20:15:00Z' } })).some((x) => /otra corrida completa/.test(x)));
+  assert.ok(validar(conTg({ tg: { fecha: '2026-12-01' } })).some((x) => /«fecha» distinta/.test(x)));
+  assert.ok(validar(conTg({ tg: { tg: {} } })).some((x) => /faltan los registros de 1 grupos/.test(x)));
+  assert.ok(validar(conTg({ tg: { tg: { '1|pts|': [FILA], '9|reb|': [FILA] } } })).some((x) => /trae 1 registros de grupos/.test(x)));
+  assert.ok(validar(conTg({ tg: { tg: { '1|pts|': [] } } })).some((x) => /no es una lista de filas/.test(x)));
+  assert.ok(validar(conTg({ tg: { tg: { '1|pts|': ['x'] } } })).some((x) => /no es una lista de filas/.test(x)));
+  assert.ok(validar(conTg({ tgTxt: '[1]' })).some((x) => /falta «tg»/.test(x)));
+});
+
+test('hoy.json y version.json tienen que describir a ese tg.json', () => {
+  assert.ok(validar(conTg({ hoy: { tg_hash: 'x'.repeat(16) } })).some((x) => /hoy\.json: «tg_hash»/.test(x)));
+  assert.ok(validar(conTg({ ver: { tg_hash: 'x'.repeat(16) } })).some((x) => /version\.json: «tg_hash»/.test(x)));
+  assert.ok(validar(conTg({ ver: { tg_bytes: 3 } })).some((x) => /tg_bytes/.test(x)));
+});
+
+test('un grupo que sigue trayendo «tg» o «temp» adentro (regresión de peso) falla', () => {
+  const g = { id: 1, m: 'pts', htg: true, tg: [FILA], pasos: [{ L: 9.5, cu: 1.5, p: 0.6 }] };
+  assert.ok(validar(conTg({ hoy: { grupos: [g] } })).some((x) => /siguen trayendo/.test(x)));
+});

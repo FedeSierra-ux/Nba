@@ -14,15 +14,25 @@ const path = require('node:path');
 
 const BASE = `http://localhost:${process.env.PORT || 8783}/`;
 const SHOTS = process.env.SHOTS || '';
-// hoy.json no está en git (lo genera el workflow): sin él se usa el de ejemplo (docs/data/hoy.ejemplo.json), copiado a hoy.json (ignorado por git)
-const RUTA_HOY = path.join(__dirname, '../docs/data/hoy.json');
-if (!fs.existsSync(RUTA_HOY)) { fs.copyFileSync(path.join(__dirname, '../docs/data/hoy.ejemplo.json'), RUTA_HOY); console.log('docs/data/hoy.json no existía: se copió hoy.ejemplo.json'); }
+// hoy.json y tg.json (el registro de partidos, que la página baja aparte) no están en git (los genera el workflow): sin ellos se usan los de
+// ejemplo (docs/data/hoy.ejemplo.json y tg.ejemplo.json), copiados a hoy.json y tg.json (ignorados por git)
+const RUTA_HOY = path.join(__dirname, '../docs/data/hoy.json'), RUTA_TG = path.join(__dirname, '../docs/data/tg.json');
+if (!fs.existsSync(RUTA_HOY)) {
+  fs.copyFileSync(path.join(__dirname, '../docs/data/hoy.ejemplo.json'), RUTA_HOY); fs.copyFileSync(path.join(__dirname, '../docs/data/tg.ejemplo.json'), RUTA_TG);
+  console.log('docs/data/hoy.json no existía: se copiaron hoy.ejemplo.json y tg.ejemplo.json');
+}
 const DATOS = JSON.parse(fs.readFileSync(RUTA_HOY, 'utf8'));
+// el servidor estático sirve docs/data/tg.json; acá se lee igual para saber qué debe mostrar la página (un hoy.json anterior trae g.tg adentro)
+const TG = fs.existsSync(RUTA_TG) ? JSON.parse(fs.readFileSync(RUTA_TG, 'utf8')).tg : {};
 const CL_TICKET = 'nba_semaforo_ticket_v2', CL_GUARDADAS = 'nba_semaforo_guardadas_v2', CL_ACIERTO = 'nba_semaforo_acierto_v1';
 const U = require('../docs/app.js');
 // lo mismo que la página: sin oreb/dreb y sin líneas que paguen menos de 1,30 (con la recomendada recalculada)
-const GRUPOS = U.filtrarCuotaMin(DATOS.grupos.filter((g) => g.pasos && g.pasos.length && !['oreb', 'dreb'].includes(g.m)));
+// (con su registro de partidos «tg» puesto en cada grupo, como lo ve la página una vez bajado tg.json; DATOS queda como lo publica el script)
+const GRUPOS = U.filtrarCuotaMin(DATOS.grupos.filter((g) => g.pasos && g.pasos.length && !['oreb', 'dreb'].includes(g.m)))
+  .map((g) => (!g.tg && TG[U.gkey(g)] ? Object.assign({}, g, { tg: TG[U.gkey(g)] }) : g));
 const FOTOS = /cdn\.nba\.com\/headshots\//;
+const LOGOS = /cdn\.nba\.com\/logos\//;
+const SVG_LOGO = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 10 10"><circle cx="5" cy="5" r="5" fill="#888"/></svg>';
 const FUENTES = /fonts\.(googleapis|gstatic)\.com/;
 const Sug = require('../docs/sugeridas.js');
 const PRINCIPALES = ['pts', 'reb', 'ast', 'pra', 'pr', 'pa', 'ra'];
@@ -73,14 +83,21 @@ const ir = async (p, hash = '') => {
 const abrirMasFiltros = (p) => p.evaluate(() => { document.querySelector('#mas-filtros').open = true; });
 // v0.11: «Partido» y «Probabilidad mínima» viven dentro de «Más filtros» (plegado en el celular)
 const selMas = async (p, sel, v) => { await abrirMasFiltros(p); return p.selectOption(sel, v); };
-const esperar = (p, ms = 120) => p.waitForTimeout(ms);
+// espera un rato y, si la página del jugador está bajando el historial (data/tg.json), a que termine
+const esperar = async (p, ms = 120) => {
+  await p.waitForTimeout(ms);
+  await p.waitForFunction(() => !document.querySelector('#jugador [aria-busy="true"]'), null, { timeout: 8000 }).catch(() => {});
+};
 // sin fuentes de Google ni ESPN: nunca sale a internet
-async function rutasBase(ctx, fotos = 'png') {
+async function rutasBase(ctx, fotos = 'png', logos = 'svg') {
   await ctx.route(FUENTES, (r) => r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
   await ctx.route(ESPN_RE, (r) => r.fulfill({ json: espnEstado('pre') }));
   await ctx.route('**/data/version.json', (r) => r.fulfill({ json: { generado_en: DATOS.generado_en } }));   // la vigilancia mira este archivito (no está en git)
   if (fotos === 'png') await ctx.route(FOTOS, (r) => r.fulfill({ status: 200, contentType: 'image/png', body: PNG }));
   else await ctx.route(FOTOS, (r) => r.fulfill({ status: 404, contentType: 'text/plain', body: 'no' }));
+  // logos de equipos (CDN de la NBA): un SVG mínimo, o 404 para probar que el logo desaparece y queda el código
+  if (logos === 'svg') await ctx.route(LOGOS, (r) => r.fulfill({ status: 200, contentType: 'image/svg+xml', body: SVG_LOGO }));
+  else await ctx.route(LOGOS, (r) => r.fulfill({ status: 404, contentType: 'text/plain', body: 'no' }));
 }
 const ESPN_RE = /site\.api\.espn\.com/;
 const st = (p) => p.evaluate(() => ({
@@ -107,6 +124,11 @@ async function sinScrollHorizontal(p, donde) {
     const quien = await p.evaluate(() => { const out = []; document.querySelectorAll('body *').forEach((e) => { if (getComputedStyle(e).display === 'none') return; const d = e.style.display; e.style.display = 'none'; if (document.documentElement.scrollWidth <= 390) { out.push(e.tagName + '.' + e.className + '#' + e.id); if (out.length > 4) out.shift(); } e.style.display = d; }); return out; });
     assert.fail(`${donde}: scrollWidth ${w} > 390 (${quien.join(' | ')})`);
   }
+}
+
+async function sinScrollHorizontal320(p, donde) {
+  const w = await p.evaluate(() => document.documentElement.scrollWidth);
+  assert.ok(w <= 320, `${donde}: scrollWidth ${w} > 320`);
 }
 
 // ---------------------------------------------------------------- v0.6: fixtures (tests/fixtures) servidas con page.route
@@ -441,6 +463,244 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     assert.strictEqual((await st(p)).hash, '#/lineas', 'dirección inválida → Líneas');
   });
 
+  // ---------------------------------------------------------------------- el historial viene de data/tg.json
+  // (si el hoy.json de la copia local es de un script anterior, con «tg» adentro de cada grupo, estas pruebas no aplican)
+  const conLateral = !!DATOS.tg_hash && DATOS.grupos.some((g) => g.htg);
+  const irAlJugador = (q, g) => q.evaluate((h) => { location.hash = h; }, U.hrefJugador(g.id, g.m, g.per, null));
+  const gConTg = () => GRUPOS.filter((x) => x.tg && U.filasTg(x.tg).length >= 10 && x.pasos.length >= 2);
+
+  await paso('móvil: el historial se baja de data/tg.json una sola vez (con ?h=), con estado de carga accesible; Atrás y otro jugador no lo vuelven a pedir', async () => {
+    if (!conLateral) return console.log('      (se omite: hoy.json sin tg_hash)');
+    const [g, g2] = [gConTg()[0], gConTg().find((x) => x.id !== gConTg()[0].id)];
+    const errs = [], pedidos = []; let liberar; const puerta = new Promise((ok) => { liberar = ok; });
+    const q = await nuevaPagina(movil, errs, 'móvil-tg');
+    await q.route('**/data/tg.json*', async (r) => { pedidos.push(r.request().url()); await puerta; await r.continue(); });
+    await ir(q, '#/lineas');
+    assert.strictEqual(pedidos.length, 0, 'Líneas y Partidos no bajan el historial');
+    await irAlJugador(q, g); await q.waitForSelector('#j-graf [aria-busy="true"]');
+    // mientras llega: cabecera con foco en el título, tasas (las del script) y un estado de carga que el lector de pantalla anuncia; sin gráfico ni contexto todavía
+    assert.strictEqual((await st(q)).foco, 'h-jugador');
+    assert.match(await q.textContent('#j-graf [role="status"]'), /Cargando el historial de partidos/);
+    assert.strictEqual(await q.locator('#jugador .gb').count(), 0);
+    assert.match(await q.textContent('#jugador .jsec-ctx'), /Cargando el historial/);
+    const L = U.lineaInicial(g, null), a = U.aciertosPaso(g.pasos.find((x) => x.L === L));
+    assert.deepStrictEqual(await q.$$eval('#jugador .hitc b', (b) => b.map((x) => x.textContent)), U.VENTANAS.map((v) => (a[v.id].p == null ? '—' : U.fP(a[v.id].p))));
+    assert.strictEqual(await q.locator('#jugador .tag.corto').count(), 0, 'no dice «Historial corto»: el grupo tiene registro');
+    liberar(); await q.waitForSelector('#jugador .gb');
+    // llegó: gráfico y contexto del registro, foco en su lugar y aviso para el lector de pantalla
+    assert.strictEqual((await st(q)).foco, 'h-jugador');
+    const v0 = U.ventanaGrafico(g.tg), L0 = L;
+    assert.deepStrictEqual(await q.$$eval('#jugador .gb', (b) => b.map((x) => x.querySelector('.gb-v').textContent)), U.filasVentana(g.tg, v0).map((r) => U.fL(r[0])));
+    assert.ok(await q.locator('#jugador .contexto tbody tr').count() > 0);
+    await q.waitForFunction(() => /Historial de partidos cargado/.test(document.querySelector('#anuncio').textContent));
+    assert.strictEqual(pedidos.length, 1);
+    assert.strictEqual(new URL(pedidos[0]).search, '?h=' + DATOS.tg_hash, 'URL versionada con el hash de hoy.json');
+    // otra línea y otra ventana ya no esperan nada
+    await q.click(`#jugador [data-vent="u50"]`); await esperar(q, 60);
+    assert.strictEqual(await q.locator('#jugador .gb').count(), U.filasVentana(g.tg, 'u50').length);
+    // otro jugador, y Atrás al primero: sin pedidos nuevos ni estado de carga
+    await irAlJugador(q, g2); await q.waitForSelector('#jugador .gb');
+    assert.strictEqual(await q.locator('#j-graf [aria-busy="true"]').count(), 0);
+    await q.goBack(); await q.waitForFunction((id) => document.querySelector('#h-jugador') && /jugador\/(\d+)/.test(location.hash) && +location.hash.match(/jugador\/(\d+)/)[1] === id, g.id);
+    assert.ok(await q.locator('#jugador .gb').count() > 0);
+    assert.strictEqual(pedidos.length, 1, 'tg.json se pidió una sola vez');
+    assert.deepStrictEqual(errs, []);
+    await q.close();
+  });
+
+  await paso('móvil: si tg.json falla, la página del jugador avisa, conserva las tasas y «Reintentar» lo recupera con el foco en el gráfico', async () => {
+    if (!conLateral) return console.log('      (se omite: hoy.json sin tg_hash)');
+    const g = gConTg()[0], errs = []; let estado = 404, pedidos = 0;
+    const q = await nuevaPagina(movil, errs, 'móvil-tg-falla');
+    await q.route('**/data/tg.json*', (r) => { pedidos++; return estado ? r.fulfill({ status: estado, body: 'no' }) : r.continue(); });
+    await ir(q, '#/lineas'); await irAlJugador(q, g);
+    await q.waitForSelector('#jugador [data-tg-error]', { timeout: 8000 });
+    assert.strictEqual(pedidos, 2, 'un reintento automático');
+    assert.match(await q.textContent('#jugador [data-tg-error]'), /No pude cargar el historial partido a partido \(no está data\/tg\.json\)/);
+    assert.match(await q.textContent('#jugador .contexto'), /Sin el historial partido a partido no hay contexto/);
+    assert.strictEqual(await q.locator('#jugador .gb').count(), Math.min(10, g.ult.length), 'el gráfico de los últimos 10 sigue');
+    assert.ok(await q.locator('#jugador .hitc b').count() === 5, 'las tasas salen igual');
+    assert.strictEqual((await st(q)).foco, 'h-jugador');
+    await sinScrollHorizontal(q, 'Jugador sin historial (tg.json caído)'); await captura(q, 'm-jugador-tg-error');
+    // reintentar con el archivo disponible
+    estado = 0;
+    await q.click('#jugador [data-tg-reintentar]');
+    await q.waitForSelector('#jugador .contexto tbody tr');
+    assert.strictEqual(await q.locator('#jugador [data-tg-error]').count(), 0);
+    assert.deepStrictEqual(await q.$$eval('#jugador .gb', (b) => b.map((x) => x.querySelector('.gb-v').textContent)), U.filasVentana(g.tg, U.ventanaGrafico(g.tg)).map((r) => U.fL(r[0])));
+    assert.strictEqual(await q.evaluate(() => document.activeElement.id), 'h-j-graf', 'el botón desapareció: el foco pasa al título del gráfico');
+    assert.strictEqual(errs.filter((e) => !/Failed to load resource/.test(e)).length, 0, errs.join('\n'));
+    await q.close();
+  });
+
+  await paso('móvil: un hoy.json anterior (con «tg» adentro de cada grupo) funciona sin pedir tg.json', async () => {
+    const d = clon(); d.grupos.forEach((g) => { delete g.htg; const t = TG[gkey(g)]; if (t) g.tg = t; }); delete d.tg_hash;
+    const g = gConTg()[0], errs = []; let pedidos = 0;
+    const q = await nuevaPagina(movil, errs, 'móvil-hoy-anterior');
+    await q.route('**/data/hoy.json', (r) => r.fulfill({ json: d }));
+    await q.route('**/data/tg.json*', (r) => { pedidos++; return r.fulfill({ status: 404, body: 'no' }); });
+    await ir(q, '#/lineas'); await irAlJugador(q, g); await q.waitForSelector('#jugador .gb');
+    assert.strictEqual(await q.locator('#j-graf [aria-busy="true"]').count(), 0);
+    assert.strictEqual(await q.locator('#jugador .gb').count(), U.filasVentana(g.tg, U.ventanaGrafico(g.tg)).length);
+    assert.ok(await q.locator('#jugador .contexto tbody tr').count() > 0);
+    assert.strictEqual(pedidos, 0);
+    assert.deepStrictEqual(errs, []);
+    await q.close();
+  });
+
+  // ---------------------------------------------------------------------- v0.12: «Líneas cercanas» y «Probar otra línea» (página del jugador)
+  const LC_FILAS = '#j-lc .lc-lista:not(.lc-lista-prueba) .lc-fila';
+  const lcFila = (q, L) => q.locator(`${LC_FILAS}[data-lc-l="${L}"]`);
+  const textoTasa = (x) => [x.p == null ? '—' : U.fP(x.p), x.n ? x.k + '/' + x.n : (x.sin ? 'sin dato' : 'sin PJ')];
+  const lcLeer = (q, sel) => q.$$eval(sel + ' .lc-hits li', (l) => l.map((x) => [x.querySelector('b').textContent, x.querySelector('small').textContent]));
+  const lcTira = (q, sel) => q.$$eval(sel + ' .lc-tira li', (l) => l.map((x) => [x.classList.contains('ok') ? 'si' : x.classList.contains('ig') ? 'igual' : 'no', x.title, x.querySelector('.sr-only').textContent]));
+
+  await paso('móvil: líneas cercanas: aunque Betano publique una sola línea, 3 por debajo y 3 por encima con tasas L5/L10/L20/Temp, tira de 10 partidos y agregar solo con cuota', async () => {
+    const g = GRUPOS.find((x) => x.tg && U.filasTg(x.tg).length >= 20 && x.pasos.length === 1 && !x.per && !x.est && x.L >= 4) || GRUPOS.find((x) => x.tg && U.filasTg(x.tg).length >= 20 && x.pasos.length === 1);
+    assert.ok(g, 'hace falta un mercado con registro y una sola línea de Betano');
+    const q = await nuevaPagina(movil, errores, 'móvil-lc');
+    await ir(q, '#' + U.hrefJugador(g.id, g.m, g.per, null).slice(1)); await q.waitForSelector('#j-lc .lc-fila'); await esperar(q, 150);
+    const L0 = U.lineaInicial(g, null), esp = U.lineasCercanas(g, g.tg, { L: L0 });
+    assert.deepStrictEqual(await q.$$eval(LC_FILAS, (f) => f.map((x) => +x.dataset.lcL)), esp.filas.map((f) => f.L), 'las mismas líneas que la función pura');
+    assert.ok(esp.filas.length >= 4 && esp.filas.some((f) => f.L < L0) && esp.filas.some((f) => f.L > L0), 'hay líneas por debajo y por encima de la de Betano');
+    assert.strictEqual(await q.evaluate(() => document.querySelector('#j-linea > .jsel').nextElementSibling.id), 'j-lc', 'va debajo de la línea elegida');
+    assert.strictEqual(await q.textContent('#h-j-lc'), 'Líneas cercanas');
+    assert.match(await q.textContent('#j-lc .lc-ayuda'), /Solo historial: sin cuota no hay probabilidad del modelo/);
+    for (const f of esp.filas) {
+      const sel = `${LC_FILAS}[data-lc-l="${f.L}"]`;
+      assert.deepStrictEqual(await lcLeer(q, sel), U.VENTANAS.slice(0, 4).map((v) => textoTasa(f.tasas[v.id])), 'tasas de ' + f.L);
+      const tira = await lcTira(q, sel), ult = U.filasTg(g.tg).slice(-10);
+      assert.strictEqual(tira.length, 10);
+      assert.deepStrictEqual(tira.map((t) => t[0]), ult.map((r) => (r[0] > f.L ? 'si' : r[0] === f.L ? 'igual' : 'no')), 'tira de ' + f.L);
+      tira.forEach((t, i) => { assert.match(t[1], new RegExp((ult[i][0] > f.L ? '' : 'no ') + 'superó')); assert.strictEqual(t[1], t[2], 'title y texto para el lector coinciden'); assert.match(t[1], new RegExp(U.fL(ult[i][0]))); });
+      const txt = await lcFila(q, f.L).textContent();
+      if (f.cuota != null) {
+        assert.strictEqual(await lcFila(q, f.L).locator('.lc-add').count(), 1, 'con cuota: se puede agregar');
+        assert.match(txt, new RegExp(U.fC(f.cuota).replace('.', '\\.'))); assert.match(txt, /Modelo \d+%/);
+      } else {
+        assert.strictEqual(await lcFila(q, f.L).locator('.lc-add, button').count(), 0, 'sin cuota: no se puede agregar');
+        assert.match(txt, /Sin cuota/); assert.match(txt, /Solo historial · no se puede apostar: Betano no la publica/); assert.doesNotMatch(txt, /Modelo \d|ventaja/);
+      }
+    }
+    assert.strictEqual(await lcFila(q, L0).getAttribute('class').then((c) => /lc-elegida/.test(c)), true);
+    await sinScrollHorizontal(q, 'Líneas cercanas'); await captura(q, 'm-lineas-cercanas');
+    // agregar la línea con cuota a la combinada, con el foco en su lugar, y quitarla
+    const n0 = ((await ticketGuardado(q)) || { legs: [] }).legs.length;
+    await q.click(`${LC_FILAS}[data-lc-l="${L0}"] .lc-add`); await esperar(q, 200);
+    const t1 = await ticketGuardado(q);
+    assert.strictEqual(t1.legs.length, n0 + 1); assert.ok(t1.legs.some((l) => l.id === g.id && l.m === g.m && l.L === L0 && l.lado === 'mas'));
+    assert.match(await lcFila(q, L0).locator('.lc-add').textContent(), /En tu combinada/);
+    assert.match(await q.textContent('#jugador .jsel-add'), /En tu combinada/);
+    assert.strictEqual(await q.evaluate(() => document.activeElement.dataset.f), 'lc-add-' + L0, 'el foco se queda en el botón');
+    await q.click(`${LC_FILAS}[data-lc-l="${L0}"] .lc-add`); await esperar(q, 200);
+    assert.strictEqual(((await ticketGuardado(q)) || { legs: [] }).legs.length, n0);
+    await q.evaluate(() => localStorage.clear());
+    await q.close();
+  });
+
+  await paso('móvil: probar otra línea: coma o punto, Enter, validación con mensajes, sin cuota ni modelo y accesible', async () => {
+    const g = GRUPOS.find((x) => x.tg && U.filasTg(x.tg).length >= 20 && x.pasos.length >= 2 && !x.per && x.L >= 8);
+    const q = await nuevaPagina(movil, errores, 'móvil-lc-probar');
+    await ir(q, '#' + U.hrefJugador(g.id, g.m, g.per, null).slice(1)); await q.waitForSelector('#j-lc .lc-fila'); await esperar(q, 150);
+    assert.strictEqual(await q.textContent('label[for="lc-in"]'), 'Probar otra línea', 'el campo tiene su label');
+    assert.strictEqual(await q.getAttribute('#lc-in', 'inputmode'), 'decimal');
+    assert.strictEqual(await q.getAttribute('#lc-msg', 'role'), 'status');
+    const L = Math.floor(g.L) - 4 + 0.5, filaEsp = U.filaLinea(g, g.tg, L);
+    const coma = U.fL(L);                                                      // «12,5»
+    assert.ok(!g.pasos.some((s) => s.L === L), 'una línea que Betano no publica');
+    await q.fill('#lc-in', coma); await esperar(q, 60);                          // al instante, sin Enter
+    assert.strictEqual(await q.locator('#lc-prueba .lc-fila').count(), 1);
+    assert.deepStrictEqual(await lcLeer(q, '#lc-prueba'), U.VENTANAS.slice(0, 4).map((v) => textoTasa(filaEsp.tasas[v.id])));
+    assert.deepStrictEqual((await lcTira(q, '#lc-prueba')).map((t) => t[0]), filaEsp.tira.map((t) => t.res));
+    const txt = await q.textContent('#lc-prueba');
+    assert.match(txt, /Sin cuota/); assert.doesNotMatch(txt, /Modelo \d|ventaja/); assert.strictEqual(await q.locator('#lc-prueba button').count(), 0, 'sin cuota no se agrega');
+    assert.strictEqual(await q.textContent('#lc-msg'), '', 'sin Enter no se anuncia nada');
+    // punto decimal + Enter: anuncia el resultado
+    await q.fill('#lc-in', String(L)); await q.press('#lc-in', 'Enter'); await esperar(q, 60);
+    assert.match(await q.textContent('#lc-msg'), new RegExp('^Más de ' + coma + ': superó ' + filaEsp.superoUlt.k + ' de ' + filaEsp.superoUlt.n));
+    assert.strictEqual(await q.getAttribute('#lc-in', 'aria-invalid'), 'false');
+    assert.strictEqual(await q.evaluate(() => document.activeElement.id), 'lc-in', 'el foco no se mueve');
+    // una línea que sí tiene cuota: se muestra la cuota y se puede agregar
+    const conCuota = g.pasos[0];
+    await q.fill('#lc-in', U.fL(conCuota.L)); await q.press('#lc-in', 'Enter'); await esperar(q, 60);
+    assert.match(await q.textContent('#lc-prueba'), new RegExp(U.fC(conCuota.cu).replace('.', '\\.'))); assert.strictEqual(await q.locator('#lc-prueba .lc-add').count(), 1);
+    // inválidas: mensaje claro, aria-invalid y sin resultado
+    const malas = [['abc', /No entiendo esa línea/], ['0', /mayor que 0/], ['-3', /mayor que 0/], ['12,25', /un decimal/], ['', /Escribí una línea/]];
+    for (const [v, re] of malas) {
+      await q.fill('#lc-in', v); await q.press('#lc-in', 'Enter'); await esperar(q, 60);
+      assert.match(await q.textContent('#lc-msg'), re, 'mensaje para «' + v + '»');
+      assert.strictEqual(await q.getAttribute('#lc-in', 'aria-invalid'), 'true'); assert.strictEqual(await q.locator('#lc-prueba .lc-fila').count(), 0);
+    }
+    // borrar el campo quita el resultado; el botón «Ver» también aplica; la línea probada sobrevive a repintar (agregar otra línea)
+    await q.fill('#lc-in', '9.5'); await q.click('#j-lc [type="submit"]'); await esperar(q, 60);
+    assert.strictEqual(await q.locator('#lc-prueba .lc-fila').count(), 1);
+    await q.click(`${LC_FILAS}[data-lc-l="${g.L}"] .lc-add`); await esperar(q, 200);
+    assert.strictEqual(await q.inputValue('#lc-in'), '9.5', 'el campo se conserva al repintar');
+    assert.strictEqual(await q.locator('#lc-prueba .lc-fila').count(), 1);
+    await q.fill('#lc-in', ''); await esperar(q, 60);
+    assert.strictEqual(await q.locator('#lc-prueba .lc-fila').count(), 0);
+    // objetivos táctiles de 44 px y sin desborde
+    const alto = await q.evaluate(() => ['#lc-in', '#j-lc [type="submit"]', `${'#j-lc .lc-lista .lc-add'}`].map((s) => document.querySelector(s).getBoundingClientRect().height));
+    alto.forEach((h) => assert.ok(h >= 43.5, 'objetivo táctil de 44 px: ' + h));
+    await q.fill('#lc-in', '12,5'); await q.press('#lc-in', 'Enter'); await esperar(q, 60);
+    await sinScrollHorizontal(q, 'Probar otra línea'); await captura(q, 'm-probar-linea');
+    await q.evaluate(() => localStorage.clear());
+    // otro mercado: el campo se vacía
+    const g2 = porJugador(g.id).find((x) => gkey(x) !== gkey(g));
+    if (g2) { await q.click(`#jugador .jtab[data-mk="${gkey(g2)}"]`); await esperar(q, 150); assert.strictEqual(await q.inputValue('#lc-in'), ''); assert.strictEqual(await q.locator('#lc-prueba .lc-fila').count(), 0); }
+    await q.close();
+  });
+
+  await paso('móvil: líneas cercanas en un mercado sin registro (solo últimos 10): lo que hay y el aviso; 320 px sin desborde', async () => {
+    const g = GRUPOS.find((x) => !x.tg && x.pasos.length >= 1 && x.ult.length === 10 && !x.per && x.L >= 2);
+    const ang = await browser.newContext({ viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true, locale: 'es-AR' }); await rutasBase(ang);
+    const q = await nuevaPagina(ang, errores, 'móvil-320-lc');
+    await ir(q, '#' + U.hrefJugador(g.id, g.m, g.per, null).slice(1)); await q.waitForSelector('#j-lc .lc-fila'); await esperar(q, 150);
+    const esp = U.lineasCercanas(g, null, { L: U.lineaInicial(g, null) });
+    assert.strictEqual(esp.fuente, 'ult');
+    assert.match(await q.textContent('#j-lc .lc-aviso'), /solo guarda los últimos 10 partidos/);
+    for (const f of esp.filas) {
+      const sel = `${LC_FILAS}[data-lc-l="${f.L}"]`;
+      assert.deepStrictEqual(await lcLeer(q, sel), U.VENTANAS.slice(0, 4).map((v) => textoTasa(f.tasas[v.id])), 'tasas de ' + f.L);
+      assert.strictEqual((await lcTira(q, sel)).length, 10);
+    }
+    assert.ok((await q.locator('#j-lc .lc-hit-n, #j-lc .lc-hits small').allTextContents()).some((t) => /sin dato/.test(t)), 'las líneas sin cuota no inventan L20 ni Temp');
+    await q.fill('#lc-in', '3,5'); await q.press('#lc-in', 'Enter'); await esperar(q, 60);
+    assert.strictEqual(await q.locator('#lc-prueba .lc-fila').count(), 1);
+    await sinScrollHorizontal320(q, 'Líneas cercanas a 320 px'); await captura(q, 's-lineas-cercanas-320');
+    await ang.close();
+  });
+
+  await paso('móvil: líneas cercanas mientras baja tg.json (carga) y si falla (aviso + Reintentar)', async () => {
+    if (!conLateral) return console.log('      (se omite: hoy.json sin tg_hash)');
+    const g = gConTg().find((x) => x.pasos.length >= 1), errs = []; let estado = 0, liberar; const puerta = new Promise((ok) => { liberar = ok; });
+    const q = await nuevaPagina(movil, errs, 'móvil-lc-tg');
+    await q.route('**/data/tg.json*', async (r) => { if (estado) return r.fulfill({ status: estado, body: 'no' }); await puerta; await r.continue(); });
+    await ir(q, '#/lineas'); await irAlJugador(q, g);
+    await q.waitForSelector('#j-lc [aria-busy="true"]');
+    assert.match(await q.textContent('#j-lc [aria-busy="true"]'), /Cargando las líneas cercanas/);
+    assert.strictEqual(await q.locator('#j-lc .lc-fila').count(), 0);
+    liberar(); await q.waitForSelector('#j-lc .lc-fila');
+    assert.strictEqual(await q.locator('#j-lc [aria-busy="true"]').count(), 0);
+    assert.strictEqual((await lcTira(q, `${LC_FILAS}[data-lc-l="${U.lineaInicial(g, null)}"]`)).length, 10);
+    // falla: otro jugador con el archivo caído (no hay caché en memoria si el primer pedido falló)
+    estado = 404;
+    const q2 = await nuevaPagina(movil, errs, 'móvil-lc-tg-falla');
+    await q2.route('**/data/tg.json*', (r) => (estado ? r.fulfill({ status: estado, body: 'no' }) : r.continue()));
+    await ir(q2, '#/lineas'); await irAlJugador(q2, g);
+    await q2.waitForSelector('#j-lc .lc-aviso-error', { timeout: 8000 });
+    assert.match(await q2.textContent('#j-lc .lc-aviso-error'), /No pude cargar el historial partido a partido \(no está data\/tg\.json\)/);
+    assert.ok(await q2.locator('#j-lc .lc-fila').count() >= 4, 'sigue mostrando lo que hay (últimos 10)');
+    assert.match(await q2.textContent('#j-lc p.lc-aviso'), /últimos 10 partidos/);
+    await sinScrollHorizontal(q2, 'Líneas cercanas con tg.json caído'); await captura(q2, 'm-lineas-cercanas-error');
+    estado = 0;
+    await q2.click('#j-lc [data-tg-reintentar]');
+    await q2.waitForFunction(() => !document.querySelector('#j-lc .lc-aviso-error') && document.querySelector('#j-lc .lc-fila'));
+    assert.strictEqual(await q2.evaluate(() => document.activeElement.id), 'h-j-graf', 'el botón desapareció: el foco pasa al título del gráfico');
+    assert.strictEqual(errs.filter((x) => !/Failed to load resource/.test(x)).length, 0, errs.join('\n'));
+    await q.close(); await q2.close();
+  });
+
   await paso('móvil: cuota «1,85» y apuesta «1500,5» con coma decimal', async () => {
     await ir(p, '#/lineas');
     // dos filas cuya cuota de Betano no sea justo 1,85 (si no, escribir «1,85» no sería una edición)
@@ -697,7 +957,7 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     await q.route('**/data/hoy.json', (r) => r.fulfill({ json: d }));
     await ir(q);
     assert.strictEqual(await q.evaluate(() => window.__xss), undefined);
-    assert.strictEqual(await q.locator('#partidos img').count(), 0);
+    assert.strictEqual(await q.locator('#partidos img:not(.logo-eq)').count(), 0);
     const tags = await q.$$eval('.partido .p-datos .tag:first-child', (e) => e.map((x) => x.textContent));
     assert.ok(/^Spread /.test(tags[1]) && !/^\s*−/.test(tags[1]), tags[1]);
     assert.strictEqual(tags[2], "Pick'em");
@@ -1348,7 +1608,7 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     await q.waitForFunction(() => [...document.querySelectorAll('#lineas .linea')].filter((r) => !r.closest('.jug-resto')).slice(0, 3).every((r) => r.querySelector('.foto-ini')));
     const r = await q.$$eval(LID, (rs) => rs.slice(0, 3).map((x) => {
       const f = x.querySelector('.foto-ini'), cs = getComputedStyle(f), b = f.getBoundingClientRect();
-      return { nombre: x.querySelector('.nombre').textContent, ini: f.textContent, radio: cs.borderRadius, w: Math.round(b.width), h: Math.round(b.height), img: x.querySelectorAll('img').length, oculto: f.getAttribute('aria-hidden') };
+      return { nombre: x.querySelector('.nombre').textContent, ini: f.textContent, radio: cs.borderRadius, w: Math.round(b.width), h: Math.round(b.height), img: x.querySelectorAll('img:not(.logo-eq)').length, oculto: f.getAttribute('aria-hidden') };
     }));
     r.forEach((x) => {
       assert.strictEqual(x.ini, U.iniciales(x.nombre)); assert.strictEqual(x.img, 0, 'sin <img> roto');
@@ -1356,12 +1616,100 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     });
     // al repintar la fila (sumarla a la combinada) no vuelve a pedir la foto: directamente las iniciales
     await q.click('#lineas .linea >> visible=true >> nth=0 >> .col-acc .add'); await esperar(q);
-    assert.strictEqual(await q.locator('#lineas .linea >> visible=true >> nth=0 >> img').count(), 0);
+    assert.strictEqual(await q.locator('#lineas .linea >> visible=true >> nth=0 >> img:not(.logo-eq)').count(), 0);
     // y en la página del jugador, la foto grande también son las iniciales
     await q.click('#lineas .linea >> visible=true >> nth=0 >> .nombre'); await esperar(q, 200);
     assert.strictEqual(await q.locator('#jugador .jcab .foto-ini').count(), 1);
     await q.goBack(); await esperar(q, 200);
     await q.locator('#lineas .linea >> visible=true >> nth=0 >> .col-jug').screenshot({ path: SHOTS ? path.join(SHOTS, 'm-foto-iniciales.png') : path.join(require('node:os').tmpdir(), 'nba-foto.png') });
+    assert.deepStrictEqual(propios, []);
+    await ctx.close();
+  });
+
+  // ====================================================================== v0.12: logos de equipos
+  await paso('móvil: logos de equipos junto al código en Partidos, top 3, Líneas, Mi combinada, Sugeridas y jugador (sin mover las filas ni desbordar)', async () => {
+    const q = await nuevaPagina(movil, errores, 'móvil-logos');
+    await ir(q); await q.evaluate(() => localStorage.clear());
+    const urlOk = (src, cod) => src === 'https://cdn.nba.com/logos/nba/' + U.idEquipo(cod) + '/global/D/logo.svg';
+    const compartidos = async (sel) => q.$$eval(sel, (ims) => ims.map((i) => ({ w: i.getAttribute('width'), h: i.getAttribute('height'), lazy: i.getAttribute('loading'), dec: i.getAttribute('decoding'), ref: i.getAttribute('referrerpolicy'), alt: i.getAttribute('alt'), ok: i.complete && i.naturalWidth > 0 })));
+    // Partidos: un logo por equipo, con el id de la NBA de su código
+    await ir(q, '#/partidos');
+    const ps = await q.$$eval('#partidos .partido', (cs) => cs.map((c) => ({ gid: c.dataset.gid, logos: [...c.querySelectorAll('.p-equipos .logo-eq')].map((i) => i.getAttribute('src')), cods: [...c.querySelectorAll('.p-eq')].map((e) => e.textContent.trim().match(/[A-Z]{2,4}/)[0]) })));
+    assert.strictEqual(ps.length, DATOS.partidos.length);
+    ps.forEach((x) => { assert.strictEqual(x.logos.length, 2, x.gid); x.cods.forEach((c, i) => assert.ok(urlOk(x.logos[i], c), x.gid + ' ' + c + ' ' + x.logos[i])); });
+    const lp = await compartidos('#partidos .logo-eq');
+    lp.forEach((l) => { assert.deepStrictEqual([l.w, l.h, l.lazy, l.dec, l.ref, l.alt], ['20', '20', 'lazy', 'async', 'no-referrer', '']); });
+    // las imágenes son perezosas: se cargan las que están cerca de la pantalla (la primera tarjeta)
+    await q.locator('#partidos .partido').first().scrollIntoViewIfNeeded();
+    await q.waitForFunction(() => [...document.querySelectorAll('#partidos .partido:first-child .logo-eq')].every((i) => i.complete && i.naturalWidth > 0));
+    await sinScrollHorizontal(q, 'Partidos con logos');
+    // top 3 de la franja: no hay código a la vista, así que el alt es el nombre del equipo
+    const top = await q.$$eval('#franja-top .ft-txt .logo-eq', (ims) => ims.map((i) => i.getAttribute('alt')));
+    assert.ok(top.length >= 1 && top.every((a) => a.length > 5), 'top 3: ' + top);
+    await q.locator('#partidos .partido').first().scrollIntoViewIfNeeded(); await captura(q, 'm-logos-partidos');
+    // Líneas: en la fila, equipo y rival; la altura de la fila no cambia por los logos
+    await ir(q, '#/lineas');
+    const f = await q.evaluate((sel) => {
+      const r = document.querySelector(sel), alto = () => Math.round(r.getBoundingClientRect().height), con = alto();
+      const logos = [...r.querySelectorAll('.jug-cab .logo-eq')].map((i) => ({ src: i.getAttribute('src'), alt: i.getAttribute('alt'), w: i.getAttribute('width') }));
+      const st = document.createElement('style'); st.textContent = '.logo-eq{display:none!important}'; document.head.appendChild(st);
+      const sin = alto(); st.remove();
+      return { con, sin, logos, eq: r.dataset.k };
+    }, LID);
+    assert.strictEqual(f.logos.length, 2, 'equipo y rival: ' + JSON.stringify(f.logos));
+    assert.ok(f.logos.every((l) => l.alt === '' && l.w === '16'));
+    assert.ok(Math.abs(f.con - f.sin) <= 1, 'los logos no cambian la altura de la fila: ' + f.con + ' vs ' + f.sin);
+    const g0 = GRUPOS.find((x) => gkey(x) === f.eq);
+    assert.ok(urlOk(f.logos[0].src, g0.eq) && urlOk(f.logos[1].src, g0.riv), f.eq + ' ' + JSON.stringify(f.logos));
+    await sinScrollHorizontal(q, 'Líneas con logos');
+    // Mi combinada (la tarjeta única): sumo una pata y la veo en la pestaña
+    await q.click(LID + ' >> visible=true >> nth=0 >> .col-acc .add'); await esperar(q);
+    await ir(q, '#/combinada');
+    const tk = await q.$$eval('#ticket-cuerpo .cx-pata .cx-quien .logo-eq', (ims) => ims.map((i) => i.getAttribute('src')));
+    assert.strictEqual(tk.length, 2); assert.ok(urlOk(tk[0], g0.eq) && urlOk(tk[1], g0.riv));
+    await sinScrollHorizontal(q, 'Mi combinada con logos');
+    // Sugeridas (misma tarjeta)
+    await ir(q, '#/sugeridas');
+    assert.ok(await q.locator('#sug-dia .cx .cx-quien .logo-eq').count() >= 2, 'logos en las sugeridas');
+    await sinScrollHorizontal(q, 'Sugeridas con logos');
+    // Página del jugador: equipo y rival
+    await ir(q, '#/jugador/' + g0.id + '?m=' + g0.m);
+    await q.waitForSelector('#jugador .jcab-eq .logo-eq');
+    assert.ok(urlOk(await q.getAttribute('#jugador .jcab-eq .logo-eq', 'src'), g0.eq));
+    assert.ok(urlOk(await q.getAttribute('#jugador .jcab-partido .logo-eq', 'src'), g0.riv));
+    assert.strictEqual(await q.getAttribute('#jugador .jcab-eq .logo-eq', 'alt'), '');
+    await sinScrollHorizontal(q, 'Jugador con logos');
+    await captura(q, 'm-logos-jugador');
+    await q.evaluate(() => localStorage.clear()); await q.close();
+  });
+  await paso('móvil: si el logo no carga (404), el <img> desaparece y queda solo el código, sin ícono roto ni pedirlo de nuevo', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, locale: 'es-AR' });
+    await rutasBase(ctx, 'png', '404');
+    const propios = [];
+    let pedidos = 0;
+    await ctx.route(LOGOS, (r) => { pedidos++; r.fulfill({ status: 404, contentType: 'text/plain', body: 'no' }); });
+    const q = await ctx.newPage();
+    q.on('pageerror', (e) => errores.push('móvil-sin-logo pageerror: ' + e.message));
+    q.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) propios.push(m.text()); });
+    await ir(q, '#/partidos');
+    const n = await q.locator('#partidos .partido').count();
+    for (let i = 0; i < n; i++) {        // los logos son perezosos: se piden al acercarse a la pantalla, así que se recorren todas las tarjetas
+      const c = q.locator('#partidos .partido').nth(i); await c.scrollIntoViewIfNeeded();
+      await q.waitForFunction((k) => !document.querySelectorAll('#partidos .partido')[k].querySelector('.logo-eq'), i);
+    }
+    const txt = await q.$$eval('#partidos .p-equipos', (es) => es.map((e) => e.textContent.replace(/\s+/g, ' ').trim()));
+    DATOS.partidos.forEach((p, i) => { assert.ok(txt[i].includes(p.visita) && txt[i].includes(p.local), txt[i]); });
+    await sinScrollHorizontal(q, 'Partidos sin logos');
+    // Líneas (se pintó antes de que fallaran los logos: al mostrarse los pide una vez, falla y desaparece)
+    await q.evaluate(() => { location.hash = '#/lineas'; });
+    await q.waitForFunction(() => document.querySelectorAll('#lineas .linea .jug-cab').length > 0 && ![...document.querySelectorAll('#lineas .linea')].some((r) => r.offsetParent && r.querySelector('.logo-eq')));
+    await q.waitForFunction(() => !document.querySelector('#lineas .linea:not(.jug-resto .linea) .logo-eq'));
+    const antes = pedidos;
+    // al repintar la fila (sumarla a la combinada) los equipos que ya fallaron no se piden de nuevo: directamente el código
+    await q.click('#lineas .linea >> visible=true >> nth=0 >> .col-acc .add'); await esperar(q, 400);
+    assert.strictEqual(await q.locator('#lineas .linea >> visible=true >> nth=0 >> .logo-eq').count(), 0, 'sin <img> de logo roto');
+    assert.strictEqual(pedidos, antes, 'los logos que ya fallaron no se vuelven a pedir');
+    assert.match(await q.textContent('#lineas .linea >> visible=true >> nth=0 >> .jug-cab'), /\b[A-Z]{2,4} (vs|@) [A-Z]{2,4}\b/, 'queda el código del equipo');
     assert.deepStrictEqual(propios, []);
     await ctx.close();
   });
@@ -1753,6 +2101,216 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     await c.close();
   });
 
+  // ====================================================================== M: «Mis filtros» (Líneas) e historial por jugador
+  const CL_FILTROS = 'nba_semaforo_filtros_v1';
+  // contexto propio: el reloj simulado de pasos anteriores (page.clock vale para todo el contexto) haría que los datos de «hoy» figuren viejos
+  const movilM = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, locale: 'es-AR' });
+  await rutasBase(movilM);
+  const filtrosGuardados = (p) => p.evaluate((k) => JSON.parse(localStorage.getItem(k) || 'null'), CL_FILTROS);
+  const paginaLimpia = async (etiqueta, hash) => {             // el contexto comparte localStorage con los pasos anteriores: se parte de cero
+    const q = await paginaFresca(movilM, etiqueta, 8);
+    await q.evaluate(() => localStorage.clear()); await ir(q, hash);
+    return q;
+  };
+  const guardarFiltroUI = async (p, nombre) => {                      // «Guardar filtros» → nombre → Enter
+    if (!(await p.isVisible('#mf-form'))) await p.click('#mf-guardar');
+    await p.fill('#mf-nombre', nombre); await p.press('#mf-nombre', 'Enter'); await esperar(p, 80);
+  };
+  const controlesLineas = (p) => p.evaluate(() => ({
+    prob: document.querySelector('#f-prob').value, grupo: (document.querySelector('#f-grupo [aria-pressed="true"]') || {}).dataset.g,
+    colores: [...document.querySelectorAll('#f-color [aria-pressed="true"]')].map((b) => b.dataset.c), mercado: document.querySelector('#f-mercado').value,
+    completo: document.querySelector('#f-completo').checked, bajas: document.querySelector('#f-ocultar-bajas').checked,
+    orden: document.querySelector('#f-orden').value, acierto: document.querySelector('#f-acierto').value, acTxt: document.querySelector('#f-acierto-txt').textContent,
+    q: document.querySelector('#f-q').value, partido: document.querySelector('#f-partido').value, hash: location.hash,
+    contador: document.querySelector('#contador').textContent, n: document.querySelector('#mas-filtros-n').textContent,
+  }));
+  const chipsFiltros = (p) => p.$$eval('#mis-filtros [data-mf-aplicar]', (b) => b.map((x) => [x.textContent, x.getAttribute('aria-pressed')]));
+
+  await paso('móvil (M): «Mis filtros»: guardar, recargar, aplicar con un toque, actualizar, renombrar, borrar y deshacer (sin subir la primera fila)', async () => {
+    const q = await paginaLimpia('móvil-mis-filtros', '#/lineas');
+    // la primera fila de datos no sube: «Mis filtros» está dentro de «Más filtros» (plegado en el celular)
+    const fila = await q.evaluate(() => document.querySelector('#lineas .linea').getBoundingClientRect().top - (() => { const n = document.querySelector('#real-semaforo'); return n && !n.hidden ? n.getBoundingClientRect().height + 6 : 0; })());
+    assert.ok(fila < 360, 'primera fila de datos en ' + Math.round(fila) + ' px');
+    assert.strictEqual(await q.isVisible('#mis-filtros'), false, 'plegado con «Más filtros»');
+    await q.click('#mas-filtros summary');
+    assert.match(await q.textContent('#mis-filtros'), /Todavía no guardaste ninguno/);
+    assert.strictEqual(await q.getAttribute('#mis-filtros', 'role'), 'group');
+    // armar una combinación: partido (no se guarda), 70 %, solo puntos, sin dudosos, modelo completo, orden Modelo, acierto de la temporada
+    await selMas(q, '#f-partido', DATOS.partidos[0].gid); await selMas(q, '#f-prob', '0.70');
+    await q.click('#f-grupo [data-g="pts"]'); await q.check('#f-ocultar-bajas'); await q.check('#f-completo');
+    await q.selectOption('#f-orden', 'p'); await q.selectOption('#f-acierto', 't'); await q.fill('#f-q', 'a'); await esperar(q, 300);
+    const armado = await controlesLineas(q);
+    // vacío: pide el nombre y vuelve al campo
+    await q.click('#mf-guardar'); assert.strictEqual(await q.evaluate(() => document.activeElement.id), 'mf-nombre', 'el foco va al nombre');
+    assert.strictEqual(await q.getAttribute('#mf-guardar', 'aria-expanded'), 'true');
+    await q.press('#mf-nombre', 'Enter'); await esperar(q, 80);
+    assert.match(await q.textContent('#mf-error'), /Escribí un nombre/); assert.strictEqual(await q.getAttribute('#mf-nombre', 'aria-invalid'), 'true');
+    await q.fill('#mf-nombre', 'Puntos 70'); await q.press('#mf-nombre', 'Enter'); await esperar(q, 100);
+    assert.deepStrictEqual(await chipsFiltros(q), [['Puntos 70', 'true']]);
+    assert.strictEqual(await q.evaluate(() => document.activeElement.dataset.mfAplicar), 'f1', 'el foco queda en el filtro guardado');
+    assert.match(await q.textContent('#anuncio'), /Guardé «Puntos 70»/);
+    const g1 = await filtrosGuardados(q);
+    assert.deepStrictEqual(g1, { v: 1, filtros: [{ id: 'f1', nombre: 'Puntos 70', f: { minP: 0.7, colores: ['verde', 'amarillo'], grupo: 'pts', mercado: '', soloCompleto: true, ocultarBajas: true, orden: 'p', acierto: 't' } }] });
+    assert.ok(!JSON.stringify(g1).includes(DATOS.partidos[0].gid) && !/partido|"q"/.test(JSON.stringify(g1)), 'ni el partido ni la búsqueda se guardan');
+    await captura(q, 'm-mis-filtros');
+    await sinScrollHorizontal(q, 'Mis filtros');
+    // recarga limpia: todo vuelve a los valores de arranque y el filtro sigue ahí; un toque lo aplica
+    await ir(q, '#/lineas'); await q.click('#mas-filtros summary');
+    const base = await controlesLineas(q);
+    assert.deepStrictEqual([base.prob, base.grupo, base.completo, base.bajas, base.orden, base.acierto], ['0.60', 'principales', false, false, 'edge', 't']);   // la columna de acierto ya se recordaba entre visitas (no es de «Mis filtros»)
+    assert.deepStrictEqual(await chipsFiltros(q), [['Puntos 70', 'false']]);
+    await selMas(q, '#f-partido', DATOS.partidos[1].gid); await q.selectOption('#f-acierto', 'l5'); await esperar(q);
+    await q.click('#mis-filtros [data-mf-aplicar="f1"]'); await esperar(q, 250);
+    const ap = await controlesLineas(q);
+    assert.deepStrictEqual([ap.prob, ap.grupo, ap.colores, ap.completo, ap.bajas, ap.orden, ap.acierto, ap.acTxt], [armado.prob, armado.grupo, armado.colores, true, true, 'p', 't', 'Temp']);
+    assert.strictEqual(ap.partido, DATOS.partidos[1].gid, 'el partido elegido no se toca');
+    assert.ok(ap.hash.includes(encodeURIComponent(DATOS.partidos[1].gid)), 'la URL conserva el partido: ' + ap.hash);
+    assert.match(ap.n, /\(\d+ activos?\)/);
+    assert.deepStrictEqual(await chipsFiltros(q), [['Puntos 70', 'true']]);
+    assert.match(await q.textContent('#anuncio'), /Apliqué «Puntos 70»/);
+    assert.strictEqual(await q.evaluate(() => document.querySelector('#f-acierto-txt').textContent), 'Temp');
+    assert.strictEqual(await q.evaluate((k) => localStorage.getItem(k), CL_ACIERTO), JSON.stringify('t'), 'la columna de acierto también queda como en cualquier cambio');
+    // el contador coincide con aplicar a mano los mismos controles (partido incluido)
+    const filas = await q.locator(LID).count();
+    await q.selectOption('#f-orden', 'edge'); await esperar(q, 100);
+    assert.deepStrictEqual(await chipsFiltros(q), [['Puntos 70', 'false']], 'tocar un control deja de marcar el filtro');
+    assert.strictEqual(await q.locator(LID).count(), filas);
+    await q.click('#mis-filtros [data-mf-aplicar="f1"]'); await esperar(q, 200);
+    assert.strictEqual((await controlesLineas(q)).orden, 'p');
+    // «Limpiar filtros» y un filtro guardado conviven
+    await q.fill('#f-q', 'zzzzzz'); await esperar(q, 400);
+    await q.click('#lineas [data-limpiar]'); await esperar(q, 300);
+    assert.strictEqual((await controlesLineas(q)).prob, '0.60');
+    // actualizar: mismo nombre (sin distinguir mayúsculas) con otros criterios
+    await q.selectOption('#f-prob', '0.75'); await esperar(q, 100);
+    await guardarFiltroUI(q, 'puntos 70');
+    assert.deepStrictEqual((await filtrosGuardados(q)).filtros.map((x) => [x.nombre, x.f.minP]), [['puntos 70', 0.75]]);
+    assert.match(await q.textContent('#anuncio'), /Actualicé/);
+    // un segundo filtro y renombrar (el nombre repetido da error)
+    await q.click('#f-color [data-c="rojo"]'); await guardarFiltroUI(q, 'Con rojos');
+    assert.strictEqual((await chipsFiltros(q)).length, 2);
+    await q.click('#mf-editar'); assert.strictEqual(await q.getAttribute('#mf-editar', 'aria-pressed'), 'true');
+    assert.match(await q.getAttribute('[data-mf-renombrar="f2"]', 'aria-label'), /Renombrar «Con rojos»/);
+    await q.click('[data-mf-renombrar="f2"]'); assert.strictEqual(await q.inputValue('#mf-nombre'), 'Con rojos');
+    await q.fill('#mf-nombre', 'PUNTOS 70'); await q.press('#mf-nombre', 'Enter'); await esperar(q, 80);
+    assert.match(await q.textContent('#mf-error'), /Ya tenés otro filtro con ese nombre/);
+    await q.fill('#mf-nombre', 'Todo con rojos'); await q.press('#mf-nombre', 'Enter'); await esperar(q, 100);
+    assert.deepStrictEqual((await chipsFiltros(q)).map((c) => c[0]), ['puntos 70', 'Todo con rojos']);
+    assert.strictEqual((await filtrosGuardados(q)).filtros[1].id, 'f2');
+    // Escape cierra el formulario sin guardar
+    await q.click('#mf-guardar'); await q.fill('#mf-nombre', 'no'); await q.press('#mf-nombre', 'Escape'); await esperar(q, 60);
+    assert.strictEqual(await q.isVisible('#mf-form'), false); assert.strictEqual((await chipsFiltros(q)).length, 2);
+    // borrar (sin diálogo) con «Deshacer»
+    await q.click('[data-mf-borrar="f1"]'); await esperar(q, 100);
+    assert.deepStrictEqual((await chipsFiltros(q)).map((c) => c[0]), ['Todo con rojos']);
+    assert.match(await q.textContent('#toast'), /Borré «puntos 70»/);
+    await q.click('#toast .toast-btn'); await esperar(q, 100);
+    assert.deepStrictEqual((await chipsFiltros(q)).map((c) => c[0]), ['puntos 70', 'Todo con rojos'], 'vuelve en su lugar');
+    assert.deepStrictEqual((await filtrosGuardados(q)).filtros.map((x) => x.id), ['f1', 'f2']);
+    // borrar todos
+    await q.click('[data-mf-borrar="f1"]'); await q.click('[data-mf-borrar="f2"]'); await esperar(q, 100);
+    assert.match(await q.textContent('#mis-filtros'), /Todavía no guardaste ninguno/);
+    assert.strictEqual(await q.isVisible('#mf-editar'), false);
+    assert.deepStrictEqual((await filtrosGuardados(q)).filtros, []);
+    await q.close();
+  });
+
+  await paso('móvil (M): «Mis filtros»: tope de 8, avisa si no se puede guardar, y localStorage corrupto no rompe la página', async () => {
+    const q = await paginaLimpia('móvil-mis-filtros-2', '#/lineas'); await q.click('#mas-filtros summary');
+    for (let i = 1; i <= 8; i++) await guardarFiltroUI(q, 'Filtro ' + i);
+    assert.strictEqual((await chipsFiltros(q)).length, 8);
+    await q.click('#mf-guardar'); await q.fill('#mf-nombre', 'El noveno'); await q.press('#mf-nombre', 'Enter'); await esperar(q, 80);
+    assert.match(await q.textContent('#mf-error'), /Ya tenés 8 filtros guardados/);
+    assert.strictEqual((await chipsFiltros(q)).length, 8);
+    await q.press('#mf-nombre', 'Escape');
+    // el almacenamiento falla: se avisa, y el filtro queda hasta recargar
+    await q.evaluate(() => { const s = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (k === 'nba_semaforo_filtros_v1') throw new Error('QuotaExceededError'); return s.call(this, k, v); }; });
+    await q.click('#mf-editar'); await q.click('[data-mf-borrar="f8"]'); await esperar(q, 100);
+    assert.match(await q.textContent('#mf-msg'), /no pude actualizar lo guardado/);
+    await q.click('#toast .toast-x').catch(() => {});
+    await guardarFiltroUI(q, 'Sin espacio');
+    assert.match(await q.textContent('#mf-msg'), /no pude guardarlo en este navegador/);
+    assert.ok((await chipsFiltros(q)).some((c) => c[0] === 'Sin espacio'), 'igual se puede usar hasta recargar');
+    await q.close();
+    // corrupto: nunca rompe la página ni pinta filtros inventados
+    const casos = ['no es json', '{"v":1,"filtros":[{"id":"f1","nombre":"X","f":{"minP":9}},null,3,{"id":"<img>","nombre":"Y","f":{}}]}', '[1,2]', '{"v":2,"filtros":[]}', '"texto"', '{"v":1,"filtros":"x"}'];
+    for (const t of casos) {
+      const r = await paginaLimpia('móvil-mis-filtros-corrupto', '#/lineas');
+      await r.evaluate(([k, v]) => localStorage.setItem(k, v), [CL_FILTROS, t]);
+      await ir(r, '#/lineas');
+      const s = await st(r);
+      assert.ok(s.filas > 0, 'la lista se pinta con ' + t);
+      assert.strictEqual(await r.isHidden('#aviso'), true);
+      await r.click('#mas-filtros summary');
+      assert.match(await r.textContent('#mis-filtros'), /Todavía no guardaste ninguno/);
+      await guardarFiltroUI(r, 'Ya anda');
+      assert.deepStrictEqual((await chipsFiltros(r)).map((c) => c[0]), ['Ya anda'], 'se puede guardar después de un valor corrupto');
+      await r.evaluate(() => localStorage.clear()); await r.close();
+    }
+  });
+
+  await paso('móvil (M): un filtro guardado con un mercado que hoy no existe se aplica sin ese criterio y lo avisa', async () => {
+    const q = await paginaLimpia('móvil-mis-filtros-mercado', '#/lineas');
+    const f = { minP: 0.65, colores: ['verde'], grupo: 'todos', mercado: 'zz_nada', soloCompleto: false, ocultarBajas: false, orden: 'hit', acierto: 'u50' };
+    await q.evaluate(([k, v]) => localStorage.setItem(k, v), [CL_FILTROS, JSON.stringify({ v: 1, filtros: [{ id: 'f1', nombre: 'Viejo', f }] })]);
+    await ir(q, '#/lineas'); await q.click('#mas-filtros summary');
+    await q.click('[data-mf-aplicar="f1"]'); await esperar(q, 250);
+    const c = await controlesLineas(q);
+    assert.deepStrictEqual([c.prob, c.grupo, c.colores, c.mercado, c.orden, c.acierto], ['0.65', 'todos', ['verde'], '', 'hit', 'u50']);
+    assert.match(await q.textContent('#mf-msg'), /El mercado guardado no está en los datos de hoy/);
+    await q.evaluate(() => localStorage.clear()); await q.close();
+  });
+
+  await paso('móvil (M): «Tus apuestas con este jugador» en la página del jugador: patas, resultado de cada una, resumen y muestra chica', async () => {
+    const j = GRUPOS.find((g) => g.m === 'pts' && !g.per), otro = GRUPOS.find((g) => g.id !== j.id && g.m === 'pts' && !g.per);
+    const hoyET = datosFrescos().fecha, DIA = '2026-11-12';
+    const pata = (g, L, extra = {}) => Object.assign({ id: g.id, j: g.j, m: 'pts', mn: 'Puntos', L, lado: 'mas', gid: g.gid, eq: g.eq, riv: g.riv, cu: 1.8, p: 0.7, c: 'verde' }, extra);
+    const ap = (id, fecha, legs, creada) => ({ id, creada: creada || fecha + 'T12:00:00Z', fecha, casa: 'Betano', monto: 1000, cuota: 2.5, manual: null, legs });
+    const apuestas = [ap('m-g', DIA, [pata(j, 10.5), pata(otro, 9.5, { m: 'reb', mn: 'Rebotes', cu: 1.5 })]), ap('m-p', DIA, [pata(j, 35.5, { cu: 2.1 })], DIA + 'T13:00:00Z'), ap('m-a', hoyET, [pata(j, 20.5, { cu: 1.65 })]),
+      ap('m-n', DIA, [pata(j, 12.5, { per: '1Q' })], DIA + 'T11:00:00Z')];
+    const res = { fecha: DIA, completo: true, partidos: {}, jugadores: {} };
+    [j, otro].forEach((g) => { res.partidos[g.gid] = { estado: 3, local: g.eq, visita: g.riv, box: true }; res.jugadores[g.id] = { min: 30, pts: 30, reb: 8, ast: 4, fg3m: 2, stl: 1, blk: 0, tov: 1, fgm: 10, fga: 20, fta: 4, ftm: 3, pf: 2 }; });
+    const q = await paginaLimpia('móvil-historial-jugador', '');
+    await q.route('**/data/resultados/' + DIA + '.json', (r) => r.fulfill({ json: res }));
+    // sin apuestas registradas: la sección no aparece
+    await ir(q, '#/jugador/' + j.id + '?m=pts'); await q.waitForSelector('#jugador .gb');
+    assert.strictEqual(await q.locator('#j-apuestas section').count(), 0);
+    await q.evaluate(([k, v]) => localStorage.setItem(k, JSON.stringify(v)), [CL_APUESTAS, apuestas]);
+    await ir(q, '#/jugador/' + j.id + '?m=pts'); await q.waitForSelector('#j-apuestas .apu-j-r.ganada');
+    assert.strictEqual(await q.textContent('#h-j-apu'), 'Tus apuestas con este jugador');
+    assert.strictEqual(await q.evaluate(() => document.querySelector('#h-j-apu').tagName), 'H3');
+    const filas = await q.$$eval('#j-apuestas tbody tr', (t) => t.map((r) => [r.querySelector('th').textContent, r.children[1].textContent, r.children[2].textContent, r.children[3].textContent.replace(/\s+/g, ' ').trim()]));
+    assert.strictEqual(filas.length, 4, JSON.stringify(filas));
+    const f = (txt) => filas.find((x) => x[1].includes(txt));
+    assert.match(f('10,5')[3], /Ganada ?hizo 30/); assert.strictEqual(f('10,5')[2], '1,80'); assert.strictEqual(f('10,5')[0], '12/11');
+    assert.match(f('35,5')[3], /Perdida ?hizo 30/); assert.strictEqual(f('35,5')[2], '2,10');
+    assert.match(f('20,5')[3], /Abierta/); assert.strictEqual(f('20,5')[2], '1,65');
+    assert.match(f('12,5')[1], /\(1Q\)/); assert.match(f('12,5')[3], /Sin calificar/);
+    assert.ok(!filas.some((x) => /9,5/.test(x[1])), 'la pata de otro jugador no entra');
+    const res_ = (await q.textContent('#j-apuestas .apu-j-res')).replace(/\s+/g, ' ');
+    assert.match(res_, /4 patas · 1 ganada · 1 perdida · 1 abierta · 1 sin calificar Acierto 50% \(1 de 2\)/);
+    assert.match(await q.textContent('#j-apuestas .pc-aviso'), /Muestra chica: 2 patas resueltas \(menos de 10\)/);
+    assert.match(await q.textContent('#j-apuestas caption'), /^Patas de /);
+    assert.strictEqual(await q.locator('#j-apuestas thead th[scope="col"]').count(), 4);
+    assert.strictEqual(await q.locator('#j-apuestas tbody th[scope="row"]').count(), 4);
+    assert.deepStrictEqual(filas.map((x) => x[1].match(/\d+,\d/)[0]), ['20,5', '35,5', '10,5', '12,5'], 'de la más nueva a la más vieja (y, en el mismo día, la apuesta registrada más tarde primero)');
+    await sinScrollHorizontal(q, 'Historial por jugador'); await q.locator('#j-apuestas').scrollIntoViewIfNeeded(); await captura(q, 'm-historial-jugador');
+    // otro jugador con apuestas registradas pero ninguna con él
+    await ir(q, '#/jugador/' + otro.id + '?m=pts'); await q.waitForSelector('#j-apuestas .apu-j-res');
+    // «otro» sí tiene una pata de rebotes: aparece con su mercado
+    assert.match(await q.textContent('#j-apuestas'), /Más de 9,5 rebotes/);
+    const tercero = GRUPOS.find((g) => g.id !== j.id && g.id !== otro.id && g.m === 'pts' && !g.per);
+    await ir(q, '#/jugador/' + tercero.id + '?m=pts'); await q.waitForSelector('#jugador .gb');
+    assert.match(await q.textContent('#j-apuestas'), /Todavía no apostaste con este jugador/);
+    // corrupto: no rompe y la sección desaparece
+    await q.evaluate(([k]) => localStorage.setItem(k, '[{"fecha":"x"},null,5,"a"]'), [CL_APUESTAS]);
+    await ir(q, '#/jugador/' + j.id + '?m=pts'); await q.waitForSelector('#jugador .gb');
+    assert.strictEqual(await q.locator('#j-apuestas section').count(), 0);
+    await q.evaluate(() => localStorage.clear()); await q.close();
+  });
+
+  await movilM.close();
+
   {   // lo que dejaron estas pruebas en el almacenamiento del navegador no tiene que pasar a las siguientes
     const l = await movil.newPage(); await l.goto(BASE + 'data/hoy.json'); await l.evaluate(() => localStorage.clear()); await l.close();
   }
@@ -1840,6 +2398,251 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     await q.waitForFunction(() => /Hay datos nuevos/.test(document.querySelector('#aviso').textContent), null, { timeout: 8000 });
     assert.ok(n >= 2);
     await q.close();
+  });
+
+  // ---------------------------------------------------------------------- v0.12: leer una combinada desde una imagen (API de Anthropic simulada)
+  const zlib = require('node:zlib');
+  const crcT = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc32 = (b) => { let c = 0xffffffff; for (const x of b) c = crcT[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const trozo = (t, d) => { const l = Buffer.alloc(4); l.writeUInt32BE(d.length); const td = Buffer.concat([Buffer.from(t), d]), c = Buffer.alloc(4); c.writeUInt32BE(crc32(td)); return Buffer.concat([l, td, c]); };
+  // PNG de w×h generado acá mismo (degradé), sin depender de archivos
+  const pngGenerado = (w, h) => {
+    const fila = Buffer.alloc(1 + w * 3), crudo = Buffer.alloc((1 + w * 3) * h);
+    for (let y = 0; y < h; y++) { fila[0] = 0; for (let x = 0; x < w; x++) { fila[1 + x * 3] = (x * 255 / w) | 0; fila[2 + x * 3] = (y * 255 / h) | 0; fila[3 + x * 3] = 120; } fila.copy(crudo, y * fila.length); }
+    const ih = Buffer.alloc(13); ih.writeUInt32BE(w, 0); ih.writeUInt32BE(h, 4); ih[8] = 8; ih[9] = 2;
+    return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), trozo('IHDR', ih), trozo('IDAT', zlib.deflateSync(crudo)), trozo('IEND', Buffer.alloc(0))]);
+  };
+  const IMG_CHICA = pngGenerado(120, 80), IMG_GRANDE = pngGenerado(2400, 1200);
+  const CL_IA = 'nba_semaforo_ia_v1';
+
+  /* La API simulada: 1.ª vuelta con imagen → proponer_patas_leidas; 2.ª → texto corto; sin imagen → texto. Guarda cada request para revisarla. */
+  async function apiImagen(q, patas, extra, estado) {
+    const reqs = [];
+    await q.route('https://api.anthropic.com/v1/messages', async (route) => {
+      const body = JSON.parse(route.request().postData()); reqs.push(body);
+      const cors = { 'access-control-allow-origin': '*' }, u = body.messages[body.messages.length - 1];
+      const ok = (json) => route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify(json) });
+      if (estado && estado.status) return route.fulfill({ status: estado.status, headers: cors, contentType: 'application/json', body: JSON.stringify({ error: { message: estado.msg || 'x' } }) });
+      if (typeof u.content === 'string') return ok({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'Dale, seguimos.' }] });
+      if (u.content[0].type === 'image') return ok({ stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'tu_img', name: 'proponer_patas_leidas', input: Object.assign({ patas }, extra || {}) }] });
+      return ok({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'Leí tu combinada: revisá los datos y confirmá.' }] });
+    });
+    return reqs;
+  }
+  const guardarClave = async (q) => { await q.fill('#ia-k', 'sk-ant-api03-CLAVEDEPRUEBA0001'); await q.click('#ia-guardar'); };
+
+  await paso('móvil: IA con imagen: adjuntar, vista previa, quitar, formatos y tamaños inválidos, pegar y arrastrar; sin clave pide la clave; nada se guarda', async () => {
+    const q = await nuevaPagina(movil, errores, 'móvil-ia-img');
+    const reqs = await apiImagen(q, [{ jugador: 'Nadie Conocido', mercado: 'pts', linea: 10.5, lado: 'mas' }]);
+    await ir(q, '#/asistente'); await q.evaluate(() => { localStorage.clear(); sessionStorage.clear(); }); await ir(q, '#/asistente');
+    assert.strictEqual(await q.getAttribute('#ia-adjuntar', 'aria-label'), 'Adjuntar una imagen de tu combinada');
+    assert.strictEqual(await q.getAttribute('#ia-archivo', 'accept'), 'image/png,image/jpeg,image/webp,image/gif');
+    await q.click('#ia-adjuntar'); await esperar(q);
+    assert.match(await q.textContent('.ia-msg.error'), /pegá tu clave/, 'sin clave, el clip da el mismo aviso que el chat');
+    await q.setInputFiles('#ia-archivo', { name: 'a.png', mimeType: 'image/png', buffer: IMG_CHICA }); await esperar(q, 200);
+    assert.strictEqual(await q.locator('.ia-adj-img').count(), 0, 'sin clave no se adjunta nada');
+    assert.strictEqual(reqs.length, 0);
+    await guardarClave(q);
+    // formato que no sirve y archivo demasiado pesado: se rechazan antes de procesarlos
+    await q.setInputFiles('#ia-archivo', { name: 'nota.txt', mimeType: 'text/plain', buffer: Buffer.from('hola') }); await esperar(q, 200);
+    assert.match(await q.locator('.ia-msg.error').last().textContent(), /formato no sirve.*PNG, JPG, WebP o GIF/);
+    await q.setInputFiles('#ia-archivo', { name: 'doc.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>') }); await esperar(q, 200);
+    assert.match(await q.locator('.ia-msg.error').last().textContent(), /formato no sirve/);
+    await q.setInputFiles('#ia-archivo', { name: 'enorme.png', mimeType: 'image/png', buffer: Buffer.alloc(10 * 1024 * 1024 + 10) }); await esperar(q, 200);
+    assert.match(await q.locator('.ia-msg.error').last().textContent(), /más de 10 MB/);
+    assert.strictEqual(await q.locator('.ia-adj-img').count(), 0);
+    // imagen válida: vista previa con aviso de privacidad y botón quitar
+    await q.setInputFiles('#ia-archivo', { name: 'combinada.png', mimeType: 'image/png', buffer: IMG_CHICA }); await q.waitForSelector('.ia-adj-img');
+    assert.match(await q.textContent('#ia-adj'), /La imagen se envía a Anthropic con tu clave; no se guarda en esta página/);
+    assert.match(await q.getAttribute('.ia-adj-img', 'alt'), /Vista previa/);
+    await captura(q, 'm-ia-imagen-adjunta'); await sinScrollHorizontal(q, 'IA con imagen adjunta');
+    await q.click('#ia-quitar-img'); await esperar(q, 100);
+    assert.strictEqual(await q.isVisible('#ia-adj'), false); assert.strictEqual(await q.evaluate(() => document.activeElement.id), 'ia-txt');
+    // pegar (Ctrl+V) y arrastrar y soltar usan el mismo camino
+    await q.evaluate(async (b64) => {
+      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), dt = new DataTransfer();
+      dt.items.add(new File([bytes], 'pegada.png', { type: 'image/png' }));
+      document.querySelector('#ia-txt').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    }, IMG_CHICA.toString('base64'));
+    await q.waitForSelector('.ia-adj-img'); await q.click('#ia-quitar-img');
+    await q.evaluate(async (b64) => {
+      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), dt = new DataTransfer();
+      dt.items.add(new File([bytes], 'soltada.png', { type: 'image/png' }));
+      document.querySelector('#ia').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+    }, IMG_CHICA.toString('base64'));
+    await q.waitForSelector('.ia-adj-img');
+    // enviar sin texto: la imagen grande se reduce (≤ 1568 px, JPEG) antes de salir; la imagen no queda en localStorage/sessionStorage ni en el historial
+    await q.click('#ia-quitar-img');
+    await q.setInputFiles('#ia-archivo', { name: 'grande.png', mimeType: 'image/png', buffer: IMG_GRANDE }); await q.waitForSelector('.ia-adj-img');
+    await q.click('#ia-enviar'); await q.waitForSelector('.img-conf');
+    const b = reqs[0], bloque = b.messages[b.messages.length - 1].content[0];
+    assert.strictEqual(bloque.type, 'image'); assert.strictEqual(bloque.source.type, 'base64'); assert.strictEqual(bloque.source.media_type, 'image/jpeg', 'la grande se recomprime a JPEG');
+    const dim = await q.evaluate((d) => new Promise((ok) => { const i = new Image(); i.onload = () => ok([i.naturalWidth, i.naturalHeight]); i.src = 'data:image/jpeg;base64,' + d; }), bloque.source.data);
+    assert.deepStrictEqual(dim, [1568, 784], 'lado largo reducido a 1568 px');
+    assert.ok(bloque.source.data.length < 200000, 'pesa poco: ' + bloque.source.data.length);
+    assert.strictEqual(b.messages[b.messages.length - 1].content[1].text, 'Leé la combinada de esta imagen.');
+    assert.ok(b.tools.some((t) => t.name === 'proponer_patas_leidas'));
+    assert.strictEqual(await q.isVisible('#ia-adj'), false, 'al enviar se limpia el adjunto');
+    const guardado = await q.evaluate(() => JSON.stringify([localStorage, sessionStorage].map((s) => Object.keys(s).map((k) => k + '=' + s.getItem(k)))));
+    assert.ok(!/base64|iVBOR|\/9j\//.test(guardado), 'la imagen no se guarda en el navegador');
+    // todas las patas sin resolver: no hay nada para cargar, solo «Descartar»
+    assert.match(await q.textContent('.img-conf .img-resumen'), /No pude encontrar ninguna/);
+    assert.strictEqual(await q.locator('.img-conf .cx').count(), 0);
+    assert.match(await q.textContent('.img-conf .img-pata'), /No se puede seguir.*No encontré a «Nadie Conocido»/);
+    await q.click('.img-conf [data-img-descartar]'); await esperar(q, 100);
+    assert.match(await q.textContent('.img-conf'), /Descartaste esta lectura/);
+    // la pregunta siguiente no lleva la imagen
+    await q.fill('#ia-txt', 'y ahora?'); await q.press('#ia-txt', 'Enter'); await q.waitForFunction(() => /Dale, seguimos/.test(document.querySelector('#ia-chat').textContent));
+    const ult = reqs[reqs.length - 1];
+    assert.ok(!JSON.stringify(ult).includes('"image"') && !JSON.stringify(ult).includes(bloque.source.data.slice(0, 60)), 'el historial no reenvía la imagen');
+    assert.ok(ult.messages.every((m) => typeof m.content === 'string'));
+    assert.strictEqual(ult.tools.length, 7);
+    await q.close();
+  });
+
+  await paso('móvil: IA con imagen: errores de la API (400 imagen inválida, 413) con mensajes claros', async () => {
+    const q = await nuevaPagina(movil, errores, 'móvil-ia-img-err');
+    let estadoApi = { status: 400, msg: 'messages.0.content.0.image.source.base64: invalid image data' };
+    await apiImagen(q, [], null, estadoApi);
+    await ir(q, '#/asistente'); await q.evaluate(([k, v]) => { localStorage.clear(); localStorage.setItem(k, v); }, [CL_IA, JSON.stringify({ clave: 'sk-ant-api03-CLAVEDEPRUEBA0001', modelo: 'claude-opus-5-5', recordar: true })]); await ir(q, '#/asistente');
+    await q.setInputFiles('#ia-archivo', { name: 'x.png', mimeType: 'image/png', buffer: IMG_CHICA }); await q.waitForSelector('.ia-adj-img');
+    await q.click('#ia-enviar'); await q.waitForSelector('.ia-msg.error');
+    assert.match(await q.textContent('.ia-msg.error'), /no pudo leer la imagen/);
+    estadoApi.status = 413; estadoApi.msg = 'request too large';
+    await q.setInputFiles('#ia-archivo', { name: 'x.png', mimeType: 'image/png', buffer: IMG_CHICA }); await q.waitForSelector('.ia-adj-img');
+    await q.click('#ia-enviar'); await q.waitForFunction(() => document.querySelectorAll('.ia-msg.error').length === 2);
+    assert.match(await q.locator('.ia-msg.error').last().textContent(), /imagen es muy grande/);
+    // el navegador registra como «console error» los 400 y 413 que simulamos a propósito: se sacan de la lista (los demás errores sí cuentan)
+    for (let i = errores.length - 1; i >= 0; i--) if (/^móvil-ia-img-err console: Failed to load resource: the server responded with a status of (400|413)/.test(errores[i])) errores.splice(i, 1);
+    await q.evaluate(() => localStorage.clear()); await q.close();
+  });
+
+  await paso('móvil: IA con imagen: confirmación de lo leído (✓ ⚠ ✕), corregir línea y jugador, cargar en Mi combinada y seguirla en vivo con ESPN (Cumplida ✓ / Va verde / Fallada)', async () => {
+    const d = clon(), P = d.partidos[0]; P.estado = 2;
+    const conL = (g) => g.pasos.find((s) => s.L >= 6 && s.cu);
+    const local = GRUPOS.find((g) => g.gid === P.gid && g.m === 'pts' && g.eq === P.local && conL(g));
+    const visita = GRUPOS.find((g) => g.gid === P.gid && g.m === 'pts' && g.eq === P.visita && conL(g));
+    const otro = GRUPOS.find((g) => g.gid === P.gid && g.m === 'reb' && g.id !== local.id && g.id !== visita.id);
+    const sL = conL(local), sV = conL(visita), sO = otro.pasos[0];
+    const q = await nuevaPagina(movil, errores, 'móvil-ia-img-vivo');
+    const patas = [
+      { jugador: local.j.normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase(), mercado: 'pts', linea: sL.L, lado: 'mas', cuota: +(sL.cu + 0.2).toFixed(2), partido: P.visita + ' @ ' + P.local },   // otro formato de nombre y otra cuota
+      { jugador: visita.j, mercado: 'puntos', linea: sV.L, lado: 'mas', cuota: sV.cu },
+      { jugador: otro.j, mercado: 'reb', linea: sO.L + 0.25, lado: 'mas' },                                       // línea que el sitio no publica: la más cercana
+      { jugador: 'Jugador Que No Juega Hoy', mercado: 'ast', linea: 4.5, lado: 'mas' },                           // no está en los datos
+      { jugador: local.j, mercado: 'pts', linea: sL.L, lado: 'menos' }];                                          // «menos de»: no se puede seguir
+    const reqs = await apiImagen(q, patas, { cuota_total: 9.99, casa: 'Betano' });
+    await q.route('**/data/hoy.json', (r) => r.fulfill({ json: d }));
+    const fx = espnEstado('in'), comp = fx.header.competitions[0];
+    const idCasa = comp.competitors.find((c) => c.homeAway === 'home').team.id;
+    const caja = (lado) => fx.boxscore.players.find((t) => (t.team.id === idCasa) === (lado === 'home')).statistics[0];
+    const ponerJug = (lado, nombre, pts, min, pf) => { const a = caja(lado).athletes[0]; a.athlete.displayName = nombre; a.stats[0] = String(min); a.stats[1] = String(pts); a.stats[12] = String(pf); };
+    ponerJug('home', local.j, Math.floor(sL.L) + 3, 25, 2);
+    ponerJug('away', visita.j, Math.floor(sV.L) - 3, 21, 3);
+    let respuesta = fx, pedidos = 0;
+    await q.route(ESPN, (r) => { pedidos++; assert.ok(r.request().url().endsWith('event=' + P.espn), r.request().url()); r.fulfill({ json: respuesta }); });
+    await q.goto(BASE + 'data/hoy.json');
+    await q.evaluate(([k, v]) => { localStorage.clear(); localStorage.setItem(k, v); }, [CL_IA, JSON.stringify({ clave: 'sk-ant-api03-CLAVEDEPRUEBA0001', modelo: 'claude-opus-5-5', recordar: true })]);
+    await ir(q, '#/asistente');
+    await q.setInputFiles('#ia-archivo', { name: 'betano.png', mimeType: 'image/png', buffer: IMG_CHICA }); await q.waitForSelector('.ia-adj-img');
+    await q.fill('#ia-txt', 'Esta es mi combinada, ¿va verde?'); await captura(q, 'm-ia-imagen-lista');
+    await q.press('#ia-txt', 'Enter'); await q.waitForSelector('.img-conf .cx');
+    assert.strictEqual(reqs.length, 2); assert.match(await q.textContent('.ia-msg.ia:last-of-type'), /Leí tu combinada/);
+    assert.strictEqual(await q.locator('.ia-msg.yo .ia-yo-img').count(), 1, 'el mensaje del usuario muestra la imagen adjunta');
+    const filas = await q.$$eval('.img-conf .img-pata', (l) => l.map((x) => ({ cls: x.className, txt: x.textContent.replace(/\s+/g, ' ') })));
+    assert.deepStrictEqual(filas.map((f) => f.cls.replace('img-pata ', '')), ['img-ok', 'img-ok', 'img-aviso', 'img-no', 'img-no']);
+    assert.match(filas[0].txt, /✓\s*Encontrada/); assert.match(filas[0].txt, new RegExp(local.j.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+    assert.match(filas[0].txt, /Cuota del sitio: @\d.*en tu imagen: @\d.*distinta/, 'compara la cuota del sitio con la de la imagen');
+    assert.match(filas[2].txt, /⚠\s*Línea más cercana.*no está publicada hoy/);
+    assert.match(filas[3].txt, /✕\s*No se puede seguir.*No encontré a «Jugador Que No Juega Hoy»/);
+    assert.match(filas[4].txt, /✕\s*No se puede seguir.*solo maneja «más de»/);
+    assert.match(await q.textContent('.img-conf .img-sub'), /5 patas leídas · Betano · cuota de tu imagen: @9,99/);
+    assert.match(await q.textContent('.img-conf .img-resumen'), /Se van a cargar 3 de 5 patas/);
+    assert.strictEqual(await q.locator('.img-conf .cx-pata').count(), 3, 'la tarjeta compartida muestra solo las patas válidas');
+    assert.strictEqual(await q.locator('.img-conf [data-accion="cargar"]').textContent(), 'Cargar en Mi combinada (3 de 5)');
+    // corregir la línea de la tercera con el selector: la tarjeta se rehace con la línea elegida
+    const opciones = await q.$$eval('.img-conf [data-linea="2"] option', (o) => o.map((x) => +x.value));
+    assert.ok(opciones.includes(sO.L) && opciones.length === U.escalera(otro).length);
+    const actualL = +(await q.inputValue('.img-conf [data-linea="2"]')), otraL = opciones.find((L) => L !== actualL);
+    if (otraL != null) {
+      await q.selectOption('.img-conf [data-linea="2"]', String(otraL)); await esperar(q, 100);
+      assert.strictEqual(await q.locator('.img-conf .cx-pata').count(), 3); assert.strictEqual(+(await q.inputValue('.img-conf [data-linea="2"]')), otraL);
+      await q.selectOption('.img-conf [data-linea="2"]', String(actualL)); await esperar(q, 100);
+    }
+    await q.evaluate(() => document.querySelector('.img-conf').scrollIntoView({ block: 'start' })); await captura(q, 'm-ia-confirmacion'); await sinScrollHorizontal(q, 'confirmación de la imagen');
+    if (SHOTS) await q.locator('.img-conf').screenshot({ path: path.join(SHOTS, 'm-ia-confirmacion-completa.png') });
+    // cargar: va a Mi combinada con las 3 válidas; el chat lo dice y ofrece el seguimiento en vivo
+    await q.click('.img-conf [data-accion="cargar"]'); await q.waitForSelector('#ticket-cuerpo .cx-pata'); await esperar(q, 200);
+    assert.strictEqual((await st(q)).hash, '#/combinada');
+    const tk = await ticketGuardado(q);
+    assert.strictEqual(tk.legs.length, 3);
+    assert.deepStrictEqual(tk.legs.map((l) => l.id).sort(), [local.id, visita.id, otro.id].sort());
+    assert.ok(tk.legs.every((l) => l.gid === P.gid && typeof l.loc === 'boolean' && l.lado === 'mas'), 'cada pata trae partido y local para el panel En vivo');
+    await q.waitForSelector('#vivo:not([hidden]) .vivo-pata');
+    assert.ok(pedidos >= 1 && /^https:\/\/site\.api\.espn\.com/.test('https://site.api.espn.com'), 'consulta el resumen de ESPN del partido en juego');
+    const vivo = () => q.$$eval('#vivo .vivo-pata', (l) => l.map((x) => ({ cls: x.className, txt: x.textContent.replace(/\s+/g, ' ') })));
+    const dePata = (v, j) => v.find((f) => f.txt.includes(j));
+    let v = await vivo();
+    assert.match(dePata(v, local.j).txt, /Cumplida ✓/, 'ya superó la línea (el partido sigue): Cumplida'); assert.match(dePata(v, local.j).cls, /ganada/);
+    assert.match(dePata(v, visita.j).txt, /En juego/); assert.match(dePata(v, visita.j).txt, /le faltan 4/);
+    assert.match(dePata(v, otro.j).txt, /sin datos en vivo/);
+    assert.match(await q.textContent('#vivo .vivo-estado'), /Tu combinada: Va verde.*1 de 3 patas cumplidas · 2 pendientes/);
+    assert.match(await q.getAttribute('#vivo .vivo-estado', 'class'), /vivo-estado-verde/);
+    await sinScrollHorizontal(q, 'En vivo desde la imagen'); await q.evaluate(() => document.querySelector('#vivo').scrollIntoView({ block: 'start' })); await captura(q, 'm-ia-vivo-va-verde');
+    // el mensaje del chat con el enlace al seguimiento
+    await q.click('#nav-secciones a[data-vista="mas"]'); await q.click('#vista-mas a[href="#/asistente"]'); await esperar(q, 200);
+    assert.match(await q.textContent('.ia-msg.ia:last-of-type'), /Cargué 3 de 5 patas en Mi combinada/);
+    assert.match(await q.textContent('.ia-msg.ia:last-of-type'), /No se cargó/);
+    assert.strictEqual(await q.getAttribute('.ia-msg.ia:last-of-type a.img-vivo', 'href'), '#/combinada');
+    assert.match(await q.textContent('.ia-msg.ia:last-of-type a.img-vivo'), /Ver el seguimiento en vivo/);
+    // terminó el partido y el visitante no llegó: la pata queda «No cumplida ✗» y la combinada «Fallada»
+    respuesta = espnEstado('post'); respuesta.boxscore = fx.boxscore;
+    await q.click('.img-vivo'); await q.waitForSelector('#vivo .vivo-pata'); await q.click('#vivo [data-vivo-act]'); await q.waitForFunction(() => /Terminados/.test(document.querySelector('#h-vivo').textContent));
+    v = await vivo();
+    assert.match(dePata(v, visita.j).txt, /No cumplida ✗/); assert.match(dePata(v, visita.j).cls, /perdida/); assert.match(dePata(v, visita.j).txt, /no llegó/);
+    assert.match(dePata(v, local.j).txt, /Cumplida ✓/);
+    assert.match(await q.textContent('#vivo .vivo-estado'), /Tu combinada: Fallada.*1 no cumplida/);
+    assert.match(await q.getAttribute('#vivo .vivo-estado', 'class'), /vivo-estado-fallada/);
+    await q.evaluate(() => document.querySelector('#vivo').scrollIntoView({ block: 'start' })); await captura(q, 'm-ia-vivo-fallada');
+    // todas cumplidas: «Cumplida»
+    ponerJug('away', visita.j, Math.floor(sV.L) + 2, 30, 3);
+    respuesta = espnEstado('post'); respuesta.boxscore = fx.boxscore;
+    await q.evaluate(([k, v2]) => { localStorage.setItem(k, v2); }, [CL_TICKET, JSON.stringify({ fecha: DATOS.fecha, legs: tk.legs.filter((l) => l.id !== otro.id), stake: 1000 })]);
+    await ir(q, '#/combinada'); await q.waitForSelector('#vivo:not([hidden]) .vivo-estado');
+    assert.match(await q.textContent('#vivo .vivo-estado'), /Tu combinada: Cumplida.*2 de 2 patas cumplidas/);
+    assert.match(await q.getAttribute('#vivo .vivo-estado', 'class'), /vivo-estado-cumplida/);
+    await q.evaluate(() => localStorage.clear()); await q.close();
+  });
+
+  await paso('escritorio: IA con imagen: captura del chat con la imagen adjunta y de la tarjeta de confirmación', async () => {
+    const q = await nuevaPagina(escritorio, errores, 'escritorio-ia-img');
+    const gs = distintos(MULTI()).slice(0, 3);
+    const patas = gs.map((g) => ({ jugador: g.j, mercado: g.m, linea: U.escalera(g)[0].L, lado: 'mas', cuota: U.escalera(g)[0].cu }));
+    // un apellido compartido por dos jugadores de hoy (si lo hay): se elige a mano con el selector
+    const norm = (t) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z ]/g, '').replace(/\b(jr|sr|ii|iii|iv)\b/g, '').trim();
+    const apellidos = {}; GRUPOS.filter((g) => !g.per).forEach((g) => { const ap = norm(g.j).split(/\s+/).pop(); (apellidos[ap] = apellidos[ap] || new Map()).set(g.id, g); });
+    const comp = Object.entries(apellidos).find(([, m]) => m.size >= 2 && [...m.values()].some((g) => GRUPOS.some((x) => x.id === g.id && x.m === 'pts' && !x.per) && !gs.some((y) => y.id === g.id)));
+    const pts = comp && [...comp[1].values()].map((g) => GRUPOS.find((x) => x.id === g.id && x.m === 'pts' && !x.per)).filter(Boolean).find((g) => !gs.some((y) => y.id === g.id));
+    if (comp && pts) patas.push({ jugador: comp[0].toUpperCase(), mercado: 'pts', linea: U.escalera(pts)[0].L, lado: 'mas' });
+    await apiImagen(q, patas, { casa: 'Betano' });
+    await ir(q, '#/asistente'); await q.evaluate(([k, v]) => { localStorage.clear(); localStorage.setItem(k, v); }, [CL_IA, JSON.stringify({ clave: 'sk-ant-api03-CLAVEDEPRUEBA0001', modelo: 'claude-opus-5-5', recordar: true })]); await ir(q, '#/asistente');
+    await q.setInputFiles('#ia-archivo', { name: 'betano.png', mimeType: 'image/png', buffer: IMG_CHICA }); await q.waitForSelector('.ia-adj-img');
+    await captura(q, 'd-ia-imagen-adjunta');
+    await q.click('#ia-enviar'); await q.waitForSelector('.img-conf .cx');
+    assert.strictEqual(await q.locator('.img-conf .img-ok').count(), 3);
+    assert.strictEqual(await q.locator('.img-conf .cx-pata').count(), 3);
+    if (comp && pts) {
+      assert.strictEqual(await q.locator('.img-conf .img-ambigua').count(), 1);
+      assert.match(await q.textContent('.img-conf .img-ambigua'), /Elegí el jugador.*varios jugadores que coinciden/);
+      await q.selectOption('.img-conf [data-jug]', String(pts.id)); await esperar(q, 100);
+      assert.strictEqual(await q.locator('.img-conf .img-ok').count(), 4, 'al elegir el jugador la pata queda encontrada');
+      assert.strictEqual(await q.locator('.img-conf .cx-pata').count(), 4, 'y la tarjeta la suma');
+    }
+    await q.evaluate(() => document.querySelector('.img-conf').scrollIntoView({ block: 'start' })); await captura(q, 'd-ia-confirmacion');
+    await q.click('.img-conf [data-accion="descartar"]'); await esperar(q, 100);
+    assert.match(await q.textContent('.img-conf'), /Descartaste esta lectura/);
+    assert.strictEqual((await ticketGuardado(q)), null, 'descartar no carga nada');
+    await q.evaluate(() => localStorage.clear()); await q.close();
   });
 
   await paso('móvil: la IA (API simulada): clave, herramientas, respuesta segura, tarjeta de combinada y «Cargar en mi combinada»', async () => {
@@ -2056,6 +2859,19 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     await captura(e, 'd-sugeridas-cargada');
   });
 
+  await paso('escritorio: líneas cercanas en filas de tres columnas (línea · tasas · tira), sin desborde, y probar otra línea con teclado', async () => {
+    const g = GRUPOS.find((x) => x.tg && U.filasTg(x.tg).length >= 20 && x.pasos.length === 1 && !x.per) || GRUPOS.find((x) => x.tg && U.filasTg(x.tg).length >= 20);
+    await ir(e, '#' + U.hrefJugador(g.id, g.m, g.per, null).slice(1)); await e.waitForSelector('#j-lc .lc-fila'); await esperar(e, 150);
+    const cols = await e.evaluate(() => getComputedStyle(document.querySelector('#j-lc .lc-fila')).gridTemplateColumns.split(' ').length);
+    assert.strictEqual(cols, 3, 'con lugar, la fila va en tres columnas');
+    assert.strictEqual(await e.evaluate(() => document.querySelector('#j-linea > .jsel').nextElementSibling.id), 'j-lc');
+    const sw = await e.evaluate(() => document.documentElement.scrollWidth); assert.ok(sw <= 1360, 'sin desborde horizontal: ' + sw);
+    await e.focus('#lc-in'); await e.keyboard.type('22.5'); await e.keyboard.press('Enter'); await esperar(e, 80);
+    assert.strictEqual(await e.locator('#lc-prueba .lc-fila').count(), 1);
+    assert.match(await e.textContent('#lc-msg'), /^Más de 22,5: superó \d+ de \d+/);
+    await e.locator('#j-lc').scrollIntoViewIfNeeded(); await captura(e, 'd-lineas-cercanas');
+  });
+
   await paso('escritorio: pestaña «Más» arriba, Resultados (fixture), Mis apuestas y Armá tu combinada', async () => {
     await rutasResultados(e);
     await e.evaluate(() => localStorage.clear());
@@ -2106,6 +2922,7 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     await q.waitForSelector('#jugador .contexto');
     assert.ok(await q.locator('#jugador .estado-badge').count() >= 1, 'el partido en juego se marca en la cabecera');
     assert.ok(await q.evaluate(() => [...document.querySelectorAll('#jugador .jtabla [data-add]')].every((b) => b.disabled || b.classList.contains('en-ticket'))), 'partido empezado: no se suman líneas nuevas');
+    assert.ok(await q.locator('#jugador .lc-add').count() > 0 && await q.evaluate(() => [...document.querySelectorAll('#jugador .lc-add')].every((b) => b.disabled || b.classList.contains('en-ticket'))), 'líneas cercanas: partido empezado, no se suman líneas nuevas');
     await q.locator('#jugador .contexto').scrollIntoViewIfNeeded(); await captura(q, 'd-contexto');
     await q.evaluate(() => localStorage.clear());
     await q.close();
@@ -2141,6 +2958,34 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     assert.ok(r.dentro, 'la columna se desplaza por dentro');
     assert.ok(r.arriba >= -1 && r.arriba < 80, 'totales pegados arriba de la columna: ' + r.arriba);
     await q.close();
+  });
+  await paso('escritorio (M): «Mis filtros» a la vista en «Más filtros»: guardar y aplicar; historial por jugador sin desbordar', async () => {
+    const q = await nuevaPagina(escritorio, errores, 'escritorio-mis-filtros');
+    const hoyET = datosFrescos().fecha;
+    await q.route('**/data/hoy.json', (r) => r.fulfill({ json: datosFrescos(8) }));
+    await q.goto(BASE + 'data/hoy.json'); await q.evaluate((k) => { localStorage.removeItem(k); localStorage.removeItem('nba_semaforo_guia_v1'); }, CL_FILTROS);
+    await ir(q, '#/lineas');
+    assert.strictEqual(await q.isVisible('#mis-filtros'), true, 'en escritorio «Más filtros» arranca abierto');
+    await q.selectOption('#f-prob', '0.75'); await q.click('#f-grupo [data-g="reb"]'); await q.selectOption('#f-orden', 'hit'); await esperar(q, 200);
+    const armado = await controlesLineas(q);
+    await guardarFiltroUI(q, 'Rebotes 75');
+    await q.click('#f-grupo [data-g="todos"]'); await q.selectOption('#f-prob', '0.60'); await q.selectOption('#f-orden', 'edge'); await esperar(q, 200);
+    await q.click('[data-mf-aplicar="f1"]'); await esperar(q, 250);
+    const ap = await controlesLineas(q);
+    assert.deepStrictEqual([ap.prob, ap.grupo, ap.orden, ap.contador], [armado.prob, armado.grupo, armado.orden, armado.contador]);
+    assert.strictEqual(await q.getAttribute('[data-mf-aplicar="f1"]', 'aria-pressed'), 'true');
+    await captura(q, 'd-mis-filtros');
+    // historial por jugador (escritorio)
+    const j = GRUPOS.find((g) => g.m === 'pts' && !g.per);
+    const ap1 = { id: 'd-1', creada: hoyET + 'T12:00:00Z', fecha: hoyET, casa: 'Stake', monto: 500, cuota: 2, manual: null,
+      legs: [{ id: j.id, j: j.j, m: 'pts', mn: 'Puntos', L: 20.5, lado: 'mas', gid: j.gid, eq: j.eq, riv: j.riv, cu: 1.7, p: 0.7, c: 'verde' }] };
+    await q.evaluate(([k, v]) => localStorage.setItem(k, JSON.stringify(v)), [CL_APUESTAS, [ap1]]);
+    await ir(q, '#/jugador/' + j.id + '?m=pts'); await q.waitForSelector('#j-apuestas .apu-j-r.abierta');
+    assert.match(await q.textContent('#j-apuestas .apu-j-res'), /1 pata · 1 abierta/);
+    assert.strictEqual(await q.locator('#j-apuestas .pc-aviso').count(), 0, 'sin patas resueltas no hay aviso de muestra chica');
+    assert.ok(await q.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sin scroll horizontal');
+    await q.locator('#j-apuestas').scrollIntoViewIfNeeded(); await captura(q, 'd-historial-jugador');
+    await q.evaluate(() => localStorage.clear()); await q.close();
   });
   await e.close();
 

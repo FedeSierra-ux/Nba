@@ -50,3 +50,24 @@ test('avance: lleva / le faltan, ✓ al pasar la línea, ✗ al final sin pasarl
   assert.strictEqual(V.avance({ m: 'pts', L: 10.5 }, { dnp: true, st: {} }, true).r, 'anulada');
   assert.strictEqual(V.avance({ m: 'tov', L: 1.5 }, jug, false).sinMercado, true);
 });
+
+test('estado de cada pata con texto y de la combinada entera: Va verde / Fallada / Cumplida', () => {
+  assert.strictEqual(V.rotulo('ganada', true), 'Cumplida ✓');                        // ya pasó la línea, aunque el partido siga
+  assert.strictEqual(V.rotulo('perdida', false), 'No cumplida ✗');                   // terminó sin llegar
+  assert.strictEqual(V.rotulo(null, true), 'En juego');
+  assert.strictEqual(V.rotulo(null, false), 'Pendiente');
+  assert.strictEqual(V.rotulo('anulada', false), 'Anulada');
+  const e = (rs) => V.estadoCombinada(rs);
+  assert.strictEqual(e([]).estado, null);
+  assert.strictEqual(e(['ganada', null, null]).estado, 'verde');                      // una cumplida y el resto pendiente: va verde
+  assert.strictEqual(e([null, null]).estado, 'verde');                                // nadie falló todavía
+  assert.strictEqual(e(['ganada', 'ganada']).estado, 'cumplida');
+  assert.strictEqual(e(['ganada', 'anulada']).estado, 'cumplida');                    // la anulada cuenta como cumplida a cuota 1
+  assert.strictEqual(e(['anulada', 'anulada']).estado, 'anulada');
+  assert.strictEqual(e(['ganada', 'perdida', null]).estado, 'fallada');               // una perdida y la combinada está fallada, aunque falten otras
+  assert.deepStrictEqual(e(['ganada', 'perdida', null, 'anulada']), { estado: 'fallada', total: 4, cumplidas: 1, falladas: 1, anuladas: 1, pendientes: 1 });
+  assert.strictEqual(V.TXT_COMBINADA.verde, 'Va verde'); assert.strictEqual(V.TXT_COMBINADA.fallada, 'Fallada'); assert.strictEqual(V.TXT_COMBINADA.cumplida, 'Cumplida');
+  assert.strictEqual(V.detalleCombinada(e(['ganada', 'ganada', null])), '2 de 3 patas cumplidas · 1 pendiente');
+  assert.strictEqual(V.detalleCombinada(e(['ganada', 'perdida'])), '1 de 2 patas cumplidas · 1 no cumplida');
+  assert.ok(V.VIVOS.includes('pts') && !V.VIVOS.includes('tov'));
+});
