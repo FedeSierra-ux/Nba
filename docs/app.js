@@ -561,6 +561,37 @@ var NbaUtil = (function () {
     return !!(remoto && remoto.generado_en && actual && new Date(remoto.generado_en).getTime() > new Date(actual).getTime() + 60e3);
   }
 
+  /* ---- Logos de equipos (CDN público de la NBA, igual que las fotos; no se copia nada al repo).
+     Código → [id de franquicia NBA, nombre]. Los códigos de hoy.json son los de ESPN/LudoProps; los alias cubren las otras grafías. */
+  var EQUIPOS = {
+    ATL: [1610612737, 'Atlanta Hawks'], BOS: [1610612738, 'Boston Celtics'], CLE: [1610612739, 'Cleveland Cavaliers'], NOP: [1610612740, 'New Orleans Pelicans'],
+    CHI: [1610612741, 'Chicago Bulls'], DAL: [1610612742, 'Dallas Mavericks'], DEN: [1610612743, 'Denver Nuggets'], GSW: [1610612744, 'Golden State Warriors'],
+    HOU: [1610612745, 'Houston Rockets'], LAC: [1610612746, 'Los Angeles Clippers'], LAL: [1610612747, 'Los Angeles Lakers'], MIA: [1610612748, 'Miami Heat'],
+    MIL: [1610612749, 'Milwaukee Bucks'], MIN: [1610612750, 'Minnesota Timberwolves'], BKN: [1610612751, 'Brooklyn Nets'], NYK: [1610612752, 'New York Knicks'],
+    ORL: [1610612753, 'Orlando Magic'], IND: [1610612754, 'Indiana Pacers'], PHI: [1610612755, 'Philadelphia 76ers'], PHX: [1610612756, 'Phoenix Suns'],
+    POR: [1610612757, 'Portland Trail Blazers'], SAC: [1610612758, 'Sacramento Kings'], SAS: [1610612759, 'San Antonio Spurs'], OKC: [1610612760, 'Oklahoma City Thunder'],
+    TOR: [1610612761, 'Toronto Raptors'], UTA: [1610612762, 'Utah Jazz'], MEM: [1610612763, 'Memphis Grizzlies'], WAS: [1610612764, 'Washington Wizards'],
+    DET: [1610612765, 'Detroit Pistons'], CHA: [1610612766, 'Charlotte Hornets']
+  };
+  var ALIAS_EQUIPO = { GS: 'GSW', NY: 'NYK', SA: 'SAS', NO: 'NOP', NOR: 'NOP', UTAH: 'UTA', WSH: 'WAS', PHO: 'PHX', BRK: 'BKN', CHO: 'CHA' };
+  var eqCodigo = function (c) { var k = String(c == null ? '' : c).trim().toUpperCase(); k = ALIAS_EQUIPO[k] || k; return EQUIPOS.hasOwnProperty(k) ? k : ''; };
+  /* Id de franquicia NBA de un código (con alias), o null. */
+  function idEquipo(c) { var k = eqCodigo(c); return k ? EQUIPOS[k][0] : null; }
+  function nombreEquipo(c) { var k = eqCodigo(c); return k ? EQUIPOS[k][1] : ''; }
+  /* Versión «D» (para fondos oscuros): la «L» pierde los negros y azules marinos (Spurs, Heat, Pelicans, Jazz…) sobre el fondo de la app. */
+  var logoUrl = function (id) { return 'https://cdn.nba.com/logos/nba/' + id + '/global/D/logo.svg'; };
+  var logosFallidos = {};   // ids cuyo logo no cargó: no se vuelve a pedir (se ve solo el código)
+  /* Marca (o desmarca, con false) que el logo de ese id no cargó. */
+  function logoFallido(id, si) { if (si === false) delete logosFallidos[id]; else logosFallidos[id] = true; }
+  /* <img> del logo del equipo (tam px, cuadrado fijo: no mueve el layout). alt vacío porque el código ya está al lado como texto;
+     con conNombre (no hay código a la vista) el alt es el nombre del equipo. Código desconocido o logo que ya falló → ''. */
+  function logoEquipo(codigo, tam, conNombre) {
+    var k = eqCodigo(codigo); if (!k || logosFallidos[EQUIPOS[k][0]]) return '';
+    var t = tam || 18, id = EQUIPOS[k][0];
+    return '<img class="logo-eq" src="' + logoUrl(id) + '" width="' + t + '" height="' + t + '" loading="lazy" decoding="async" alt="' + (conNombre ? EQUIPOS[k][1] : '') +
+      '" referrerpolicy="no-referrer" data-eqid="' + id + '">';
+  }
+
   return { fL: fL, fC: fC, fP: fP, fMonto: fMonto, fmtML: fmtML, leerDecimal: leerDecimal, leerCuota: leerCuota, leerMonto: leerMonto,
     corto: corto, etiquetas: etiquetas, gkey: gkey, cuotaDe: cuotaDe, nuevaPata: nuevaPata, refrescarPata: refrescarPata, recPaso: recPaso, RANGO: RANGO,
     splits: splits, contextoHoy: contextoHoy, tipoMercado: tipoMercado, armarCombinada: armarCombinada,
@@ -571,6 +602,7 @@ var NbaUtil = (function () {
     ORDENES: ORDENES, ordenarLista: ordenarLista, resumenValores: resumenValores, pasoRotulos: pasoRotulos,
     esMasNuevo: esMasNuevo, ordenarMercados: ordenarMercados, hrefJugador: hrefJugador, leerRutaJugador: leerRutaJugador, lineaInicial: lineaInicial,
     beneficiadosBajas: beneficiadosBajas, lineaBaja: lineaBaja, fSigno: fSigno, MERC_BAJAS: MERC_BAJAS,
+    EQUIPOS: EQUIPOS, idEquipo: idEquipo, nombreEquipo: nombreEquipo, logoUrl: logoUrl, logoEquipo: logoEquipo, logoFallido: logoFallido,
     ESTADOS: ESTADOS, SIN_LESION: SIN_LESION, estadoJugador: estadoJugador, esDudoso: esDudoso, txtEstado: txtEstado,
     escalera: escalera, totales: totales, cuotaTotalPatas: cuotaTotalPatas, calcularCombinada: calcularCombinada, etiquetaFuente: etiquetaFuente,
     avisosCombinada: avisosCombinada, veredictoCombinada: veredictoCombinada, agruparPorJugador: agruparPorJugador,
@@ -870,7 +902,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
       var rec2 = p.records && p.records[p.local] ? ' <small>(' + esc(p.records[p.local]) + ')</small>' : '';
       return '<div class="partido' + (p.gid === S.partido ? ' sel' : '') + (est ? ' empezado' : '') + '" data-gid="' + esc(p.gid) + '">' +
         '<div class="p-cab"><span>' + badgeEstado(est) + esc(hora(p.utc)) + ' ART · ' + esc(p.estado_texto) + '</span><span class="p-prov">' + (p.proveedor ? 'spread: ' + esc(p.proveedor) : '') + '</span></div>' +
-        '<a class="p-sel" href="#/lineas?partido=' + esc(encodeURIComponent(p.gid)) + '"><span class="p-equipos">' + esc(p.visita) + rec1 + ' <small>@</small> ' + esc(p.local) + rec2 + '</span>' +
+        '<a class="p-sel" href="#/lineas?partido=' + esc(encodeURIComponent(p.gid)) + '"><span class="p-equipos"><span class="p-eq">' + U.logoEquipo(p.visita, 20) + esc(p.visita) + rec1 + ' <small>@</small></span> <span class="p-eq">' + U.logoEquipo(p.local, 20) + esc(p.local) + rec2 + '</span></span>' +
           '<span class="p-ver">Ver líneas <span aria-hidden="true">›</span></span></a>' + verdes +
         '<div class="p-datos">' + tags.join('') + '</div>' + med + lesiones(p) + '</div>';
     }).join('');
@@ -1028,6 +1060,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
   }
   function fotoFallida(e) {
     var im = e.target;
+    if (im && im.tagName === 'IMG' && im.classList.contains('logo-eq')) { U.logoFallido(im.dataset.eqid); im.remove(); return; }   // logo de equipo: desaparece y queda el código
     if (!im || im.tagName !== 'IMG' || !im.classList.contains('foto')) return;
     S.sinFoto.add(+im.dataset.id);
     var sp = document.createElement('span');
@@ -1097,7 +1130,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     var tags = etiquetas(g, s, 2, true, true);
     return '<article class="linea c-' + c + (est ? ' empezado' : '') + '" data-k="' + esc(k) + '" data-href="' + esc(href) + '">' +
       '<div class="col-jug">' + foto(g) +
-        '<div class="jug-cab" title="' + esc(g.j + ' · ' + g.eq + ' ' + (g.loc ? 'vs' : '@') + ' ' + g.riv) + '"><a class="nombre" href="' + esc(href) + '">' + esc(g.j) + '</a> <span class="mut">' + esc(g.eq) + ' ' + (g.loc ? 'vs' : '@') + ' ' + esc(g.riv) +
+        '<div class="jug-cab" title="' + esc(g.j + ' · ' + g.eq + ' ' + (g.loc ? 'vs' : '@') + ' ' + g.riv) + '"><a class="nombre" href="' + esc(href) + '">' + esc(g.j) + '</a> <span class="mut">' + U.logoEquipo(g.eq, 16) + esc(g.eq) + ' ' + (g.loc ? 'vs' : '@') + ' ' + U.logoEquipo(g.riv, 16) + esc(g.riv) +
           '<span class="jug-min"> · ' + Math.round(g.min || 0) + '\u00a0min</span></span>' + badgeEstado(est) + '</div>' +
         '<div class="apuesta">Más de <b>' + fL(s.L) + '</b> ' + esc(lectura(g)) + (g.per ? ' (' + esc(g.per) + ')' : '') + '<span class="sr-only">. Semáforo ' + c + '.</span></div>' +
         '<div class="jug-meta"><span class="sr-only">Cuota </span>' + pillCuota(s.cu, true) + chipEstado(g) + tagHistorial(g, s) + tags + '</div>' +

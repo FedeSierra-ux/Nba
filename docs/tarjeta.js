@@ -45,7 +45,7 @@
         '<div class="cx-linea cx-linea-unica"><span class="cx-mas">' + lado + '</span> <b data-t="L"></b> <span class="cx-merc">' + mercado + '</span>' +
         (p.lado === 'mas' ? ' <span class="cx-uni">única línea publicada</span>' : '') + '</div>';
       return '<li class="cx-pata" data-k="' + k + '">' +
-        '<div class="cx-cab"><div class="cx-quien">' + A.lnkJug(p.id, p.m, p.per, p.lado === 'mas' ? p.L : null, p.j) + '<small>' + esc(p.eq) + (p.loc ? ' vs ' : ' @ ') + esc(p.riv) + ' ' + A.badgeEstado(A.estadoDe(p.gid)) + '</small></div>' +
+        '<div class="cx-cab"><div class="cx-quien">' + A.lnkJug(p.id, p.m, p.per, p.lado === 'mas' ? p.L : null, p.j) + '<small>' + A.U.logoEquipo(p.eq, 16) + esc(p.eq) + (p.loc ? ' vs ' : ' @ ') + A.U.logoEquipo(p.riv, 16) + esc(p.riv) + ' ' + A.badgeEstado(A.estadoDe(p.gid)) + '</small></div>' +
           '<span class="cx-est cx-est-' + st.nivel + '" title="' + esc(st.ayuda) + '"><span class="sr-only">Estado: </span>' + esc(st.txt) + '</span>' +
           (cfg.quitable ? '<button type="button" class="cx-quitar" data-quitar aria-label="Quitar a ' + esc(p.j) + ' de la combinada">×</button>' : '') + '</div>' +
         '<div class="cx-mando' + (l.barra ? '' : ' cx-mando-sola') + '">' + linea + '</div>' +
