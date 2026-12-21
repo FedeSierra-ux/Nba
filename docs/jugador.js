@@ -82,7 +82,7 @@
     }
     var pb = p.p_blowout == null || !isFinite(+p.p_blowout) ? null : +p.p_blowout;
     if (pb != null) chips.push('<span class="tag ' + (pb >= 0.45 ? 'alerta' : pb >= 0.38 ? 'medio' : 'ok') + '" title="Probabilidad de que el margen final supere 14 puntos">Paliza ' + Math.round(pb * 100) + '%</span>');
-    if (g.est) chips.push('<span class="tag ' + (g.est === 'Probable' ? 'medio' : 'alerta') + '">' + A.esc(g.est) + '</span>');
+    chips.push(A.chipEstado(g));                                  // estado de lesión en español, siempre (diccionario único de NbaUtil)
     var d = p.descanso && p.descanso[g.eq];
     if (d && d.b2b) chips.push('<span class="tag alerta">Back-to-back</span>'); else if (d && d.tres_en_cuatro) chips.push('<span class="tag medio">3 en 4 días</span>');
     if (g.rol) chips.push('<span class="tag">' + A.esc(g.rol.charAt(0).toUpperCase() + g.rol.slice(1)) + '</span>');

@@ -43,7 +43,8 @@ test('etiquetas: sin duplicar la lesión, cortas, graves primero y decimales con
   const g = { est: 'Questionable', fl: ['minutos justos (25)', 'lesión: Questionable'] };
   const s = { fl: ['riesgo de blowout alto (spread 15.5): titulares pueden sentarse', 'historial en contra'] };
   const t = U.etiquetas(g, s);
-  assert.deepStrictEqual(t.map((x) => x.txt), ['Questionable', 'Blowout alto', 'Minutos justos (25)', 'Historial en contra']);
+  assert.deepStrictEqual(t.map((x) => x.txt), ['Cuestionable', 'Blowout alto', 'Minutos justos (25)', 'Historial en contra']);
+  assert.deepStrictEqual(t.map((x) => !!x.estado), [true, false, false, false], 'solo la etiqueta del estado de lesión lleva estado: true');
   assert.deepStrictEqual(t.map((x) => x.nivel), ['alerta', 'alerta', 'medio', 'medio']);
   assert.ok(t[1].full.includes('spread 15,5'));
   assert.strictEqual(U.etiquetas({ est: 'Probable', fl: [] }, {})[0].nivel, 'medio');
@@ -338,4 +339,133 @@ test('honestidad: historial corto (sin tg), partidos del paso y ventaja muy alta
   assert.strictEqual(U.ventajaAlta(-0.3), false, 'solo las positivas');
   assert.strictEqual(U.ventajaAlta(null), false);
   assert.strictEqual(U.ventajaAlta('0.3'), false, 'solo números');
+});
+
+// ------------------------------------------------------------------ v0.11: flujo de combinadas, estados, orden de Líneas
+const pataC = (id, j, c, p, cuota, extra) => Object.assign({ id, j, eq: 'AAA', riv: 'BBB', gid: 'g' + id, m: 'pts', lado: 'mas', c, p, cuota, est: null }, extra || {});
+test('diccionario de estados: en español, una sola fuente; sin lesión → «Sin lesión reportada»', () => {
+  assert.strictEqual(U.estadoJugador({ est: 'Questionable' }).txt, 'Cuestionable');
+  assert.strictEqual(U.estadoJugador({ est: 'Day-To-Day' }).txt, 'Día a día');
+  assert.strictEqual(U.estadoJugador({ est: 'Out' }).nivel, 'alto');
+  assert.strictEqual(U.estadoJugador({}).txt, 'Sin lesión reportada');
+  assert.strictEqual(U.estadoJugador(null).nivel, 'ok');
+  assert.strictEqual(U.txtEstado('Doubtful'), 'Dudoso');
+  assert.strictEqual(U.txtEstado('Raro'), 'Raro');
+  // «dudosos y bajas» = cualquier estado que no sea Probable (la regla del semáforo)
+  assert.deepStrictEqual(['Questionable', 'Doubtful', 'Out', 'Day-To-Day', 'Probable', null].map((e) => U.esDudoso({ est: e })), [true, true, true, true, false, false]);
+  assert.strictEqual(U.esDudoso(null), false);
+  // las etiquetas de una línea también dicen el estado en español
+  assert.strictEqual(U.corto('lesión: Out'), 'Baja');
+  assert.strictEqual(U.etiquetas({ est: 'Doubtful' }, {})[0].txt, 'Dudoso');
+});
+test('veredicto de la combinada: todo verde y razonable sigue verde', () => {
+  const legs = [pataC(1, 'A', 'verde', 0.8, 1.4), pataC(2, 'B', 'verde', 0.8, 1.5), pataC(3, 'C', 'verde', 0.75, 1.5)];
+  const c = { conj: 0.46, ev: 0.12, cuota: 3.1 };
+  const v = U.veredictoCombinada(legs, c, {});
+  assert.strictEqual(v.color, 'verde'); assert.deepStrictEqual(v.motivos, []);
+  assert.strictEqual(U.veredictoCombinada([], c), null);
+});
+test('veredicto honesto: una ventaja de más de 50% no puede ser verde', () => {
+  const legs = [pataC(1, 'A', 'verde', 0.8, 1.4), pataC(2, 'B', 'verde', 0.8, 1.5)];
+  assert.strictEqual(U.veredictoCombinada(legs, { conj: 0.6, ev: 0.5, cuota: 2.1 }).color, 'verde', 'el límite no cuenta');
+  const v = U.veredictoCombinada(legs, { conj: 0.6, ev: 0.62, cuota: 2.7 });
+  assert.strictEqual(v.color, 'amarillo'); assert.match(v.txt, /\+62%/); assert.match(v.txt, /no es creíble/);
+  assert.strictEqual(U.veredictoCombinada(legs, { conj: 0.6, ev: 1.4, cuota: 4 }).color, 'rojo', 'más de 100%: rojo');
+});
+test('veredicto honesto: un jugador repetido en 3 patas baja a amarillo; en 4, a rojo; dos alertas juntas, rojo', () => {
+  const rep = (n) => Array.from({ length: n }, (_, i) => pataC(7, 'Repetido', 'verde', 0.8, 1.4, { m: ['pts', 'reb', 'ast', 'pra'][i], gid: 'g7' }));
+  const c = { conj: 0.4, ev: 0.1, cuota: 2.7 };
+  assert.strictEqual(U.veredictoCombinada(rep(2), c).color, 'verde', 'dos patas del mismo jugador todavía no');
+  const v3 = U.veredictoCombinada(rep(3), c);
+  assert.strictEqual(v3.color, 'amarillo'); assert.match(v3.txt, /Repetido está en 3 patas/);
+  assert.strictEqual(U.veredictoCombinada(rep(4), c).color, 'rojo');
+  assert.strictEqual(U.veredictoCombinada(rep(3), { conj: 0.4, ev: 0.7, cuota: 4 }).color, 'rojo', 'ventaja irreal + jugador repetido');
+});
+test('veredicto: se mantiene la regla de probabilidad conjunta y el peor color de las patas', () => {
+  const v = [pataC(1, 'A', 'verde', 0.8, 1.4), pataC(2, 'B', 'verde', 0.8, 1.5)];
+  assert.strictEqual(U.veredictoCombinada(v, { conj: 0.15, ev: 0, cuota: 2 }).color, 'amarillo');
+  assert.strictEqual(U.veredictoCombinada(v, { conj: 0.05, ev: 0, cuota: 2 }).color, 'rojo');
+  assert.strictEqual(U.veredictoCombinada([pataC(1, 'A', 'amarillo', 0.6, 1.5), pataC(2, 'B', 'verde', 0.8, 1.5)], { conj: 0.5, ev: 0, cuota: 2 }).color, 'amarillo');
+  assert.strictEqual(U.veredictoCombinada([pataC(1, 'A', 'rojo', 0.4, 1.5)], { conj: 0.5, ev: 0, cuota: 2 }).color, 'rojo');
+});
+test('avisos de la combinada: los graves van primero, sin repetir', () => {
+  const legs = [pataC(1, 'Fuera', 'rojo', 0.5, 1.5, { est: 'Out', gid: 'g1' }), pataC(2, 'Duda', 'amarillo', 0.6, 1.5, { est: 'Questionable', gid: 'g1' }),
+    pataC(3, 'Sano', 'verde', 0.8, null, { gid: 'g3' })];
+  const a = U.avisosCombinada(legs, { conj: 0.05, ev: 0.8, cuota: null, corr: 1 }, { estadoDe: (gid) => (gid === 'g3' ? 2 : 0) });
+  const niveles = a.map((x) => x.nivel);
+  assert.deepStrictEqual(niveles, niveles.slice().sort((x, y) => ({ alto: 0, medio: 1, info: 2 })[x] - ({ alto: 0, medio: 1, info: 2 })[y]), 'orden: alto, medio, info');
+  assert.ok(a[0].grave && a[0].nivel === 'alto');
+  const txt = a.map((x) => x.txt).join('\n');
+  assert.match(txt, /menor al 10%/); assert.match(txt, /ventaja estimada es muy alta \(\+80%\)/); assert.match(txt, /Fuera figura baja/);
+  assert.match(txt, /Duda figura cuestionable/); assert.match(txt, /Sano: el partido ya empezó/); assert.match(txt, /Faltan cuotas/);
+  assert.ok(a.findIndex((x) => /Fuera figura baja/.test(x.txt)) < a.findIndex((x) => /Duda figura cuestionable/.test(x.txt)), 'la baja antes que el cuestionable');
+  const rep = U.avisosCombinada([pataC(7, 'R', 'verde', 0.8, 1.4), pataC(7, 'R', 'verde', 0.8, 1.4, { m: 'reb' }), pataC(7, 'R', 'verde', 0.8, 1.4, { m: 'ast' })], { conj: 0.4, ev: 0.1, cuota: 2.7 }, {});
+  assert.ok(rep[0].grave && /R aparece 3 veces/.test(rep[0].txt));
+  assert.deepStrictEqual(U.avisosCombinada([pataC(1, 'A', 'verde', 0.8, 1.5)], { conj: 0.8, ev: 0.1, cuota: 1.5 }, {}), []);
+});
+test('calcularCombinada y cuotaTotalPatas: cuota, probabilidad, ventaja y sin cuota', () => {
+  const Corr = require('../docs/correlacion.js');
+  const legs = [pataC(1, 'A', 'verde', 0.8, 1.5), pataC(2, 'B', 'verde', 0.7, 2)];
+  const c = U.calcularCombinada(legs, Corr);
+  assert.ok(Math.abs(c.cuota - 3) < 1e-9 && Math.abs(c.conj - 0.56) < 0.03 && Math.abs(c.ev - (c.conj * 3 - 1)) < 1e-9);
+  assert.strictEqual(U.cuotaTotalPatas([pataC(1, 'A', 'verde', 0.8, null)]), null);
+  assert.strictEqual(U.calcularCombinada([pataC(1, 'A', 'verde', 0.8, null)], Corr).ev, null);
+  assert.strictEqual(U.cuotaTotalPatas([]), null);
+});
+test('orden de Líneas: por ventaja, las filas «revisá» (> 15 puntos) van después de las confiables', () => {
+  const it = (j, edge, p) => ({ g: { j }, s: { edge, p, cu: 2, h: {}, n: {} } });
+  const l = [it('Loco', 0.40, 0.7), it('A', 0.10, 0.6), it('Rev2', 0.20, 0.8), it('B', 0.05, 0.6), it('C', -0.02, 0.6)];
+  assert.deepStrictEqual(U.ordenarLista(l, 'edge').map((x) => x.g.j), ['A', 'B', 'C', 'Loco', 'Rev2']);
+  assert.deepStrictEqual(U.ordenarLista(l, 'p').map((x) => x.g.j), ['Rev2', 'Loco', 'A', 'B', 'C'], 'solo el orden por ventaja las manda al final');
+  assert.deepStrictEqual(U.ordenarLista([it('X', 0.15, 0.5), it('Y', 0.16, 0.5)], 'edge').map((x) => x.g.j), ['X', 'Y'], '15 puntos justos no es «revisá»');
+});
+test('una fila por jugador: el líder es su fila mejor ubicada y el resto, sus otros mercados en el mismo orden', () => {
+  const it = (id, j, m) => ({ g: { id, j, m }, s: {} });
+  const l = [it(1, 'A', 'pts'), it(2, 'B', 'pts'), it(1, 'A', 'reb'), it(3, 'C', 'pts'), it(1, 'A', 'pra'), it(2, 'B', 'ast')];
+  const g = U.agruparPorJugador(l);
+  assert.deepStrictEqual(g.map((x) => x.j), ['A', 'B', 'C']);
+  assert.deepStrictEqual(g.map((x) => x.lider.g.m), ['pts', 'pts', 'pts']);
+  assert.deepStrictEqual(g.map((x) => x.resto.map((r) => r.g.m)), [['reb', 'pra'], ['ast'], []]);
+  assert.deepStrictEqual(U.agruparPorJugador(null), []);
+});
+test('acierto real: porcentaje solo con muestra suficiente; si no, «muestra chica» sin porcentaje', () => {
+  const h = U.hitReal({ n: 25, ganadas: 5, tasa: 0.2 }, U.MUESTRA_COMBS);
+  assert.deepStrictEqual([h.k, h.n, h.pct, h.chica], [5, 25, 0.2, false]);
+  assert.strictEqual(U.txtHitReal(h), '5 de 25 (20%)');
+  const chica = U.hitReal({ n: 12, ganadas: 3, tasa: 0.25 }, U.MUESTRA_COMBS);
+  assert.strictEqual(chica.pct, null); assert.strictEqual(U.txtHitReal(chica), '3 de 12 · muestra chica');
+  const v = U.hitReal({ n: 290, aciertos: 169, tasa: 0.5828 }, U.MUESTRA_LINEAS);
+  assert.strictEqual(U.txtHitReal(v), '169 de 290 (58%)');
+  assert.strictEqual(U.txtHitReal(U.hitReal({ n: 29, aciertos: 20, tasa: 0.69 }, U.MUESTRA_LINEAS)), '20 de 29 · muestra chica');
+  assert.strictEqual(U.hitReal({ n: 0 }), null); assert.strictEqual(U.hitReal(null), null); assert.strictEqual(U.txtHitReal(null), '');
+});
+test('día operativo (corte a medianoche ET) y seguimiento de apuestas abiertas', () => {
+  const ms = (iso) => Date.parse(iso);
+  assert.strictEqual(U.fechaET(ms('2026-12-19T04:59:00Z')), '2026-12-18', '23:59 ET sigue siendo el día 18');
+  assert.strictEqual(U.fechaET(ms('2026-12-19T05:01:00Z')), '2026-12-19', 'pasada la medianoche ET ya es el 19');
+  assert.strictEqual(U.fechaET(ms('2026-07-19T03:59:00Z')), '2026-07-18', 'en verano la medianoche ET son las 04:00 UTC');
+  assert.strictEqual(U.sumarDias('2026-12-31', 1), '2027-01-01'); assert.strictEqual(U.sumarDias('2026-03-01', -1), '2026-02-28');
+  const ahora = ms('2026-12-19T06:30:00Z');                   // 01:30 ET del 19, con la página todavía en el día 18 o ya en el 19
+  assert.strictEqual(U.sigueAbierta('2026-12-18', '2026-12-18', ahora), true);
+  assert.strictEqual(U.sigueAbierta('2026-12-18', '2026-12-19', ahora), true, 'apuesta de anoche con los datos ya de hoy');
+  assert.strictEqual(U.sigueAbierta('2026-12-19', '2026-12-19', ahora), true);
+  assert.strictEqual(U.sigueAbierta('2026-12-16', '2026-12-19', ahora), false, 'más vieja que el día anterior: no se sigue');
+  assert.strictEqual(U.sigueAbierta(undefined, '2026-12-19', ahora), false);
+});
+test('firma de apuesta: mismo día, patas, casa, monto y cuota → mismo id (no se registra dos veces); si algo cambia, otro id', () => {
+  const base = () => ({ fecha: '2026-12-18', casa: 'Betano', monto: 1000, cuota: 3.1, legs: [{ id: 1, m: 'pts', L: 20.5, lado: 'mas' }, { id: 2, m: 'reb', L: 7.5, lado: 'mas' }] });
+  const a = U.firmaApuesta(base());
+  assert.strictEqual(U.firmaApuesta(base()), a);
+  const b = base(); b.legs.reverse(); assert.strictEqual(U.firmaApuesta(b), a, 'el orden de las patas no cambia la firma');
+  const c = base(); c.monto = 1500; assert.notStrictEqual(U.firmaApuesta(c), a);
+  const d = base(); d.legs[0].L = 21.5; assert.notStrictEqual(U.firmaApuesta(d), a);
+  const e = base(); e.casa = 'Stake'; assert.notStrictEqual(U.firmaApuesta(e), a);
+  assert.match(a, /^a20261218[0-9a-z]+$/);
+});
+test('escalera y totales viven en NbaUtil: la barra solo usa pasos con cuota y la IA los reexporta', () => {
+  const g = { pasos: [{ L: 20.5, cu: 1.9, p: 0.6 }, { L: 10.5, cu: 1.2, p: 0.9 }, { L: 30.5, cu: null, p: 0.2 }, { L: 25.5, cu: 3, p: 0.3 }] };
+  assert.deepStrictEqual(U.escalera(g).map((s) => s.L), [10.5, 20.5, 25.5]);
+  assert.deepStrictEqual(U.escalera({ pasos: [{ L: 5.5, cu: 1.7, p: 0.7 }] }).length, 1, 'una sola línea publicada: la tarjeta no muestra barra');
+  assert.deepStrictEqual(U.escalera(null), []);
+  assert.deepStrictEqual(U.totales([]), { cuota: null, p: null, indep: null, corr: 0, uno: null });
 });

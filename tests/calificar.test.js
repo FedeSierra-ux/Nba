@@ -93,3 +93,12 @@ test('validación: datos corruptos de localStorage no pasan', () => {
   const dup = C.leerApuestas([APUESTAS.apuestas[0], APUESTAS.apuestas[0]]);
   assert.strictEqual(dup.apuestas.length, 1); assert.strictEqual(dup.descartadas, 1);
 });
+
+test('validarPata guarda el lado local, el id de ESPN y la hora de inicio (seguimiento en vivo pasada la medianoche ET) y descarta basura', () => {
+  const l = C.validarPata({ id: 5, m: 'pts', L: 20.5, loc: true, espn: '401910133', utc: '2026-12-19T00:00:00Z' });
+  assert.strictEqual(l.loc, true); assert.strictEqual(l.espn, '401910133'); assert.strictEqual(l.utc, '2026-12-19T00:00:00Z');
+  const v = C.validarPata({ id: 5, m: 'pts', L: 20.5, loc: 'si', espn: '<img src=x>', utc: 'mañana' });
+  assert.strictEqual(v.loc, null); assert.strictEqual(v.espn, null); assert.strictEqual(v.utc, null);
+  const vieja = C.validarPata({ id: 5, m: 'pts', L: 20.5 });            // apuestas guardadas por versiones anteriores
+  assert.deepStrictEqual([vieja.loc, vieja.espn, vieja.utc], [null, null, null]);
+});

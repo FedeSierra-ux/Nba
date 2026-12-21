@@ -132,12 +132,13 @@ window.__hoy.catch(function () {});</script>
           </div>
           <div class="filtros checks">
             <label class="check"><input type="checkbox" id="f-completo" autocomplete="off"> Solo modelo completo</label>
+            <label class="check"><input type="checkbox" id="f-ocultar-bajas" autocomplete="off"> Ocultar dudosos y bajas</label>
             <label class="check"><input type="checkbox" id="f-menos" autocomplete="off"> Mostrar también «menos de» en la página del jugador</label>
           </div>
         </details>
         <label class="orden">Ordenar por
           <select id="f-orden" autocomplete="off">
-            <option value="edge" selected>Ventaja</option>
+            <option value="edge" selected>Ventaja (revisá al final)</option>
             <option value="p">Modelo</option>
             <option value="hit">Acierto</option>
             <option value="cuota">Cuota</option>
@@ -285,6 +286,7 @@ window.__hoy.catch(function () {});</script>
 <script src="apuestas.js?v=0.10.0"></script>
 <script src="vivo.js?v=0.10.0"></script>
 <script src="jugador.js?v=0.10.0"></script>
+<script src="tarjeta.js?v=0.10.0"></script>
 <script src="asistente.js?v=0.10.0"></script>
 <script src="app.js?v=0.10.0"></script>
 </body>
