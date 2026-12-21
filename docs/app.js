@@ -447,8 +447,12 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
   var guardarTicket = function () { guardar(CLAVE_TICKET, { fecha: S.data.fecha, legs: S.ticket, stake: S.stake }); };
 
   // ----------------------------------------------------------------- utilidades
+  var FMT_HORA = null;        // Intl.DateTimeFormat cuesta ~0,3 ms por instancia: se crea una sola vez (se llama una vez por partido y por fila)
   function hora(utc) {
-    try { return new Intl.DateTimeFormat('es-AR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date(utc)); }
+    try {
+      if (!FMT_HORA) FMT_HORA = new Intl.DateTimeFormat('es-AR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'America/Argentina/Buenos_Aires' });
+      return FMT_HORA.format(new Date(utc));
+    }
     catch (e) { return ''; }
   }
   function hace(iso) {
@@ -466,6 +470,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
   var badgeEstado = function (e) { return e ? '<span class="estado-badge ' + (e === 3 ? 'final' : 'vivo') + '">' + (ESTADO[e] || 'Empezado') + '</span>' : ''; };
   var descPata = function (l) { return String(l.j || 'Pata') + ' ' + (LADO[l.lado] || 'más de').toLowerCase() + ' ' + fL(l.L) + ' ' + lectura(l); };
   var despues = function (f) { requestAnimationFrame(function () { setTimeout(f, 0); }); };
+  /* Trabajo que no hace falta para el primer pintado: cuando el navegador está libre (a más tardar a los 2 s); sin requestIdleCallback (Safari), un setTimeout. */
+  var enReposo = function (f) { if (window.requestIdleCallback) window.requestIdleCallback(f, { timeout: 2000 }); else setTimeout(f, 300); };
   var partidoDe = function (gid) { return S.porGid.get(gid) || null; };
 
   /* JSON de data/ con caché en memoria (ttl en ms; sin ttl = toda la sesión). 404 → null (todavía no existe). */
@@ -563,7 +569,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     if (!esMovil()) $$('#mas-filtros').open = true;
     enrutar({ inicial: true });              // pinta solo la sección visible (Líneas, Sugeridas y Método se pintan al entrar)
     // Las sugeridas no hacen falta para el primer pintado: se calculan en una tarea aparte, después del frame.
-    despues(function () { prepararSugeridas(); recordarNombres(); });
+    despues(function () { enReposo(function () { prepararSugeridas(); recordarNombres(); }); });
     if (!window.__sinVigilancia) vigilarDatos();
   }
 
@@ -851,12 +857,23 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
       (bloq ? ' disabled' : '') + (nombre ? ' aria-label="' + esc(nombre) + '"' : '') + '>' + etiqueta + '</button>';
   }
 
+  /* Contenido de la columna de acierto (la ventana elegida: L5, L10, L20…). Aparte para poder repintar solo esa columna al cambiar la ventana. */
+  function htmlColHit(s) { return '<span class="sr-only">Acierto en ' + VENT[S.acierto].largo.toLowerCase() + ' </span>' + pillAcierto(s, S.acierto); }
+  /* Cambió la ventana de acierto y el orden no depende de ella: se reescribe solo .col-hit de cada fila ya pintada (en vez de armar de nuevo toda la tabla). */
+  function repintarColHit(sel, buscar) {
+    var filas = document.querySelectorAll(sel + ' .linea');
+    for (var i = 0; i < filas.length; i++) {
+      var it = buscar(filas[i].dataset.k), col = it && filas[i].querySelector('.col-hit');
+      if (col) col.innerHTML = htmlColHit(it.s);
+    }
+  }
+
   /* Una fila: foto, jugador y partido · «Más de X mercado» con la cuota de Betano e insignias · acierto (ventana elegida) ·
      Modelo (color del semáforo) · Ventaja; abajo, los últimos 10 y «+ Agregar». Tocar la fila abre la página del jugador.
      (La escalera completa ya no se despliega en la fila: está en la página del jugador, con gráfico y tabla de todas las líneas.) */
   function tarjeta(it) {
     var g = it.g, s = it.s, k = gkey(g), t = legDe(g), est = estadoDe(g.gid), c = color(s.c);
-    var activo = !!t && t.L === s.L && t.lado === 'mas', href = hrefJug(g, s.L), v = VENT[S.acierto];
+    var activo = !!t && t.L === s.L && t.lado === 'mas', href = hrefJug(g, s.L);
     var tags = etiquetas(g, s, 2, true);
     return '<article class="linea c-' + c + (est ? ' empezado' : '') + '" data-k="' + esc(k) + '" data-href="' + esc(href) + '">' +
       '<div class="col-jug">' + foto(g) +
@@ -867,7 +884,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
       '</div>' +
       '<div class="col-ins">' + insignias(g, s.L, ['segura', 'valor']) + '</div>' +
       '<div class="col-barras">' + barras(g, s) + '</div>' +
-      '<div class="col-num col-hit"><span class="sr-only">Acierto en ' + v.largo.toLowerCase() + ' </span>' + pillAcierto(s, S.acierto) + '</div>' +
+      '<div class="col-num col-hit">' + htmlColHit(s) + '</div>' +
       '<div class="col-num col-prob"><span class="sr-only">Probabilidad del modelo </span><b>' + fP(s.p) + '</b></div>' +
       '<div class="col-num col-edge ' + claseSigno(s.edge) + (U.ventajaAlta(s.edge) ? ' edge-alta' : '') + '"' + (U.ventajaAlta(s.edge) ? ' title="' + esc(TXT_ALTA) + '"' : '') +
         '><span class="sr-only">Ventaja contra Betano, en puntos </span><b>' + U.fEdge(s.edge) + '</b>' + marcaAlta(s.edge) + '</div>' +
@@ -1389,7 +1406,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     $$('#f-acierto').addEventListener('change', function (e) {
       S.acierto = U.leerVentana(e.target.value);
       guardar(CLAVE_ACIERTO, S.acierto); marcarAcierto();
-      if (S.vista === 'lineas' && !S.sucio.filtro) { if (S.orden === 'hit') ordenarYPintar(); else pintarLista(); } else S.sucio.filtro = true;
+      if (S.vista === 'lineas' && !S.sucio.filtro) { if (S.orden === 'hit') ordenarYPintar(); else repintarColHit('#lineas', function (k) { return S.lista[S.pos.get(k)]; }); } else S.sucio.filtro = true;
+      repintarColHit('#bajas-lista', function (k) { return (S.bajas || []).find(function (b) { return gkey(b.g) === k; }); });   // las filas de Partidos también muestran la ventana elegida
       anunciar('Columna de acierto: ' + VENT[S.acierto].largo.toLowerCase() + '.');
     });
 

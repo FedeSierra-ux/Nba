@@ -3,6 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script>/* el JSON empieza a bajar ya, en paralelo con el CSS y los scripts. «no-cache» revalida con ETag (304 si no cambió) y nunca muestra datos viejos */
+window.__hoy = fetch('data/hoy.json', { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+window.__hoy.catch(function () {});</script>
 <title>NBA Semáforo</title>
 <meta name="description" content="Líneas «más de» de jugadores NBA al estilo props.cash: línea de Betano, tasas de acierto de toda la temporada por jugador, mejores líneas, semáforo de riesgo y armador de combinadas.">
 <meta name="theme-color" content="#0a0c0f">
@@ -12,9 +15,6 @@
 <!-- Barlow + Barlow Condensed (números grandes). No bloquea el primer pintado: se aplica cuando llega; sin red, quedan las fuentes del sistema -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&amp;family=Barlow:wght@400;500;600;700&amp;display=swap" media="print" onload="this.media='all'">
 <link rel="stylesheet" href="estilos.css?v=0.10.0">
-<script>/* el JSON empieza a bajar ya, en paralelo con el CSS y los scripts. «no-cache» revalida con ETag (304 si no cambió) y nunca muestra datos viejos */
-window.__hoy = fetch('data/hoy.json', { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
-window.__hoy.catch(function () {});</script>
 </head>
 <body data-seccion="partidos">
 <header class="barra">
