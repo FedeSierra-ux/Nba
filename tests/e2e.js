@@ -31,6 +31,8 @@ const U = require('../docs/app.js');
 const GRUPOS = U.filtrarCuotaMin(DATOS.grupos.filter((g) => g.pasos && g.pasos.length && !['oreb', 'dreb'].includes(g.m)))
   .map((g) => (!g.tg && TG[U.gkey(g)] ? Object.assign({}, g, { tg: TG[U.gkey(g)] }) : g));
 const FOTOS = /cdn\.nba\.com\/headshots\//;
+const LOGOS = /cdn\.nba\.com\/logos\//;
+const SVG_LOGO = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 10 10"><circle cx="5" cy="5" r="5" fill="#888"/></svg>';
 const FUENTES = /fonts\.(googleapis|gstatic)\.com/;
 const Sug = require('../docs/sugeridas.js');
 const PRINCIPALES = ['pts', 'reb', 'ast', 'pra', 'pr', 'pa', 'ra'];
@@ -87,12 +89,15 @@ const esperar = async (p, ms = 120) => {
   await p.waitForFunction(() => !document.querySelector('#jugador [aria-busy="true"]'), null, { timeout: 8000 }).catch(() => {});
 };
 // sin fuentes de Google ni ESPN: nunca sale a internet
-async function rutasBase(ctx, fotos = 'png') {
+async function rutasBase(ctx, fotos = 'png', logos = 'svg') {
   await ctx.route(FUENTES, (r) => r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
   await ctx.route(ESPN_RE, (r) => r.fulfill({ json: espnEstado('pre') }));
   await ctx.route('**/data/version.json', (r) => r.fulfill({ json: { generado_en: DATOS.generado_en } }));   // la vigilancia mira este archivito (no está en git)
   if (fotos === 'png') await ctx.route(FOTOS, (r) => r.fulfill({ status: 200, contentType: 'image/png', body: PNG }));
   else await ctx.route(FOTOS, (r) => r.fulfill({ status: 404, contentType: 'text/plain', body: 'no' }));
+  // logos de equipos (CDN de la NBA): un SVG mínimo, o 404 para probar que el logo desaparece y queda el código
+  if (logos === 'svg') await ctx.route(LOGOS, (r) => r.fulfill({ status: 200, contentType: 'image/svg+xml', body: SVG_LOGO }));
+  else await ctx.route(LOGOS, (r) => r.fulfill({ status: 404, contentType: 'text/plain', body: 'no' }));
 }
 const ESPN_RE = /site\.api\.espn\.com/;
 const st = (p) => p.evaluate(() => ({
@@ -794,7 +799,7 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     await q.route('**/data/hoy.json', (r) => r.fulfill({ json: d }));
     await ir(q);
     assert.strictEqual(await q.evaluate(() => window.__xss), undefined);
-    assert.strictEqual(await q.locator('#partidos img').count(), 0);
+    assert.strictEqual(await q.locator('#partidos img:not(.logo-eq)').count(), 0);
     const tags = await q.$$eval('.partido .p-datos .tag:first-child', (e) => e.map((x) => x.textContent));
     assert.ok(/^Spread /.test(tags[1]) && !/^\s*−/.test(tags[1]), tags[1]);
     assert.strictEqual(tags[2], "Pick'em");
@@ -1445,7 +1450,7 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     await q.waitForFunction(() => [...document.querySelectorAll('#lineas .linea')].filter((r) => !r.closest('.jug-resto')).slice(0, 3).every((r) => r.querySelector('.foto-ini')));
     const r = await q.$$eval(LID, (rs) => rs.slice(0, 3).map((x) => {
       const f = x.querySelector('.foto-ini'), cs = getComputedStyle(f), b = f.getBoundingClientRect();
-      return { nombre: x.querySelector('.nombre').textContent, ini: f.textContent, radio: cs.borderRadius, w: Math.round(b.width), h: Math.round(b.height), img: x.querySelectorAll('img').length, oculto: f.getAttribute('aria-hidden') };
+      return { nombre: x.querySelector('.nombre').textContent, ini: f.textContent, radio: cs.borderRadius, w: Math.round(b.width), h: Math.round(b.height), img: x.querySelectorAll('img:not(.logo-eq)').length, oculto: f.getAttribute('aria-hidden') };
     }));
     r.forEach((x) => {
       assert.strictEqual(x.ini, U.iniciales(x.nombre)); assert.strictEqual(x.img, 0, 'sin <img> roto');
@@ -1453,12 +1458,100 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     });
     // al repintar la fila (sumarla a la combinada) no vuelve a pedir la foto: directamente las iniciales
     await q.click('#lineas .linea >> visible=true >> nth=0 >> .col-acc .add'); await esperar(q);
-    assert.strictEqual(await q.locator('#lineas .linea >> visible=true >> nth=0 >> img').count(), 0);
+    assert.strictEqual(await q.locator('#lineas .linea >> visible=true >> nth=0 >> img:not(.logo-eq)').count(), 0);
     // y en la página del jugador, la foto grande también son las iniciales
     await q.click('#lineas .linea >> visible=true >> nth=0 >> .nombre'); await esperar(q, 200);
     assert.strictEqual(await q.locator('#jugador .jcab .foto-ini').count(), 1);
     await q.goBack(); await esperar(q, 200);
     await q.locator('#lineas .linea >> visible=true >> nth=0 >> .col-jug').screenshot({ path: SHOTS ? path.join(SHOTS, 'm-foto-iniciales.png') : path.join(require('node:os').tmpdir(), 'nba-foto.png') });
+    assert.deepStrictEqual(propios, []);
+    await ctx.close();
+  });
+
+  // ====================================================================== v0.12: logos de equipos
+  await paso('móvil: logos de equipos junto al código en Partidos, top 3, Líneas, Mi combinada, Sugeridas y jugador (sin mover las filas ni desbordar)', async () => {
+    const q = await nuevaPagina(movil, errores, 'móvil-logos');
+    await ir(q); await q.evaluate(() => localStorage.clear());
+    const urlOk = (src, cod) => src === 'https://cdn.nba.com/logos/nba/' + U.idEquipo(cod) + '/global/D/logo.svg';
+    const compartidos = async (sel) => q.$$eval(sel, (ims) => ims.map((i) => ({ w: i.getAttribute('width'), h: i.getAttribute('height'), lazy: i.getAttribute('loading'), dec: i.getAttribute('decoding'), ref: i.getAttribute('referrerpolicy'), alt: i.getAttribute('alt'), ok: i.complete && i.naturalWidth > 0 })));
+    // Partidos: un logo por equipo, con el id de la NBA de su código
+    await ir(q, '#/partidos');
+    const ps = await q.$$eval('#partidos .partido', (cs) => cs.map((c) => ({ gid: c.dataset.gid, logos: [...c.querySelectorAll('.p-equipos .logo-eq')].map((i) => i.getAttribute('src')), cods: [...c.querySelectorAll('.p-eq')].map((e) => e.textContent.trim().match(/[A-Z]{2,4}/)[0]) })));
+    assert.strictEqual(ps.length, DATOS.partidos.length);
+    ps.forEach((x) => { assert.strictEqual(x.logos.length, 2, x.gid); x.cods.forEach((c, i) => assert.ok(urlOk(x.logos[i], c), x.gid + ' ' + c + ' ' + x.logos[i])); });
+    const lp = await compartidos('#partidos .logo-eq');
+    lp.forEach((l) => { assert.deepStrictEqual([l.w, l.h, l.lazy, l.dec, l.ref, l.alt], ['20', '20', 'lazy', 'async', 'no-referrer', '']); });
+    // las imágenes son perezosas: se cargan las que están cerca de la pantalla (la primera tarjeta)
+    await q.locator('#partidos .partido').first().scrollIntoViewIfNeeded();
+    await q.waitForFunction(() => [...document.querySelectorAll('#partidos .partido:first-child .logo-eq')].every((i) => i.complete && i.naturalWidth > 0));
+    await sinScrollHorizontal(q, 'Partidos con logos');
+    // top 3 de la franja: no hay código a la vista, así que el alt es el nombre del equipo
+    const top = await q.$$eval('#franja-top .ft-txt .logo-eq', (ims) => ims.map((i) => i.getAttribute('alt')));
+    assert.ok(top.length >= 1 && top.every((a) => a.length > 5), 'top 3: ' + top);
+    await q.locator('#partidos .partido').first().scrollIntoViewIfNeeded(); await captura(q, 'm-logos-partidos');
+    // Líneas: en la fila, equipo y rival; la altura de la fila no cambia por los logos
+    await ir(q, '#/lineas');
+    const f = await q.evaluate((sel) => {
+      const r = document.querySelector(sel), alto = () => Math.round(r.getBoundingClientRect().height), con = alto();
+      const logos = [...r.querySelectorAll('.jug-cab .logo-eq')].map((i) => ({ src: i.getAttribute('src'), alt: i.getAttribute('alt'), w: i.getAttribute('width') }));
+      const st = document.createElement('style'); st.textContent = '.logo-eq{display:none!important}'; document.head.appendChild(st);
+      const sin = alto(); st.remove();
+      return { con, sin, logos, eq: r.dataset.k };
+    }, LID);
+    assert.strictEqual(f.logos.length, 2, 'equipo y rival: ' + JSON.stringify(f.logos));
+    assert.ok(f.logos.every((l) => l.alt === '' && l.w === '16'));
+    assert.ok(Math.abs(f.con - f.sin) <= 1, 'los logos no cambian la altura de la fila: ' + f.con + ' vs ' + f.sin);
+    const g0 = GRUPOS.find((x) => gkey(x) === f.eq);
+    assert.ok(urlOk(f.logos[0].src, g0.eq) && urlOk(f.logos[1].src, g0.riv), f.eq + ' ' + JSON.stringify(f.logos));
+    await sinScrollHorizontal(q, 'Líneas con logos');
+    // Mi combinada (la tarjeta única): sumo una pata y la veo en la pestaña
+    await q.click(LID + ' >> visible=true >> nth=0 >> .col-acc .add'); await esperar(q);
+    await ir(q, '#/combinada');
+    const tk = await q.$$eval('#ticket-cuerpo .cx-pata .cx-quien .logo-eq', (ims) => ims.map((i) => i.getAttribute('src')));
+    assert.strictEqual(tk.length, 2); assert.ok(urlOk(tk[0], g0.eq) && urlOk(tk[1], g0.riv));
+    await sinScrollHorizontal(q, 'Mi combinada con logos');
+    // Sugeridas (misma tarjeta)
+    await ir(q, '#/sugeridas');
+    assert.ok(await q.locator('#sug-dia .cx .cx-quien .logo-eq').count() >= 2, 'logos en las sugeridas');
+    await sinScrollHorizontal(q, 'Sugeridas con logos');
+    // Página del jugador: equipo y rival
+    await ir(q, '#/jugador/' + g0.id + '?m=' + g0.m);
+    await q.waitForSelector('#jugador .jcab-eq .logo-eq');
+    assert.ok(urlOk(await q.getAttribute('#jugador .jcab-eq .logo-eq', 'src'), g0.eq));
+    assert.ok(urlOk(await q.getAttribute('#jugador .jcab-partido .logo-eq', 'src'), g0.riv));
+    assert.strictEqual(await q.getAttribute('#jugador .jcab-eq .logo-eq', 'alt'), '');
+    await sinScrollHorizontal(q, 'Jugador con logos');
+    await captura(q, 'm-logos-jugador');
+    await q.evaluate(() => localStorage.clear()); await q.close();
+  });
+  await paso('móvil: si el logo no carga (404), el <img> desaparece y queda solo el código, sin ícono roto ni pedirlo de nuevo', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, locale: 'es-AR' });
+    await rutasBase(ctx, 'png', '404');
+    const propios = [];
+    let pedidos = 0;
+    await ctx.route(LOGOS, (r) => { pedidos++; r.fulfill({ status: 404, contentType: 'text/plain', body: 'no' }); });
+    const q = await ctx.newPage();
+    q.on('pageerror', (e) => errores.push('móvil-sin-logo pageerror: ' + e.message));
+    q.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) propios.push(m.text()); });
+    await ir(q, '#/partidos');
+    const n = await q.locator('#partidos .partido').count();
+    for (let i = 0; i < n; i++) {        // los logos son perezosos: se piden al acercarse a la pantalla, así que se recorren todas las tarjetas
+      const c = q.locator('#partidos .partido').nth(i); await c.scrollIntoViewIfNeeded();
+      await q.waitForFunction((k) => !document.querySelectorAll('#partidos .partido')[k].querySelector('.logo-eq'), i);
+    }
+    const txt = await q.$$eval('#partidos .p-equipos', (es) => es.map((e) => e.textContent.replace(/\s+/g, ' ').trim()));
+    DATOS.partidos.forEach((p, i) => { assert.ok(txt[i].includes(p.visita) && txt[i].includes(p.local), txt[i]); });
+    await sinScrollHorizontal(q, 'Partidos sin logos');
+    // Líneas (se pintó antes de que fallaran los logos: al mostrarse los pide una vez, falla y desaparece)
+    await q.evaluate(() => { location.hash = '#/lineas'; });
+    await q.waitForFunction(() => document.querySelectorAll('#lineas .linea .jug-cab').length > 0 && ![...document.querySelectorAll('#lineas .linea')].some((r) => r.offsetParent && r.querySelector('.logo-eq')));
+    await q.waitForFunction(() => !document.querySelector('#lineas .linea:not(.jug-resto .linea) .logo-eq'));
+    const antes = pedidos;
+    // al repintar la fila (sumarla a la combinada) los equipos que ya fallaron no se piden de nuevo: directamente el código
+    await q.click('#lineas .linea >> visible=true >> nth=0 >> .col-acc .add'); await esperar(q, 400);
+    assert.strictEqual(await q.locator('#lineas .linea >> visible=true >> nth=0 >> .logo-eq').count(), 0, 'sin <img> de logo roto');
+    assert.strictEqual(pedidos, antes, 'los logos que ya fallaron no se vuelven a pedir');
+    assert.match(await q.textContent('#lineas .linea >> visible=true >> nth=0 >> .jug-cab'), /\b[A-Z]{2,4} (vs|@) [A-Z]{2,4}\b/, 'queda el código del equipo');
     assert.deepStrictEqual(propios, []);
     await ctx.close();
   });

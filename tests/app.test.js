@@ -553,3 +553,45 @@ test('cargarTg: reintenta una vez; si sigue fallando rechaza y el pedido siguien
   assert.deepStrictEqual(bien, {});
   U.fijarTg(null);
 });
+
+test('logos de equipos: las 30 franquicias tienen id único de la NBA y los códigos de hoy.json (y su local_id/visita_id) coinciden', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const cods = Object.keys(U.EQUIPOS);
+  assert.strictEqual(cods.length, 30);
+  const ids = cods.map((c) => U.idEquipo(c));
+  assert.strictEqual(new Set(ids).size, 30, 'ids únicos');
+  ids.forEach((id) => assert.ok(id >= 1610612737 && id <= 1610612766, 'id de franquicia: ' + id));
+  for (const f of ['hoy.ejemplo.json', 'hoy.json']) {
+    const ruta = path.join(__dirname, '../docs/data', f);
+    if (!fs.existsSync(ruta)) continue;
+    const d = JSON.parse(fs.readFileSync(ruta, 'utf8'));
+    assert.ok(d.partidos.length, f);
+    d.partidos.forEach((p) => {
+      ['local', 'visita'].forEach((k) => {
+        assert.ok(U.idEquipo(p[k]), f + ': código sin id ' + p[k]);
+        if (p[k + '_id'] != null) assert.strictEqual(U.idEquipo(p[k]), +p[k + '_id'], f + ': ' + p[k]);
+      });
+    });
+    d.grupos.forEach((g) => { assert.ok(U.idEquipo(g.eq), f + ': eq ' + g.eq); assert.ok(U.idEquipo(g.riv), f + ': riv ' + g.riv); });
+  }
+});
+test('logos de equipos: alias de ESPN/otras fuentes, mayúsculas y código desconocido (sin error)', () => {
+  [['GS', 'GSW'], ['NY', 'NYK'], ['SA', 'SAS'], ['NO', 'NOP'], ['UTAH', 'UTA'], ['WSH', 'WAS'], ['PHO', 'PHX'], ['BRK', 'BKN'], ['CHO', 'CHA'], [' lal ', 'LAL']]
+    .forEach(([alias, c]) => assert.strictEqual(U.idEquipo(alias), U.idEquipo(c), alias));
+  ['', null, undefined, 'XXX', 'toString', '__proto__', 'constructor', 'LA'].forEach((c) => {
+    assert.strictEqual(U.idEquipo(c), null, String(c)); assert.strictEqual(U.logoEquipo(c, 16), ''); assert.strictEqual(U.nombreEquipo(c), '');
+  });
+  assert.strictEqual(U.nombreEquipo('NO'), 'New Orleans Pelicans');
+});
+test('logoEquipo: <img> de tamaño fijo, perezoso, sin referrer, alt vacío (o el nombre si no hay código a la vista) y se omite si ya falló', () => {
+  const h = U.logoEquipo('LAL', 18);
+  assert.match(h, /^<img class="logo-eq" src="https:\/\/cdn\.nba\.com\/logos\/nba\/1610612747\/global\/D\/logo\.svg" width="18" height="18" loading="lazy" decoding="async" alt="" referrerpolicy="no-referrer" data-eqid="1610612747">$/);
+  assert.strictEqual(U.logoUrl(1610612747), 'https://cdn.nba.com/logos/nba/1610612747/global/D/logo.svg');
+  assert.match(U.logoEquipo('GS', 16, true), /alt="Golden State Warriors"/);
+  assert.match(U.logoEquipo('PHI'), /width="18" height="18"/);
+  U.logoFallido(1610612747);
+  assert.strictEqual(U.logoEquipo('LAL', 18), '', 'logo que falló: no se vuelve a pedir');
+  assert.ok(U.logoEquipo('PHI', 18));
+  U.logoFallido(1610612747, false);
+  assert.ok(U.logoEquipo('LAL', 18));
+});

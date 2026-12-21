@@ -1457,3 +1457,17 @@ button.gb:focus-visible { outline: 2px solid var(--azul); outline-offset: 2px; z
 .confirmar-acc { display: flex; gap: 8px; flex-wrap: wrap; }
 .confirmar-acc .btn { flex: 1 1 90px; min-height: 40px; }
 @media (prefers-reduced-motion: reduce) { .toast-in { animation: none; } }
+
+/* ===== L (logos) ===== */
+/* Logo del equipo junto a su código (CDN de la NBA). Tamaño fijo por atributos width/height: no mueve el layout. Si no carga, el <img>
+   se quita y queda solo el código. El margen va en el <img> (no en un espacio) para que sin logo no quede hueco. */
+.logo-eq { display: inline-block; flex: none; object-fit: contain; vertical-align: -.25em; margin-right: .3em; max-width: none; background: none; border: 0; }
+/* En línea con texto chico (fila de Líneas, ticket, top 3): no agrandan el renglón */
+.jug-cab .logo-eq, .cx-quien .logo-eq, .ft-txt .logo-eq { vertical-align: -3px; margin-right: 3px; }
+.jug-cab .mut .logo-eq ~ .logo-eq, .cx-quien small .logo-eq ~ .logo-eq { margin-left: 1px; }
+.p-eq { white-space: nowrap; }                       /* cada equipo es una unidad: si no entran los dos en una línea, baja el segundo entero */
+.p-equipos { font-size: 22px; }
+.p-equipos small { font-size: 12px; }
+.p-equipos .logo-eq { width: 20px; height: 20px; margin-right: 4px; vertical-align: -3px; }
+.jcab-eq .logo-eq { vertical-align: -5px; margin-right: 6px; }
+.jcab-partido .logo-eq { vertical-align: -4px; margin: 0 4px 0 2px; }

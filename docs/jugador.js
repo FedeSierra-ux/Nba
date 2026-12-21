@@ -90,11 +90,11 @@
     if (g.rol) chips.push('<span class="tag">' + A.esc(g.rol.charAt(0).toUpperCase() + g.rol.slice(1)) + '</span>');
     if (g.min) chips.push('<span class="tag">' + Math.round(g.min) + ' min proyectados</span>');
     var rec = p.records && p.records[g.eq] ? ' <span class="mut">(' + A.esc(p.records[g.eq]) + ')</span>' : '';
-    var partido = (g.loc ? 'vs ' : '@ ') + A.esc(g.riv) + (p.utc ? ' · ' + A.esc(A.hora(p.utc)) + ' ART' : '');
+    var partido = (g.loc ? 'vs ' : '@ ') + U.logoEquipo(g.riv, 18) + A.esc(g.riv) + (p.utc ? ' · ' + A.esc(A.hora(p.utc)) + ' ART' : '');
     return '<a class="volver" href="' + A.esc(A.hrefVista(A.S.origenJugador === 'jugador' ? 'lineas' : A.S.origenJugador || 'lineas')) + '" data-volver><span aria-hidden="true">‹</span> Volver</a>' +
       '<header class="jcab">' + A.foto(g, 72) +
         '<div class="jcab-txt"><h2 id="h-jugador" tabindex="-1">' + A.esc(g.j) + '</h2>' +
-          '<p class="jcab-eq"><b>' + A.esc(g.eq) + '</b>' + rec + (g.pos ? ' · ' + A.esc(g.pos) : '') + '</p>' +
+          '<p class="jcab-eq">' + U.logoEquipo(g.eq, 22) + '<b>' + A.esc(g.eq) + '</b>' + rec + (g.pos ? ' · ' + A.esc(g.pos) : '') + '</p>' +
           '<p class="jcab-partido">' + A.badgeEstado(est) + 'Próximo: <b>' + partido + '</b></p></div>' +
         '<div class="jcab-chips">' + chips.join('') + '</div>' +
       '</header>';
