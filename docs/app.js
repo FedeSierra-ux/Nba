@@ -74,11 +74,15 @@ var NbaUtil = (function () {
     for (var i = 0; i < CORTO.length; i++) if (CORTO[i][0].test(f)) return decimalAR(f.replace(CORTO[i][0], CORTO[i][1]));
     return decimalAR(f.charAt(0).toUpperCase() + f.slice(1));
   };
+  /* Estados de lesión que vienen en inglés del reporte: se muestran en castellano («Questionable» → «Cuestionable»). */
+  var ESTADO_ES = { 'Out': 'Baja', 'Questionable': 'Cuestionable', 'Doubtful': 'Dudoso', 'Probable': 'Probable', 'Day-To-Day': 'Día a día', 'Suspension': 'Suspendido', 'Suspended': 'Suspendido' };
+  var estadoES = function (e) { return ESTADO_ES[e] || e; };
   var GRAVE = /blowout alto|back-to-back|pocos minutos|no sugerir|mucho más probable|^lesión: (?!Probable)/;
   /* g.est + banderas del grupo + banderas de la línea → [{txt, full, nivel: 'alerta'|'medio'}], graves primero, sin repetir. */
   function etiquetas(g, s) {
     var graves = [], leves = [], vistos = {};
     var poner = function (full, grave) {
+      full = full.replace(/^lesión: (.+)$/, function (m, e) { return 'lesión: ' + estadoES(e); });
       var txt = corto(full); if (vistos[txt]) return; vistos[txt] = 1;
       (grave ? graves : leves).push({ txt: txt, full: decimalAR(full), nivel: grave ? 'alerta' : 'medio' });
     };
@@ -391,7 +395,7 @@ var NbaUtil = (function () {
   }
 
   return { fL: fL, fC: fC, fP: fP, fMonto: fMonto, fmtML: fmtML, leerDecimal: leerDecimal, leerCuota: leerCuota, leerMonto: leerMonto,
-    corto: corto, etiquetas: etiquetas, gkey: gkey, cuotaDe: cuotaDe, nuevaPata: nuevaPata, refrescarPata: refrescarPata, recPaso: recPaso, RANGO: RANGO,
+    corto: corto, estadoES: estadoES, etiquetas: etiquetas, gkey: gkey, cuotaDe: cuotaDe, nuevaPata: nuevaPata, refrescarPata: refrescarPata, recPaso: recPaso, RANGO: RANGO,
     splits: splits, contextoHoy: contextoHoy, tipoMercado: tipoMercado, armarCombinada: armarCombinada,
     CUOTA_MIN: CUOTA_MIN, recLinea: recLinea, filtrarCuotaMin: filtrarCuotaMin, iniciales: iniciales,
     VENTANAS: VENTANAS, esVentana: esVentana, leerVentana: leerVentana, filasTg: filasTg, filasVentana: filasVentana, aciertos: aciertos, aciertosPaso: aciertosPaso,
@@ -530,6 +534,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
       }
     }, function (e) {
       $$('#info-actualizado').textContent = 'Sin datos'; $$('#fresca-txt').textContent = 'Sin datos'; $$('#fresca').setAttribute('data-estado', 'muy-viejo');
+      $$('#partidos').innerHTML = ''; $$('#lineas').innerHTML = ''; $$('#partidos').removeAttribute('aria-busy');   // fuera los esqueletos
+      $$('#sin-datos').hidden = false;
       var a = $$('#aviso'); a.hidden = false;
       a.textContent = 'No pude cargar data/hoy.json (' + e.message + '). Si abriste el archivo con doble clic, servilo con: python3 -m http.server -d docs';
     });
@@ -592,6 +598,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
   function marcarAcierto() {
     var f = $('#f-acierto'); if (f) f.value = S.acierto;
     $$('#f-acierto-txt').textContent = VENT[S.acierto].corto;
+    if (f) f.setAttribute('aria-label', VENT[S.acierto].corto + ' · columna de acierto: qué partidos mirar');   // empieza con el texto visible («L10»)
   }
   /* Orden: el selector de la barra y los encabezados «Modelo» / «Ventaja» (que también ordenan) quedan en sincronía. */
   function marcarOrden() {
@@ -644,17 +651,18 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
   // ----------------------------------------------------------------- partidos
   function partidos() {
     var d = S.data, cont = $$('#partidos');
-    if (!d.partidos.length) { cont.innerHTML = '<div class="vacio">Hoy no hay partidos.</div>'; return; }
+    cont.removeAttribute('aria-busy');
+    if (!d.partidos.length) { cont.innerHTML = '<div class="vacio vacio-accion"><b>Hoy no hay partidos.</b><p>Los datos se actualizan cada 30 minutos.</p><div class="vacio-acc"><a class="btn" href="#/resultados">Ver resultados de días anteriores</a></div></div>'; return; }
     var P = window.NbaPantallas, resumen = P ? P.resumenDia(d.partidos, S.grupos, U, estadoDe) : null;   // líneas verdes por partido
     cont.innerHTML = d.partidos.map(function (p) {
       var desc = p.descanso || {}, tags = [], est = estadoDe(p.gid), sp = p.spread == null || !isFinite(+p.spread) ? null : +p.spread;
-      if (sp != null) tags.push('<span class="tag">' + (sp === 0 ? 'Pick\'em' : p.fav ? esc(p.fav) + ' −' + fL(Math.abs(sp)) : 'Spread ' + fL(Math.abs(sp))) + '</span>');
-      else tags.push('<span class="tag medio">Sin spread</span>');
-      if (p.total != null) tags.push('<span class="tag">O/U ' + fL(p.total) + '</span>');
+      if (sp != null) tags.push('<span class="tag">' + (sp === 0 ? '<span lang="en">Pick\'em</span>' : p.fav ? esc(p.fav) + ' −' + fL(Math.abs(sp)) : '<span lang="en">Spread</span> ' + fL(Math.abs(sp))) + '</span>');
+      else tags.push('<span class="tag medio">Sin <span lang="en">spread</span></span>');
+      if (p.total != null) tags.push('<span class="tag"><span lang="en">O/U</span> ' + fL(p.total) + '</span>');
       if (p.ml && p.ml[p.visita] != null) tags.push('<span class="tag" title="Moneyline">ML ' + esc(p.visita) + ' ' + U.fmtML(p.ml[p.visita]) + ' · ' + esc(p.local) + ' ' + U.fmtML(p.ml[p.local]) + '</span>');
       [p.visita, p.local].forEach(function (t) {
         var x = desc[t] || {};
-        if (x.b2b) tags.push('<span class="tag alerta" title="Jugó ayer">' + esc(t) + ' back-to-back</span>');
+        if (x.b2b) tags.push('<span class="tag alerta" title="Jugó ayer">' + esc(t) + ' <span lang="en">back-to-back</span></span>');
         else if (x.tres_en_cuatro) tags.push('<span class="tag medio" title="3er partido en 4 días">' + esc(t) + ' 3 en 4</span>');
       });
       var pb = p.p_blowout == null || !isFinite(+p.p_blowout) ? null : +p.p_blowout, nivel = pb == null ? '' : pb >= .45 ? 'alerta' : pb >= .38 ? 'medio' : 'ok';
@@ -810,7 +818,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     var t = U.etiquetas(g, s);
     if (soloGraves) t = t.filter(function (x) { return x.nivel === 'alerta'; });
     if (max) t = t.slice(0, max);
-    return t.map(function (x) { return '<span class="tag ' + x.nivel + '"' + (x.full !== x.txt ? ' title="' + esc(x.full) + '"' : '') + '>' + esc(x.txt) + '</span>'; }).join('');
+    return t.map(function (x) { return '<span class="tag ' + x.nivel + '"' + (/back-to-back|blowout/i.test(x.txt) ? ' lang="en"' : '') + (x.full !== x.txt ? ' title="' + esc(x.full) + '"' : '') + '>' + esc(x.txt) + '</span>'; }).join('');
   }
   var legDe = function (g) { var k = gkey(g); return S.ticket.find(function (l) { return l.gkey === k; }); };
   /* Foto del jugador (alt vacío: el nombre ya está como texto). Si ya falló una vez, directamente las iniciales. */
@@ -890,7 +898,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     var tags = etiquetas(g, s, 2, true);
     return '<article class="linea c-' + c + (est ? ' empezado' : '') + '" data-k="' + esc(k) + '" data-href="' + esc(href) + '">' +
       '<div class="col-jug">' + foto(g) +
-        '<div class="jug-cab"><a class="nombre" href="' + esc(href) + '">' + esc(g.j) + '</a> <span class="mut">' + esc(g.eq) + ' ' + (g.loc ? 'vs' : '@') + ' ' + esc(g.riv) +
+        '<div class="jug-cab" title="' + esc(g.j + ' · ' + g.eq + ' ' + (g.loc ? 'vs' : '@') + ' ' + g.riv) + '"><a class="nombre" href="' + esc(href) + '">' + esc(g.j) + '</a> <span class="mut">' + esc(g.eq) + ' ' + (g.loc ? 'vs' : '@') + ' ' + esc(g.riv) +
           '<span class="jug-min"> · ' + Math.round(g.min || 0) + '\u00a0min</span></span>' + badgeEstado(est) + '</div>' +
         '<div class="apuesta">Más de <b>' + fL(s.L) + '</b> ' + esc(lectura(g)) + (g.per ? ' (' + esc(g.per) + ')' : '') + '<span class="sr-only">. Semáforo ' + c + '.</span></div>' +
         '<div class="jug-meta"><span class="sr-only">Cuota </span>' + pillCuota(s.cu, true) + tagHistorial(g, s) + tags + '</div>' +
@@ -914,9 +922,19 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
   function pintarLista() {
     var cont = $$('#lineas'), vis = S.lista.slice(0, S.mostrar);
     cont.innerHTML = vis.length ? vis.map(tarjeta).join('') :
-      '<div class="vacio">No hay líneas con estos filtros. Probá bajar la probabilidad mínima, activar el semáforo rojo o quitar filtros.</div>';
+      '<div class="vacio vacio-accion"><b>No hay líneas con estos filtros.</b><p>Probá bajar la probabilidad mínima, activar el semáforo rojo o quitar filtros.</p><div class="vacio-acc"><button type="button" class="btn primario" data-limpiar>Limpiar filtros</button></div></div>';
     S.pintadas = new Set(S.ticket.map(function (x) { return x.gkey; }));
     contador();
+  }
+  /* «Limpiar filtros»: vuelve a los valores de arranque (todos los partidos, 60 %, Principales, verde y amarillo, sin búsqueda ni mercado). */
+  function limpiarFiltros() {
+    S.partido = ''; S.minP = 0.60; S.grupo = 'principales'; S.colores = new Set(['verde', 'amarillo']); S.q = ''; S.mercado = ''; S.soloCompleto = false; S.scroll.lineas = 0;
+    $$('#f-prob').value = '0.60'; $$('#f-q').value = ''; $$('#f-mercado').value = ''; $$('#f-completo').checked = false;
+    document.querySelectorAll('#f-grupo .chip').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.g === 'principales' ? 'true' : 'false'); });
+    document.querySelectorAll('#f-color .sem').forEach(function (b) { b.setAttribute('aria-pressed', S.colores.has(b.dataset.c) ? 'true' : 'false'); });
+    marcarPartido(); history.replaceState(null, '', hrefVista('lineas'));
+    aplicarFiltros(); anunciar('Filtros restablecidos: ' + S.lista.length + (S.lista.length === 1 ? ' jugador.' : ' jugadores.'));
+    enfocar($('#lineas .nombre') || $('#h-lineas'));
   }
   /* «Ver más» (o llegar al final de la lista): agrega solo las filas nuevas, sin volver a armar las que ya están. */
   function agregarFilas(desde) {
@@ -1050,10 +1068,11 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     $$('#tab-ticket').hidden = !n;
     var nota = S.notaTicket ? '<div class="nota-ticket" role="status"><span>' + esc(S.notaTicket) + '</span><button type="button" class="cerrar-aviso" data-cerrar-nota aria-label="Cerrar aviso">×</button></div>' : '';
     if (!n) {
-      cont.innerHTML = nota + '<p class="nota">Todavía no sumaste patas. Tocá «+ Agregar» en <a href="#/lineas">Líneas</a> o cargá una de las <a href="#/sugeridas">combinadas sugeridas</a>. Vas a ver la cuota y la probabilidad de la combinada a medida que sumás patas.</p>';
+      cont.innerHTML = nota + '<div class="vacio vacio-accion vacio-chico"><b>Tu combinada está vacía</b><p>Sumá patas con «+ Agregar» en Líneas o cargá una sugerida. Vas a ver la cuota y la probabilidad a medida que sumás.</p>' +
+        '<div class="vacio-acc"><a class="btn primario" href="#/lineas">Ir a Líneas</a><a class="btn" href="#/sugeridas">Ver sugeridas</a></div></div>';
       $$('#ticket-resumen').textContent = '—';
       $$('#abrir-ticket').classList.add('vacia');
-      $$('#abrir-ticket').setAttribute('aria-label', 'Mi combinada: vacía');
+      $$('#abrir-ticket').setAttribute('aria-label', 'Combinada 0 — · Mi combinada: vacía');
       if (window.NbaApuestas) window.NbaApuestas.cerrarFormulario();
       return;
     }
@@ -1088,7 +1107,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
       '<button type="button" class="btn" id="t-copiar">Copiar texto</button><button type="button" class="btn btn-peligro" id="t-limpiar">Vaciar</button></div>';
     var res = (c.cuota ? '@' + fC(c.cuota) + ' · ' : '') + fP(c.conj);
     $$('#ticket-resumen').textContent = res;
-    $$('#abrir-ticket').setAttribute('aria-label', 'Mi combinada: ' + S.ticket.length + (S.ticket.length === 1 ? ' pata' : ' patas') + (c.cuota ? ', cuota ' + fC(c.cuota) : '') + ', probabilidad ' + fP(c.conj));
+    $$('#abrir-ticket').setAttribute('aria-label', 'Combinada ' + S.ticket.length + ' ' + res + ' · Mi combinada: ' + S.ticket.length + (S.ticket.length === 1 ? ' pata' : ' patas') + (c.cuota ? ', cuota ' + fC(c.cuota) : '') + ', probabilidad ' + fP(c.conj));
   }
 
   function textoTicket() {
@@ -1141,25 +1160,28 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     });
     var cont = $$('#sug-dia');
     if (!COMBOS.length) {
-      cont.innerHTML = '<div class="vacio">' + (S.grupos.length && !libres.length ? 'Todos los partidos de hoy ya empezaron: no hay combinadas sugeridas.' : 'Hoy no hay suficientes líneas verdes o amarillas con cuota para armar combinadas sugeridas.') + '</div>';
+      cont.innerHTML = '<div class="vacio vacio-accion">' + (S.grupos.length && !libres.length ? 'Todos los partidos de hoy ya empezaron: no hay combinadas sugeridas.' : 'Hoy no hay suficientes líneas verdes o amarillas con cuota para armar combinadas sugeridas.') + ' <div class="vacio-acc"><a class="btn" href="#/lineas">Ver todas las líneas</a></div></div>';
       return;
     }
     // en el orden de los niveles; una variante que hoy no se pudo armar deja su lugar con la explicación
-    var html = [];
+    var html = [], vacias = [];
     window.Sugeridas.NIVELES.forEach(function (nv) {
       nv.variantes.forEach(function (n) {
         var i = COMBOS.findIndex(function (c) { return c.id === nv.id && c.n === n; });
         if (i >= 0) { html.push(htmlComb(COMBOS[i], 'comb-t-' + i, '<button type="button" class="btn secundario" data-comb="' + i + '">Cargar en mi combinada</button>')); return; }
         var pool = window.Sugeridas.candidatas(libres, nv, {}), jug = {}, jue = {};
         pool.forEach(function (x) { jug[x.g.id] = 1; jue[x.g.gid] = 1; });
-        html.push('<article class="comb comb-' + esc(nv.id) + ' comb-vacia"><div class="comb-cab"><h3 class="comb-tipo"><span class="comb-punto" aria-hidden="true"></span>' + esc(nv.nombre) + '</h3>' +
+        vacias.push('<article class="comb comb-' + esc(nv.id) + ' comb-vacia"><div class="comb-cab"><h3 class="comb-tipo"><span class="comb-punto" aria-hidden="true"></span>' + esc(nv.nombre) + '</h3>' +
           '<span class="comb-meta">' + n + ' patas · cuota ≥ ' + fC(nv.T) + '</span></div>' +
           '<p class="comb-nopudo"><b>No se pudo armar hoy.</b> Hacen falta ' + n + ' líneas ' + (nv.colores.length > 1 ? nv.colores.join(' o ') + 's' : nv.colores[0] + 's') + ' de ' + fP(nv.pmin) + ' o más, con cuota de al menos ' + fC(nv.cmin) +
           ', de jugadores distintos' + (nv.porJuego === 1 ? ' y partidos distintos' : '') + ', que lleguen a ' + fC(nv.T) + ' (y sin repetir jugadores de la otra variante). Hoy cumplen ' + Object.keys(jug).length +
           (Object.keys(jug).length === 1 ? ' jugador' : ' jugadores') + ' en ' + Object.keys(jue).length + (Object.keys(jue).length === 1 ? ' partido' : ' partidos') + '.</p></article>');
       });
     });
-    cont.innerHTML = html.join('');
+    // las que no se pudieron armar van al final, aparte, para que lo útil quede arriba
+    var tot = html.length + vacias.length, rs = $('#sug-resumen');
+    if (rs) rs.textContent = html.length === tot ? 'Armadas con las mejores líneas «más de» de hoy, de más segura a más soñadora.' : 'Hoy se pudieron armar ' + html.length + ' de ' + tot + ' combinadas, de más segura a más soñadora.';
+    cont.innerHTML = html.join('') + (vacias.length ? '<h3 class="sug-sub">No se pudieron armar hoy</h3>' + vacias.join('') : '');
   }
   /* Tarjeta de combinada (sugeridas del día y «Armá tu combinada»): c = {id, nombre, n, T, cuota, p, resumen, legs:[{g, s, cu}]}. */
   function htmlComb(c, idTit, botones) {
@@ -1195,7 +1217,14 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
   function armar(otra) {
     var res = $$('#armar-res'), op = opcionesArmador(), cu = $('#a-cuota');
     if (cu) cu.setAttribute('aria-invalid', op.T ? 'false' : 'true');
-    var aviso = function (txt, extra) { PROPIA.res = null; res.innerHTML = '<div class="armar-msg" role="status" tabindex="-1">' + txt + (extra || '') + '</div>'; verResultado(); };
+    var alerta = $('#armar-alerta'), plano = function (h) { var d = document.createElement('div'); d.innerHTML = h; return d.textContent; };
+    if (alerta) alerta.textContent = '';
+    var aviso = function (txt, extra) {
+      PROPIA.res = null; res.innerHTML = '<div class="armar-msg" tabindex="-1">' + txt + (extra || '') + '</div>';
+      if (alerta) setTimeout(function () { alerta.textContent = plano(txt); }, 50);   // región role=alert que ya estaba en la página: el lector de pantalla la anuncia al cambiar su texto
+      if (cu && !op.T) cu.setAttribute('aria-describedby', 'armar-alerta'); verResultado();
+    };
+    if (cu && op.T) cu.removeAttribute('aria-describedby');
     if (!op.T) return aviso('Escribí una cuota objetivo válida, por ejemplo <b>3,00</b>.');
     if (!op.colores.length) return aviso('Elegí al menos un color (verde o amarillo).');
     if (!op.tipos.length) return aviso('Elegí al menos un tipo de mercado.');
@@ -1255,20 +1284,20 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     var m = S.data.modelo || {}, a = m.acierto || {};
     var we = typeof a.mezcla_empirico === 'number' ? a.mezcla_empirico : 0.55, vm = a.vida_media || 15, pa = a.peso_anterior != null ? a.peso_anterior : 0.6, kp = a.k_prior || 6, pmax = a.p_max || 0.96;
     $$('#metodo').innerHTML =
-      '<h4>De dónde salen los datos</h4><p>Líneas, partidos de cada jugador, promedios, minutos, lesiones y cuotas de Betano (con su escalera de líneas «más de»): <a href="https://ludoprops.com" rel="noopener">LudoProps</a>. El estado de lesión (probable, cuestionable, dudoso, baja) sale del reporte oficial de la NBA vía LudoProps y se cruza en cada corrida con las lesiones de ESPN: si ESPN ya lo da de baja, se muestra como baja. Spread, total y moneyline: ESPN (DraftKings). Back-to-back: calendario de ESPN de los 3 días previos. <b>Stake no tiene API pública</b>: si apostás ahí, editá la cuota de cada pata en la combinada.</p>' +
-      '<h4>La línea de referencia es la de Betano</h4><p>Cada jugador y mercado tiene la <b>línea principal de Betano</b> (la marcada «Betano») y su escalera de líneas «más de». Solo se muestran líneas con <b>cuota de al menos ' + fC(U.CUOTA_MIN) + '</b>: las que pagan menos casi no suman a una combinada. Los «menos de» están ocultos salvo que actives «Mostrar también «menos de»».</p>' +
-      '<h4>Tasas de acierto (como props.cash)</h4><p>Para cada línea se cuenta en cuántos partidos el jugador hizo <b>más</b> que la línea: últimos 5 (L5), 10 (L10) y 20 (L20), esta temporada (Temp) y los últimos 50 partidos del registro (Últ. 50, incluye la temporada pasada). Solo temporada regular; los partidos en los que no jugó no cuentan. En la página de cada jugador ves el gráfico partido a partido con fecha y rival, y en Líneas elegís qué ventana mostrar.</p>' +
-      '<h4>Probabilidad del modelo</h4><p>Se mezclan dos estimaciones: el <b>acierto ponderado</b> (los partidos recientes pesan más: uno de hace ' + fL(vm) + ' partidos pesa la mitad que el último, y los de la temporada pasada pesan ' + fL(pa) + ' más; la probabilidad de Betano sin margen entra como ' + fL(kp) + ' partidos «virtuales», así que con pocos partidos manda la casa) y la <b>proyección</b> de hoy (minutos y rol, riesgo de <b>paliza</b> —spread → probabilidad de que el margen supere ' + fL(m.umbral_blowout || 14.5) + ' puntos—, <b>back-to-back</b> y compañeros ausentes). Modelo = ' + Math.round(we * 100) + '% acierto ponderado + ' + Math.round((1 - we) * 100) + '% proyección, con techo de ' + fP(pmax) + '. Esa cifra después se <b>calibra con los resultados reales</b> de los días anteriores: como el modelo agrega poca información sobre la casa, se lo acerca a la probabilidad de Betano y se corrige el margen de las líneas altas. La probabilidad que ves, la ventaja y el valor esperado ya están calibrados.</p>' +
-      '<h4>Ventaja y mejores líneas</h4><ul><li><b>Ventaja</b> = Modelo − probabilidad de Betano sin margen, en puntos. Positiva: el modelo la ve más probable que la casa.</li><li><b>Valor esperado</b> = Modelo × cuota − 1: lo que se espera ganar o perder por cada peso apostado.</li><li><b>Más segura</b>: la línea de mayor probabilidad (con cuota ≥ ' + fC(U.CUOTA_MIN) + '). <b>Mejor valor</b>: la de mayor valor esperado entre las de probabilidad ≥ 55% y valor esperado positivo (muchos días no hay). <b>Recomendada</b>: la más alta de mejor color del semáforo.</li>' +
+      '<h3>De dónde salen los datos</h3><p>Líneas, partidos de cada jugador, promedios, minutos, lesiones y cuotas de Betano (con su escalera de líneas «más de»): <a href="https://ludoprops.com" rel="noopener">LudoProps</a>. El estado de lesión (probable, cuestionable, dudoso, baja) sale del reporte oficial de la NBA vía LudoProps y se cruza en cada corrida con las lesiones de ESPN: si ESPN ya lo da de baja, se muestra como baja. Spread, total y moneyline: ESPN (DraftKings). Back-to-back: calendario de ESPN de los 3 días previos. <b>Stake no tiene API pública</b>: si apostás ahí, editá la cuota de cada pata en la combinada.</p>' +
+      '<h3>La línea de referencia es la de Betano</h3><p>Cada jugador y mercado tiene la <b>línea principal de Betano</b> (la marcada «Betano») y su escalera de líneas «más de». Solo se muestran líneas con <b>cuota de al menos ' + fC(U.CUOTA_MIN) + '</b>: las que pagan menos casi no suman a una combinada. Los «menos de» están ocultos salvo que actives «Mostrar también «menos de»».</p>' +
+      '<h3>Tasas de acierto (como props.cash)</h3><p>Para cada línea se cuenta en cuántos partidos el jugador hizo <b>más</b> que la línea: últimos 5 (L5), 10 (L10) y 20 (L20), esta temporada (Temp) y los últimos 50 partidos del registro (Últ. 50, incluye la temporada pasada). Solo temporada regular; los partidos en los que no jugó no cuentan. En la página de cada jugador ves el gráfico partido a partido con fecha y rival, y en Líneas elegís qué ventana mostrar.</p>' +
+      '<h3>Probabilidad del modelo</h3><p>Se mezclan dos estimaciones: el <b>acierto ponderado</b> (los partidos recientes pesan más: uno de hace ' + fL(vm) + ' partidos pesa la mitad que el último, y los de la temporada pasada pesan ' + fL(pa) + ' más; la probabilidad de Betano sin margen entra como ' + fL(kp) + ' partidos «virtuales», así que con pocos partidos manda la casa) y la <b>proyección</b> de hoy (minutos y rol, riesgo de <b>paliza</b> —spread → probabilidad de que el margen supere ' + fL(m.umbral_blowout || 14.5) + ' puntos—, <b>back-to-back</b> y compañeros ausentes). Modelo = ' + Math.round(we * 100) + '% acierto ponderado + ' + Math.round((1 - we) * 100) + '% proyección, con techo de ' + fP(pmax) + '. Esa cifra después se <b>calibra con los resultados reales</b> de los días anteriores: como el modelo agrega poca información sobre la casa, se lo acerca a la probabilidad de Betano y se corrige el margen de las líneas altas. La probabilidad que ves, la ventaja y el valor esperado ya están calibrados.</p>' +
+      '<h3>Ventaja y mejores líneas</h3><ul><li><b>Ventaja</b> = Modelo − probabilidad de Betano sin margen, en puntos. Positiva: el modelo la ve más probable que la casa.</li><li><b>Valor esperado</b> = Modelo × cuota − 1: lo que se espera ganar o perder por cada peso apostado.</li><li><b>Más segura</b>: la línea de mayor probabilidad (con cuota ≥ ' + fC(U.CUOTA_MIN) + '). <b>Mejor valor</b>: la de mayor valor esperado entre las de probabilidad ≥ 55% y valor esperado positivo (muchos días no hay). <b>Recomendada</b>: la más alta de mejor color del semáforo.</li>' +
         '<li><b>Revisá</b>: una ventaja de más de ' + Math.round(U.VENTAJA_ALTA * 100) + ' puntos casi siempre es ruido de pocos partidos, una lesión o una cuota mal cargada; mirala antes de apostar.</li>' +
         '<li><b>Historial corto</b>: puntos, rebotes, asistencias y combos traen toda la temporada y los últimos 50 partidos; el resto de los mercados solo sus últimos ~20, así que sus tasas y su ventaja son más ruidosas. Por eso Líneas arranca en «Principales».</li></ul>' +
-      '<h4>Semáforo (por línea)</h4><ul><li><b>Verde:</b> probabilidad ≥ 60%, promedios de temporada, últimos 10 y proyección por encima de la línea, acierto ≥ 60% en los últimos 10 (y en la temporada, si jugó 6 o más), ≥ 26 minutos, minutos estables, sin lesión y sin riesgo alto de paliza ni back-to-back (salvo que la línea sea muy segura).</li><li><b>Amarillo:</b> probabilidad ≥ 55% con casi todo a favor, pero con una alerta.</li><li><b>Rojo:</b> el resto. Automático si el jugador figura con cualquier estado de lesión que no sea Probable (Questionable, Doubtful, Out…), el sitio lo marca «no sugerir» o juega pocos minutos.</li></ul>' +
-      '<h4>Combinadas sugeridas</h4><p><b>Segura</b> (3 y 4 patas, cuota ≥ 1,99), <b>Intermedia</b> (4 y 5 patas, cuota ≥ 5) y <b>Soñadora</b> (7 patas, cuota ≥ 20). Para cada una se eligen las patas «más de» que maximizan la probabilidad conjunta con la cuota mínima, con un jugador por pata y solo líneas con cuota de al menos ' + fC(U.CUOTA_MIN) + ', modelo completo, sin jugadores dudosos y de partidos que no empezaron. La Segura usa solo líneas verdes de al menos 68% (la probabilidad ya viene calibrada con los resultados: una línea de 68% hoy equivale a una de ≈ 72% antes); la Intermedia, verdes y amarillas de al menos 60%; la Soñadora, de al menos 50%. Si un día no alcanzan las líneas, esa variante dice «No se pudo armar hoy».</p>' +
-      '<h4>Combinadas</h4><p>La probabilidad conjunta usa una cópula gaussiana: patas del mismo jugador se tratan como correlacionadas y las del mismo partido con una correlación leve. Entre partidos distintos se asumen independientes. La cuota total es el producto de las cuotas.</p>' +
-      '<h4>Partidos empezados</h4><p>Cuando un partido ya empezó, su tarjeta y sus líneas dicen «En juego» o «Final». Sus líneas no se pueden sumar a la combinada y no entran en las sugeridas, porque las cuotas publicadas son de antes del inicio.</p>' +
-      '<h4>Líneas que mejoran por las bajas</h4><p>Cuando falta un compañero, la proyección de otros jugadores sube (más minutos, más tiros). LudoProps calcula ese cambio por jugador y mercado, y la probabilidad del modelo <b>ya lo incluye</b>; la sección de la pantalla principal solo muestra a quienes más suben respecto de su línea, con su mejor línea «más de». Es una estimación: si el ausente en realidad juega, la ventaja desaparece. Verificá las lesiones antes de apostar.</p>' +
-      '<h4>La IA</h4><p>El chat usa <b>tu propia clave</b> de la API de Claude, guardada solo en tu navegador. La IA consulta los datos de esta página con herramientas y las combinadas las arma el mismo optimizador de las sugeridas: cuota y probabilidad las calcula el código, no el modelo. Las combinadas traen una barra por pata para subir o bajar la línea y ver cómo cambian la cuota total y la probabilidad, y cada jugador muestra su estado de lesión (cuestionable, dudoso, probable o sin reporte). Puede equivocarse en lo que escribe alrededor: es análisis estadístico, no una garantía.</p>' +
-      '<h4>Límites</h4><ul><li>Las probabilidades se <b>contrastan con resultados</b> todos los días: lo ves en <a href="#/resultados">Resultados y calibración</a>. Con pocos días no se puede sacar ninguna conclusión.</li><li>Una tasa de acierto alta con pocos partidos (por ejemplo 5/5) cambia mucho por azar: mirá siempre la cantidad de partidos (x/n).</li><li>El defensa-por-posición se muestra solo como contexto: hay poca evidencia de que prediga.</li><li>Las lesiones cambian hasta minutos antes del partido. Verificá antes de apostar.</li><li>Esto es análisis estadístico, no una garantía ni consejo financiero. Apostá solo lo que puedas perder.</li></ul>';
+      '<h3>Semáforo (por línea)</h3><ul><li><b>Verde:</b> probabilidad ≥ 60%, promedios de temporada, últimos 10 y proyección por encima de la línea, acierto ≥ 60% en los últimos 10 (y en la temporada, si jugó 6 o más), ≥ 26 minutos, minutos estables, sin lesión y sin riesgo alto de paliza ni back-to-back (salvo que la línea sea muy segura).</li><li><b>Amarillo:</b> probabilidad ≥ 55% con casi todo a favor, pero con una alerta.</li><li><b>Rojo:</b> el resto. Automático si el jugador figura con cualquier estado de lesión que no sea Probable (Questionable, Doubtful, Out…), el sitio lo marca «no sugerir» o juega pocos minutos.</li></ul>' +
+      '<h3>Combinadas sugeridas</h3><p><b>Segura</b> (3 y 4 patas, cuota ≥ 1,99), <b>Intermedia</b> (4 y 5 patas, cuota ≥ 5) y <b>Soñadora</b> (7 patas, cuota ≥ 20). Para cada una se eligen las patas «más de» que maximizan la probabilidad conjunta con la cuota mínima, con un jugador por pata y solo líneas con cuota de al menos ' + fC(U.CUOTA_MIN) + ', modelo completo, sin jugadores dudosos y de partidos que no empezaron. La Segura usa solo líneas verdes de al menos 68% (la probabilidad ya viene calibrada con los resultados: una línea de 68% hoy equivale a una de ≈ 72% antes); la Intermedia, verdes y amarillas de al menos 60%; la Soñadora, de al menos 50%. Si un día no alcanzan las líneas, esa variante dice «No se pudo armar hoy».</p>' +
+      '<h3>Combinadas</h3><p>La probabilidad conjunta usa una cópula gaussiana: patas del mismo jugador se tratan como correlacionadas y las del mismo partido con una correlación leve. Entre partidos distintos se asumen independientes. La cuota total es el producto de las cuotas.</p>' +
+      '<h3>Partidos empezados</h3><p>Cuando un partido ya empezó, su tarjeta y sus líneas dicen «En juego» o «Final». Sus líneas no se pueden sumar a la combinada y no entran en las sugeridas, porque las cuotas publicadas son de antes del inicio.</p>' +
+      '<h3>Líneas que mejoran por las bajas</h3><p>Cuando falta un compañero, la proyección de otros jugadores sube (más minutos, más tiros). LudoProps calcula ese cambio por jugador y mercado, y la probabilidad del modelo <b>ya lo incluye</b>; la sección de la pantalla principal solo muestra a quienes más suben respecto de su línea, con su mejor línea «más de». Es una estimación: si el ausente en realidad juega, la ventaja desaparece. Verificá las lesiones antes de apostar.</p>' +
+      '<h3>La IA</h3><p>El chat usa <b>tu propia clave</b> de la API de Claude, guardada solo en tu navegador. La IA consulta los datos de esta página con herramientas y las combinadas las arma el mismo optimizador de las sugeridas: cuota y probabilidad las calcula el código, no el modelo. Las combinadas traen una barra por pata para subir o bajar la línea y ver cómo cambian la cuota total y la probabilidad, y cada jugador muestra su estado de lesión (cuestionable, dudoso, probable o sin reporte). Puede equivocarse en lo que escribe alrededor: es análisis estadístico, no una garantía.</p>' +
+      '<h3>Límites</h3><ul><li>Las probabilidades se <b>contrastan con resultados</b> todos los días: lo ves en <a href="#/resultados">Resultados y calibración</a>. Con pocos días no se puede sacar ninguna conclusión.</li><li>Una tasa de acierto alta con pocos partidos (por ejemplo 5/5) cambia mucho por azar: mirá siempre la cantidad de partidos (x/n).</li><li>El defensa-por-posición se muestra solo como contexto: hay poca evidencia de que prediga.</li><li>Las lesiones cambian hasta minutos antes del partido. Verificá antes de apostar.</li><li>Esto es análisis estadístico, no una garantía ni consejo financiero. Apostá solo lo que puedas perder.</li></ul>';
   }
 
   // ----------------------------------------------------------------- secciones y rutas  (#/vista  ·  #/lineas?partido=GID)
@@ -1331,6 +1360,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
   function mostrar(v, op) {
     op = op || {};
     if (S.vista && S.vista !== v) S.scroll[S.vista] = window.scrollY;      // recordar dónde quedó la vista que se va
+    var vieneDe = S.vista;
     S.vista = v; if (v !== 'combinada') S.ultimaPrincipal = v; else $$('#aviso-ticket').hidden = true;   // en la combinada se ve la nota del ticket
     document.body.setAttribute('data-seccion', v);
     document.querySelectorAll('.vista').forEach(function (el) { el.hidden = el.getAttribute('data-vista') !== v; });
@@ -1344,7 +1374,15 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     document.title = (v === 'jugador' && S.tituloJugador ? S.tituloJugador : TITULOS[v]) + ' · NBA Semáforo';
     if (window.NbaVivo && S.data) window.NbaVivo.refrescar();
     window.scrollTo(0, S.scroll[v] || 0);                                   // cada pestaña conserva su scroll
-    if (!op.inicial) enfocar(document.getElementById(TITULO_ID[v]));        // al cargar la página no se roba el foco
+    if (!op.inicial) enfocar((vieneDe === 'jugador' && v !== 'jugador' && focoDeVuelta(v)) || document.getElementById(TITULO_ID[v]));   // al cargar la página no se roba el foco
+  }
+  /* Al volver de la página de un jugador, el foco regresa a su enlace en la lista de origen (si está a la vista), no al título. */
+  function focoDeVuelta(v) {
+    var id = S.jugador && S.jugador.id, vista = document.getElementById('vista-' + v);
+    if (id == null || !vista) return null;
+    var re = new RegExp('^#/jugador/' + id + '(\\?|$)'), enl = vista.querySelectorAll('a[href^="#/jugador/"]');
+    for (var i = 0; i < enl.length; i++) if (re.test(enl[i].getAttribute('href')) && enl[i].offsetParent) return enl[i];
+    return null;
   }
 
   /* Pinta lo que la vista necesita la primera vez que se muestra, o si quedó desactualizada mientras estaba oculta. */
@@ -1398,6 +1436,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
       if (window.NbaJugador) window.NbaJugador.refrescar();
     });
     $$('#ver-mas').addEventListener('click', verMas);
+    $$('#reintentar-datos').addEventListener('click', function () { location.reload(); });
+    $$('#lineas').addEventListener('click', function (e) { if (e.target.closest('[data-limpiar]')) limpiarFiltros(); });
     observarFinal();
 
     // Partido dentro de Líneas. replaceState: cambiar el filtro no crea una entrada nueva en el historial.
@@ -1429,6 +1469,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     });
 
     // Navegación: los enlaces cambian el hash solos; acá solo los casos especiales.
+    $$('#saltar').addEventListener('click', function (e) {         // «Saltar al contenido»: al título de la sección visible
+      e.preventDefault(); var h = document.getElementById(TITULO_ID[S.vista]); if (h) { h.focus(); }
+    });
     $$('#abrir-ticket').addEventListener('click', function (e) {     // escritorio: la combinada ya está a la vista
       if (!esMovil()) { e.preventDefault(); enfocar($('#h-ticket')); }
     });

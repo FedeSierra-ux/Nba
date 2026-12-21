@@ -18,8 +18,9 @@ window.__hoy.catch(function () {});</script>
 <link rel="stylesheet" href="estilos.css?v=0.10.0">
 </head>
 <body data-seccion="partidos" data-ticket="vacio">
+<a class="saltar" id="saltar" href="#contenido">Saltar al contenido</a>
 <header class="barra" id="barra">
-  <div class="marca"><span class="bola" aria-hidden="true"></span> NBA<span class="marca-resto"> Semáforo</span></div>
+  <h1 class="marca"><span class="bola" aria-hidden="true"></span> NBA<span class="marca-resto"> Semáforo</span></h1>
   <!-- v0.11: mini-barra de frescura (hora de los datos + estado); el texto largo sigue en #info-actualizado (lo lee el lector de pantalla) y en Partidos -->
   <div class="barra-info" id="info-actualizado" aria-live="polite">Cargando…</div>
   <span class="fresca" id="fresca" data-estado="">
@@ -57,14 +58,20 @@ window.__hoy.catch(function () {});</script>
 </nav>
 </header>
 
-<div class="aviso" id="aviso" hidden></div>
+<div class="aviso" id="aviso" role="region" aria-label="Aviso sobre los datos" hidden></div>
 <div class="aviso aviso-ticket" id="aviso-ticket" role="status" hidden>
   <p><span id="aviso-ticket-txt"></span> <a href="#/combinada" id="aviso-ticket-ver">Ver combinada ›</a></p>
   <button type="button" class="cerrar-aviso" id="aviso-ticket-cerrar" aria-label="Cerrar aviso">×</button>
 </div>
 
-<main class="layout" id="contenido">
+<main class="layout" id="contenido" tabindex="-1">
   <div class="principal">
+    <!-- Sin red o sin datos: lo muestra app.js cuando no llega data/hoy.json -->
+    <div class="vacio vacio-accion" id="sin-datos" role="alert" hidden>
+      <b>No pude cargar los datos de hoy</b>
+      <p>Puede ser la conexión o que la actualización todavía no se publicó. Probá de nuevo en un momento.</p>
+      <div class="vacio-acc"><button type="button" class="btn primario" id="reintentar-datos">Reintentar</button></div>
+    </div>
 
     <!-- Vista: Partidos -->
     <section class="vista" id="vista-partidos" data-vista="partidos" aria-labelledby="h-partidos">
@@ -105,7 +112,12 @@ window.__hoy.catch(function () {});</script>
       </section>
       <p class="ayuda ayuda-partidos">Tocá un partido para ver sus líneas «más de». <a href="#/metodo">Cómo se calcula el semáforo</a></p>
       <h3 class="sub-partidos sr-only">Partidos</h3>
-      <div id="partidos" class="partidos"></div>
+      <div id="partidos" class="partidos" aria-busy="true">
+        <!-- esqueletos mientras llega hoy.json (se reemplazan al pintar) -->
+        <div class="skel-card" aria-hidden="true"><i class="skel w30"></i><i class="skel w70 alto"></i><i class="skel w50"></i></div>
+        <div class="skel-card" aria-hidden="true"><i class="skel w30"></i><i class="skel w70 alto"></i><i class="skel w50"></i></div>
+        <div class="skel-card" aria-hidden="true"><i class="skel w30"></i><i class="skel w70 alto"></i><i class="skel w50"></i></div>
+      </div>
       <section class="bajas" id="bajas" aria-labelledby="h-bajas" hidden>
         <div class="bajas-cab">
           <h3 id="h-bajas">Líneas que mejoran por las bajas <span class="contador" id="bajas-n"></span></h3>
@@ -142,9 +154,9 @@ window.__hoy.catch(function () {});</script>
 
       <div class="filtros" role="group" aria-label="Semáforo y búsqueda">
         <div class="grupo-colores" id="f-color" role="group" aria-label="Semáforo">
-          <button type="button" class="sem verde" data-c="verde" aria-pressed="true"><span aria-hidden="true">●</span> Verde <i id="n-verde"></i></button>
-          <button type="button" class="sem amarillo" data-c="amarillo" aria-pressed="true"><span aria-hidden="true">●</span> Amarillo <i id="n-amarillo"></i></button>
-          <button type="button" class="sem rojo" data-c="rojo" aria-pressed="false"><span aria-hidden="true">●</span> Rojo <i id="n-rojo"></i></button>
+          <button type="button" class="sem verde" data-c="verde" aria-pressed="true"><span aria-hidden="true">✓</span> Verde <i id="n-verde"></i></button>
+          <button type="button" class="sem amarillo" data-c="amarillo" aria-pressed="true"><span aria-hidden="true">!</span> Amarillo <i id="n-amarillo"></i></button>
+          <button type="button" class="sem rojo" data-c="rojo" aria-pressed="false"><span aria-hidden="true">✕</span> Rojo <i id="n-rojo"></i></button>
         </div>
         <input id="f-q" type="search" placeholder="Buscar jugador o equipo" aria-label="Buscar jugador o equipo" autocomplete="off">
       </div>
@@ -196,7 +208,11 @@ window.__hoy.catch(function () {});</script>
           <button type="button" class="cab-orden cab-num" data-orden="edge" aria-pressed="true"><span class="sr-only">Ordenar por </span><span class="solo-ancho">Ventaja</span><span class="solo-angosto" aria-hidden="true">Vent.</span></button>
           <span class="cab-acc" aria-hidden="true"></span>
         </div>
-        <div id="lineas" class="lineas"></div>
+        <div id="lineas" class="lineas">
+          <div class="skel-fila" aria-hidden="true"><i class="skel foto-s"></i><span><i class="skel w50"></i><i class="skel w80"></i></span><i class="skel w60"></i></div>
+          <div class="skel-fila" aria-hidden="true"><i class="skel foto-s"></i><span><i class="skel w50"></i><i class="skel w80"></i></span><i class="skel w60"></i></div>
+          <div class="skel-fila" aria-hidden="true"><i class="skel foto-s"></i><span><i class="skel w50"></i><i class="skel w80"></i></span><i class="skel w60"></i></div>
+        </div>
       </div>
       <button type="button" class="mas-btn" id="ver-mas" hidden>Ver más jugadores</button>
     </section>
@@ -228,8 +244,8 @@ window.__hoy.catch(function () {});</script>
           <div class="armar-chips">
             <div class="chips-fila" id="a-colores" role="group" aria-label="Colores permitidos">
               <span class="chips-lab" aria-hidden="true">Colores</span>
-              <button type="button" class="sem verde" data-v="verde" aria-pressed="true"><span aria-hidden="true">●</span> Verde</button>
-              <button type="button" class="sem amarillo" data-v="amarillo" aria-pressed="true"><span aria-hidden="true">●</span> Amarillo</button>
+              <button type="button" class="sem verde" data-v="verde" aria-pressed="true"><span aria-hidden="true">✓</span> Verde</button>
+              <button type="button" class="sem amarillo" data-v="amarillo" aria-pressed="true"><span aria-hidden="true">!</span> Amarillo</button>
             </div>
             <div class="chips-fila" id="a-tipos" role="group" aria-label="Tipos de mercado">
               <span class="chips-lab" aria-hidden="true">Mercados</span>
@@ -243,9 +259,13 @@ window.__hoy.catch(function () {});</script>
           <label class="check"><input type="checkbox" id="a-evitar"> Evitar jugadores que ya están en mi combinada</label>
           <button type="submit" class="btn primario armar-btn">Armar combinada</button>
         </form>
+        <p id="armar-alerta" class="sr-only" role="alert"></p>
         <div id="armar-res" class="armar-res"></div>
       </section>
-      <h3 class="armador-tit sug-tit">Sugeridas del día</h3>
+      <div class="sug-cab">
+        <h3 class="armador-tit sug-tit">Sugeridas del día</h3>
+        <p class="ayuda sug-resumen" id="sug-resumen">Armadas con las mejores líneas «más de» de hoy, de más segura a más soñadora.</p>
+      </div>
       <div id="sug-dia" class="comb-grid"></div>
     </section>
 
@@ -289,7 +309,7 @@ window.__hoy.catch(function () {});</script>
     <section class="vista" id="vista-resultados" data-vista="resultados" aria-labelledby="h-res" hidden>
       <a class="volver" href="#/mas"><span aria-hidden="true">‹</span> Más</a>
       <div class="seccion-cab"><h2 id="h-res" tabindex="-1">Resultados y calibración</h2></div>
-      <div id="resultados" class="resultados"><p class="nota">Cargando…</p></div>
+      <div id="resultados" class="resultados"><div class="skel-card" aria-hidden="true"><i class="skel w30"></i><i class="skel w70 alto"></i><i class="skel w50"></i></div></div>
     </section>
 
     <!-- Vista: Mis apuestas -->

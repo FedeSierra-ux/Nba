@@ -14,13 +14,14 @@
   var CORTO = { pts: 'Puntos', reb: 'Rebotes', ast: 'Asistencias', pra: 'P+R+A', pr: 'P+R', pa: 'P+A', ra: 'R+A', fg3m: 'Triples', fg3a: 'Triples int.',
     fgm: 'Tiros de campo', fga: 'Tiros de campo int.', fg2m: 'Dobles', fg2a: 'Dobles int.', ftm: 'Libres', fta: 'Libres int.', stl: 'Robos', blk: 'Tapas',
     tov: 'Pérdidas', pf: 'Faltas' };
-  var SLOT_MIN = 17, GAP = 3;           // ancho mínimo por barra y separación (px): si no entran, el gráfico se desplaza de costado
+  var SLOT_MIN = 17, GAP = 3, GUT = 40;           // ancho mínimo por barra y separación (px): si no entran, el gráfico se desplaza de costado
   var nfDin = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
 
   function init(app) {
     A = app; U = app.U;
     var c = $('#jugador'); if (!c) return;
     c.addEventListener('click', clic);
+    c.addEventListener('keydown', teclaBarra);
     c.addEventListener('change', function (e) {
       if (e.target.id === 'j-menos') {
         A.S.menos = e.target.checked;
@@ -78,13 +79,13 @@
     var sp = p.spread == null || !isFinite(+p.spread) ? null : +p.spread;
     if (sp != null) {
       var txt = sp === 0 ? 'Pick\'em' : !p.fav ? 'Spread ' + A.fL(Math.abs(sp)) : (p.fav === g.eq ? g.eq + ' −' : g.eq + ' +') + A.fL(Math.abs(sp));
-      chips.push('<span class="tag" title="' + A.esc(p.fav ? 'Favorito: ' + p.fav + ' por ' + A.fL(Math.abs(sp)) : 'Spread') + '">Spread ' + A.esc(txt.replace(/^Spread /, '')) + '</span>');
+      chips.push('<span class="tag" title="' + A.esc(p.fav ? 'Favorito: ' + p.fav + ' por ' + A.fL(Math.abs(sp)) : 'Spread') + '"><span lang="en">Spread</span> ' + A.esc(txt.replace(/^Spread /, '')) + '</span>');
     }
     var pb = p.p_blowout == null || !isFinite(+p.p_blowout) ? null : +p.p_blowout;
     if (pb != null) chips.push('<span class="tag ' + (pb >= 0.45 ? 'alerta' : pb >= 0.38 ? 'medio' : 'ok') + '" title="Probabilidad de que el margen final supere 14 puntos">Paliza ' + Math.round(pb * 100) + '%</span>');
-    if (g.est) chips.push('<span class="tag ' + (g.est === 'Probable' ? 'medio' : 'alerta') + '">' + A.esc(g.est) + '</span>');
+    if (g.est) chips.push('<span class="tag ' + (g.est === 'Probable' ? 'medio' : 'alerta') + '">' + A.esc(U.estadoES(g.est)) + '</span>');
     var d = p.descanso && p.descanso[g.eq];
-    if (d && d.b2b) chips.push('<span class="tag alerta">Back-to-back</span>'); else if (d && d.tres_en_cuatro) chips.push('<span class="tag medio">3 en 4 días</span>');
+    if (d && d.b2b) chips.push('<span class="tag alerta" lang="en">Back-to-back</span>'); else if (d && d.tres_en_cuatro) chips.push('<span class="tag medio">3 en 4 días</span>');
     if (g.rol) chips.push('<span class="tag">' + A.esc(g.rol.charAt(0).toUpperCase() + g.rol.slice(1)) + '</span>');
     if (g.min) chips.push('<span class="tag">' + Math.round(g.min) + ' min proyectados</span>');
     var rec = p.records && p.records[g.eq] ? ' <span class="mut">(' + A.esc(p.records[g.eq]) + ')</span>' : '';
@@ -112,9 +113,10 @@
   function pintarMercado() {
     var cont = $('#j-mercado'); if (!cont) return;
     var g = E.g, pasos = g.pasos.slice().sort(function (a, b) { return a.L - b.L; });
-    cont.innerHTML = '<section class="jsec jsec-lineas" aria-labelledby="h-j-lin"><div class="jsec-cab"><h3 id="h-j-lin">Línea de Betano</h3>' +
-      '<span class="mut">' + pasos.length + (pasos.length === 1 ? ' línea «más de»' : ' líneas «más de»') + ' · cuota ≥ ' + A.fC(U.CUOTA_MIN) + '</span></div>' +
-      '<div class="lchips" role="group" aria-label="Elegí la línea">' + pasos.map(function (s) { return chip(g, s); }).join('') + '</div></section>' +
+    cont.innerHTML = (pasos.length < 2 ? '' :       // una sola línea: la tarjeta de abajo ya la muestra; no se repite en un selector
+      '<section class="jsec jsec-lineas" aria-labelledby="h-j-lin"><div class="jsec-cab"><h3 id="h-j-lin">Línea de Betano</h3>' +
+      '<span class="mut">' + pasos.length + ' líneas «más de» · cuota ≥ ' + A.fC(U.CUOTA_MIN) + '</span></div>' +
+      '<div class="lchips" role="group" aria-label="Elegí la línea">' + pasos.map(function (s) { return chip(g, s); }).join('') + '</div></section>') +
       '<div id="j-linea"></div>';
     var sel = $('#jugador .lchip[aria-pressed="true"]');
     if (sel) { var t = sel.parentNode; t.scrollLeft = Math.max(0, sel.offsetLeft - t.clientWidth / 2 + sel.offsetWidth / 2); }
@@ -122,11 +124,12 @@
   }
   function chip(g, s) {
     var c = A.color(s.c), ins = U.insignias(g, s.L), principal = s.L === g.L;
-    var nombre = 'Más de ' + A.fL(s.L) + ' a ' + A.fC(s.cu) + ', semáforo ' + c + (principal ? ', línea principal de Betano' : '') + ins.map(function (x) { return ', ' + U.INSIGNIA[x]; }).join('');
-    return '<button type="button" class="lchip c-' + c + '" data-l="' + s.L + '" aria-pressed="' + (s.L === E.L) + '" aria-label="' + A.esc(nombre) + '">' +
+    // sin aria-label: el nombre sale del contenido («Betano +10,5 1,78 Más segura…») y lo que se agrega va al final, así contiene el texto visible
+    return '<button type="button" class="lchip c-' + c + '" data-l="' + s.L + '" aria-pressed="' + (s.L === E.L) + '">' +
       (principal ? '<span class="lchip-casa">Betano</span>' : '<span class="lchip-casa lchip-vacia" aria-hidden="true">·</span>') +
       '<b class="lchip-l">+' + A.fL(s.L) + '</b><span class="lchip-cu">' + A.fC(s.cu) + '</span>' +
-      (ins.length ? '<span class="lchip-ins">' + ins.map(function (x) { return '<span class="ins ins-' + x + '">' + U.INSIGNIA[x] + '</span>'; }).join('') + '</span>' : '') + '</button>';
+      (ins.length ? '<span class="lchip-ins">' + ins.map(function (x) { return '<span class="ins ins-' + x + '">' + U.INSIGNIA[x] + '</span>'; }).join('') + '</span>' : '') +
+      '<span class="sr-only">, más de ' + A.fL(s.L) + ' a ' + A.fC(s.cu) + ', semáforo ' + c + '</span></button>';
   }
   function elegirLinea(L) {
     if (!E.g.pasos.some(function (s) { return s.L === L; }) || L === E.L) return;
@@ -151,7 +154,7 @@
       if (sc) { izq = sc.scrollLeft; alFinal = sc.scrollLeft + sc.clientWidth >= sc.scrollWidth - 4; }
     }
     cont.innerHTML = resumen(g, s) + '<section class="jsec" aria-labelledby="h-j-graf" id="j-graf">' + grafico(g, s) + '</section>' + aciertosHtml(g, s) + panelCuota(g, s) +
-      tablaLineas(g) + contexto(g, s) + alertas(g, s);
+      (g.pasos.length < 2 && !g.menos ? '' : tablaLineas(g)) + contexto(g, s) + alertas(g, s);     // con una sola línea (y sin «menos de») la tabla repetiría la tarjeta
     var sc2 = $('#jugador .graf-scroll');
     if (sc2) sc2.scrollLeft = conservar && !alFinal ? izq : sc2.scrollWidth;   // lo más reciente a la vista
     var tx2 = $('#jugador .jtabla-x'); if (tx2 && conservar) tx2.scrollLeft = txIzq;
@@ -188,39 +191,43 @@
     var L = s.L, n = filas.length, lect = A.lectura(g);
     var botones = '<div class="seg-v" role="group" aria-label="Partidos del gráfico">' + disp.map(function (id) {
       var vv = U.VENTANAS.find(function (x) { return x.id === id; }), cnt = tg ? U.filasVentana(g.tg, id).length : Math.min(todas.length, id === 'l5' ? 5 : 10);
-      return '<button type="button" data-vent="' + id + '" data-f="vent-' + id + '" aria-pressed="' + (id === v) + '"' + (cnt ? '' : ' disabled') + ' aria-label="' + vv.largo + ' (' + cnt + ' partidos)">' + vv.corto + '</button>';
+      return '<button type="button" data-vent="' + id + '" data-f="vent-' + id + '" aria-pressed="' + (id === v) + '"' + (cnt ? '' : ' disabled') + ' aria-label="' + vv.corto + ': ' + vv.largo.toLowerCase() + ' (' + cnt + ' partidos)">' + vv.corto + '</button>';
     }).join('') + '</div>';
     var cab = '<div class="jsec-cab"><h3 id="h-j-graf">Partido a partido</h3>' + botones + '</div>';
     if (!n) return cab + '<p class="nota">Sin partidos en esta ventana.</p>';
     var vals = filas.map(function (r) { return r[0]; }), k = vals.filter(function (x) { return x > L; }).length;
     var mx = Math.max.apply(null, vals.concat([L * 1.2, 1]));
     // ancho útil del gráfico: el de la página menos el relleno de la tarjeta (12 px en el celular, 16 en escritorio) y los bordes
-    var pad = window.innerWidth <= 640 ? 12 : 16, W = Math.max(200, (($('#jugador') || {}).clientWidth || 360) - 2 * pad - 2);
+    var pad = window.innerWidth <= 640 ? 12 : 16, W = Math.max(200, (($('#jugador') || {}).clientWidth || 360) - 2 * pad - 2 - GUT);   // GUT: canal a la derecha para el rótulo de la línea
     var cabe = n * (SLOT_MIN + GAP) - GAP <= W, slot = cabe ? (W + GAP) / n - GAP : SLOT_MIN;
     var cada = U.pasoRotulos(slot, 34), prom = vals.reduce(function (a, x) { return a + x; }, 0) / n;
     var hayPrev = filas.some(function (r) { return r[7] === 0; });
+    // cada barra es un botón (teclado y lector de pantalla); solo una está en el orden de Tab (la elegida o la más reciente) y las flechas mueven entre ellas
+    var tabStop = E.barra != null && E.barra < n ? E.barra : n - 1;
     var barras = filas.map(function (r, i) {
       var ok = r[0] > L, h = Math.max(1.5, r[0] / mx * 100), sep = i > 0 && r[7] === 1 && filas[i - 1][7] === 0;
-      return '<div class="gb ' + (ok ? 'ok' : 'no') + (r[7] === 0 ? ' prev' : '') + (sep ? ' sep' : '') + (E.barra === i ? ' sel' : '') + '" data-i="' + i + '">' +
-        '<i style="height:' + h.toFixed(1) + '%"><span class="gb-v">' + A.fL(r[0]) + '</span></i></div>';
+      var nombreBarra = (r[5] ? A.diaMes(r[5]) + ', ' : tg ? '' : 'hace ' + (n - i) + (n - i === 1 ? ' partido, ' : ' partidos, ')) + (r[6] ? (r[2] === 0 ? '@ ' : 'vs ') + r[6] + ', ' : '') +
+        A.fL(r[0]) + ' ' + lect + ': ' + (ok ? 'superó ' : 'no superó ') + A.fL(L);
+      return '<button type="button" class="gb ' + (ok ? 'ok' : 'no') + (r[7] === 0 ? ' prev' : '') + (sep ? ' sep' : '') + (E.barra === i ? ' sel' : '') + '" data-i="' + i + '" aria-pressed="' + (E.barra === i) + '"' +
+        ' tabindex="' + (i === tabStop ? 0 : -1) + '" aria-label="' + A.esc(nombreBarra) + '"><i style="height:' + h.toFixed(1) + '%"><span class="gb-v" aria-hidden="true">' + A.fL(r[0]) + '</span></i></button>';
     }).join('');
     var rotulos = filas.map(function (r, i) {
       var ver = (n - 1 - i) % cada === 0;
       var riv = r[6] ? (r[2] === 0 ? '@' : '') + r[6] : '', fecha = r[5] ? A.diaMes(r[5]) : (tg ? '' : '−' + (n - i));
       return '<span class="gx' + (ver ? '' : ' gx-oculto') + '"' + (ver ? '' : ' aria-hidden="true"') + '>' + (riv ? '<b>' + A.esc(riv) + '</b>' : '') + '<small>' + A.esc(fecha) + '</small></span>';
     }).join('');
-    var ancho = cabe ? '100%' : (n * (SLOT_MIN + GAP) - GAP) + 'px', cols = cabe ? 'repeat(' + n + ', minmax(0, 1fr))' : 'repeat(' + n + ', ' + SLOT_MIN + 'px)';
+    var ancho = cabe ? '100%' : (n * (SLOT_MIN + GAP) - GAP + GUT) + 'px', cols = cabe ? 'repeat(' + n + ', minmax(0, 1fr))' : 'repeat(' + n + ', ' + SLOT_MIN + 'px)';
     var yL = Math.min(100, L / mx * 100);
     var desc = 'Gráfico de barras: ' + n + ' partidos (' + U.VENTANAS.find(function (x) { return x.id === v; }).largo.toLowerCase() + ', del más viejo al más nuevo). Superó ' + A.fL(L) + ' en ' + k + ' de ' + n +
-      '. Valores: ' + filas.map(function (r) { return (r[5] ? A.diaMes(r[5]) + ' ' : '') + (r[6] ? (r[2] === 0 ? '@' : 'vs ') + r[6] + ' ' : '') + A.fL(r[0]); }).join('; ') + '.';
+      '. Cada barra es un botón: con las flechas te movés y con Enter ves el partido.';
     return cab +
       '<p class="graf-res"><b class="' + (k / n >= 0.5 ? 'pos' : 'neg') + '">' + k + '/' + n + '</b> superó ' + A.fL(L) + ' (' + A.fP(k / n) + ') · promedio <b>' + A.fL(Math.round(prom * 10) / 10) + '</b>' +
         (tg ? '' : ' <span class="mut">· sin detalle por partido en este mercado: solo los últimos 10</span>') + '</p>' +
       '<div class="graf-det" aria-live="polite">' + detalleBarra(filas, L, lect) + '</div>' +
-      '<div class="graf-scroll" tabindex="0" role="region" aria-label="Gráfico partido a partido (se desplaza de costado)">' +
+      '<div class="graf-scroll" role="region" aria-label="Gráfico partido a partido (se desplaza de costado)">' +
         '<div class="graf" style="width:' + ancho + '">' +
-          '<div class="graf-area" role="img" aria-label="' + A.esc(desc) + '" style="grid-template-columns:' + cols + '">' + barras +
-            '<div class="graf-l" style="bottom:' + yL.toFixed(1) + '%"><span>' + A.fL(L) + '</span></div></div>' +
+          '<div class="graf-area" role="group" aria-label="' + A.esc(desc) + '" style="grid-template-columns:' + cols + '">' + barras +
+            '<div class="graf-l" aria-hidden="true" style="bottom:' + yL.toFixed(1) + '%"><span>' + A.fL(L) + '</span></div></div>' +
           '<div class="graf-x" aria-hidden="true" style="grid-template-columns:' + cols + '">' + rotulos + '</div>' +
         '</div></div>' +
       '<p class="graf-ley"><span class="ley ley-ok"></span>Superó <span class="ley ley-no"></span>No superó' + (hayPrev ? ' <span class="ley ley-prev"></span>Temporada pasada' : '') +
@@ -305,7 +312,7 @@
     var resumen = function (vals, titulo) {
       var r = U.resumenValores(vals);
       if (!r.n) return '';
-      return '<div class="jstats" aria-label="' + A.esc(titulo) + '"><div><b>' + A.fL(Math.round(r.prom * 10) / 10) + '</b><small>Promedio</small></div><div><b>' + A.fL(r.med) + '</b><small>Mediana</small></div>' +
+      return '<div class="jstats" role="group" aria-label="' + A.esc(titulo) + '"><div><b>' + A.fL(Math.round(r.prom * 10) / 10) + '</b><small>Promedio</small></div><div><b>' + A.fL(r.med) + '</b><small>Mediana</small></div>' +
         '<div><b>' + A.fL(r.max) + '</b><small>Máximo</small></div><div><b>' + r.n + '</b><small>Partidos</small></div>' +
         (g.p10 != null ? '<div><b>' + A.fL(g.p10) + '</b><small>Prom. últ. 10</small></div>' : '') + (g.mu != null ? '<div><b>' + A.fL(g.mu) + '</b><small>Proyección hoy</small></div>' : '') + '</div>';
     };
@@ -364,11 +371,22 @@
     var b = t.closest('.gb[data-i]');
     if (b) {
       E.barra = +b.dataset.i === E.barra ? null : +b.dataset.i;
-      document.querySelectorAll('#jugador .gb').forEach(function (x) { x.classList.toggle('sel', +x.dataset.i === E.barra); });
+      document.querySelectorAll('#jugador .gb').forEach(function (x) {
+        var on = +x.dataset.i === E.barra; x.classList.toggle('sel', on); x.setAttribute('aria-pressed', on ? 'true' : 'false');
+        x.tabIndex = +x.dataset.i === +b.dataset.i ? 0 : -1;
+      });
       var s = pasoDe(E.g, E.L), d = $('#jugador .graf-det'), todas = filasGrafico(E.g);
       var filas = conTg(E.g) ? U.filasVentana(E.g.tg, E.vent) : todas.slice(Math.max(0, todas.length - (E.vent === 'l5' ? 5 : 10)));
       if (d) d.innerHTML = detalleBarra(filas, s.L, A.lectura(E.g));
     }
+  }
+  /* Flechas, Inicio y Fin entre las barras del gráfico (un solo botón está en el orden de Tab). */
+  function teclaBarra(e) {
+    var b = e.target.closest && e.target.closest('.gb'); if (!b) return;
+    var k = e.key; if (k !== 'ArrowLeft' && k !== 'ArrowRight' && k !== 'Home' && k !== 'End') return;
+    var bs = Array.prototype.slice.call(document.querySelectorAll('#jugador .gb')), i = bs.indexOf(b);
+    var j = k === 'Home' ? 0 : k === 'End' ? bs.length - 1 : Math.max(0, Math.min(bs.length - 1, i + (k === 'ArrowRight' ? 1 : -1)));
+    e.preventDefault(); bs[i].tabIndex = -1; bs[j].tabIndex = 0; bs[j].focus();
   }
   /* Solo el gráfico (cambio de ventana): lo más reciente queda a la vista. */
   function repintarGrafico(enfocar) {

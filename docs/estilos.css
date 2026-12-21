@@ -176,7 +176,7 @@ h2[tabindex="-1"]:focus-visible { outline: 2px solid var(--azul); outline-offset
 /* barra arriba de la tabla: orden */
 .lista-barra { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin: 0 0 10px; }
 .lista-barra .mas-filtros { margin: 0; }
-.lista-barra .mas-filtros[open] { flex: 1 0 100%; order: 2; }
+.lista-barra .mas-filtros[open] { flex: 1 0 100%; }
 .orden { white-space: nowrap; display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-sm); font-weight: 600; color: var(--suave); }
 .lista-barra select { font-weight: 600; }
 
@@ -514,7 +514,7 @@ svg.mini .raya { stroke: var(--texto); stroke-opacity: .95; stroke-width: 1.25; 
 .chips-fila { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .chips-lab { font-size: var(--fs-xs); font-weight: 600; color: var(--suave); min-width: 64px; }
 .armar-btn { justify-self: start; min-height: 44px; padding: 0 22px; }
-.armar-res { margin-top: 12px; scroll-margin-top: calc(var(--alto-barra) + 8px); }
+.armar-res { margin-top: 12px; }
 /* filtros del armador: elegidos con tinte (no el relleno pleno de los chips de Líneas, para no competir con «Armar combinada») */
 #a-tipos .chip[aria-pressed="true"] { background: color-mix(in srgb, var(--texto) 10%, var(--panel)); color: var(--texto); border-color: var(--texto); }
 #a-tipos .chip[aria-pressed="false"] { color: var(--suave); border-style: dashed; border-color: var(--borde-ctl); }
@@ -616,7 +616,7 @@ svg.cal { width: 100%; max-width: 420px; height: auto; display: block; margin: 0
 .apu-acc select { min-height: var(--alto-ctl); background: var(--panel2); border: 1px solid var(--borde-ctl); border-radius: 8px; padding: 0 6px; font-size: 14px; color: var(--texto); }
 
 /* registrar apuesta (en la combinada) */
-.registrar { border-top: 1px solid var(--borde); padding-top: 12px; scroll-margin-top: calc(var(--alto-barra) + 8px); scroll-margin-bottom: calc(var(--alto-tabbar) + 8px); }
+.registrar { border-top: 1px solid var(--borde); padding-top: 12px; }
 .reg-form h3 { color: var(--texto); text-transform: none; letter-spacing: 0; font-size: 15px; }
 .reg-form h3:focus { outline: none; }
 .reg-campos { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 8px; }
@@ -863,7 +863,7 @@ svg.cal { width: 100%; max-width: 420px; height: auto; display: block; margin: 0
 .ia-vacio p { margin: 0 0 6px; color: var(--suave); }
 .ia-sugs { display: grid; gap: 8px; }
 .ia-sugs .chip { justify-content: flex-start; text-align: left; white-space: normal; height: auto; min-height: 44px; padding: 8px 16px; border-radius: var(--radio); background: var(--panel); color: var(--texto); font-size: var(--fs-base); }
-.ia-msg { min-width: 0; line-height: 1.55; overflow-wrap: anywhere; scroll-margin-bottom: 150px; }
+.ia-msg { min-width: 0; line-height: 1.55; overflow-wrap: anywhere; scroll-margin-bottom: 96px; }
 .ia-msg.yo { justify-self: end; max-width: 88%; padding: 9px 14px; border-radius: 18px 18px 4px 18px; background: var(--panel3); white-space: pre-wrap; }
 .ia-msg.ia { justify-self: stretch; padding: 0 2px; }
 .ia-msg.error { padding: 10px 14px; border: 1px solid var(--rojo); border-radius: var(--radio); background: color-mix(in srgb, var(--rojo) 10%, var(--fondo)); color: #ffd0d0; }
@@ -890,7 +890,7 @@ svg.cal { width: 100%; max-width: 420px; height: auto; display: block; margin: 0
 body[data-seccion="asistente"] { scroll-padding-bottom: 150px; }
 
 /* tarjeta de combinada con barra por pata: la cuota total y la probabilidad se recalculan al mover cada línea */
-.cx { background: var(--panel); border: 1px solid var(--borde2); border-radius: var(--radio-l); padding: 14px; display: grid; gap: 12px; scroll-margin-bottom: 150px; }
+.cx { background: var(--panel); border: 1px solid var(--borde2); border-radius: var(--radio-l); padding: 14px; display: grid; gap: 12px; scroll-margin-bottom: 96px; }
 .cx-tot { display: grid; gap: 4px; }
 .cx-tit { margin: 0; font-size: 12.5px; color: var(--suave); text-transform: uppercase; letter-spacing: .08em; }
 .cx-num { display: flex; gap: 28px; align-items: flex-end; }
@@ -1119,3 +1119,257 @@ body[data-seccion="asistente"] { scroll-padding-bottom: 150px; }
 @media (max-width: 430px) {
   .marca-resto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }   /* «NBA» alcanza: así entran la hora de los datos y la píldora con una combinada larga */
 }
+/* ================================================================ VA: sistema visual + accesibilidad (v0.11)
+   Bloque propio: lo que no es un retoque puntual de una regla existente vive acá. */
+
+/* ---- tokens compartidos (#20): alturas, radios y tamaños de letra. Tres alturas de control: s (denso), ctl (normal), l (táctil). */
+:root {
+  --alto-ctl-s: 32px; --alto-ctl-l: 44px;
+  --radio-ctl: 8px; --radio-pill: 999px;
+  --fs-2xs: 11px;                                   /* piso para insignias y rótulos: nada por debajo de 11 px */
+  --tinta-sem: #0b0d10;                             /* texto sobre un fondo de semáforo (verde / ámbar / rojo): ≥ 9:1 */
+  --ia: var(--sueno);                               /* color de la IA (tarjeta de acceso, ícono en «Más», mensajes) */
+}
+/* en pantallas táctiles los controles son de 44 px (#32) */
+@media (pointer: coarse) { :root { --alto-ctl: var(--alto-ctl-l); --alto-ctl-s: var(--alto-ctl-l); } }
+
+/* ---- #27: las barras fijas (cabecera + pestañas arriba, barra inferior en el celular) no tapan lo que se enfoca o se trae a la vista */
+html { scroll-padding-top: calc(var(--alto-barra) + var(--alto-secciones) + 56px); }
+@media (max-width: 980px) { html { scroll-padding-bottom: calc(var(--alto-tabbar) + 12px + env(safe-area-inset-bottom, 0px)); } }
+
+/* ---- #28: «en combinada» + hover/foco: antes quedaba verde sobre verde (el :hover de .add y de .btn.primario ganaba por especificidad) */
+.add.en-ticket:hover:not(:disabled) { background: color-mix(in srgb, var(--verde) 28%, var(--panel2)); border-color: var(--verde); color: var(--texto); }
+.jsel-add.en-ticket:hover:not(:disabled) { background: color-mix(in srgb, var(--verde) 14%, transparent); border-color: var(--verde); color: var(--verde); }
+
+/* ---- #19: el verde sólido queda para la acción primaria (.btn.primario, enviar). Lo que es dato o estado va con tinte, no con relleno pleno */
+.add.en-ticket { background: color-mix(in srgb, var(--verde) 16%, var(--panel2)); color: var(--verde); border-color: var(--verde); }
+.hit-alto { --hc: var(--verde); --hb: color-mix(in srgb, var(--verde) 28%, var(--panel)); }
+.hit-alto.hit, .hit-alto.hitc, .hit-alto.hitt { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--verde) 55%, transparent); }
+.hit-medio { --hb: color-mix(in srgb, var(--verde) 11%, var(--panel)); }
+.cx-cuota { color: var(--texto); }                                     /* la cuota total no es una pata: sin color de semáforo */
+.cx-pata { --sc: var(--borde-ctl); }
+.cx-pata[data-color="verde"] { --sc: var(--verde); } .cx-pata[data-color="amarillo"] { --sc: var(--amarillo); } .cx-pata[data-color="rojo"] { --sc: var(--rojo); }
+.cx-datos b, .cx-datos span:not(.dot) { color: var(--sc); }          /* cuota y probabilidad de la pata, con el color de SU semáforo */
+
+/* ---- #29: el semáforo no depende solo del color: cada color lleva su glifo (✓ verde, ! amarillo, ✕ rojo) */
+.dot { display: inline-grid; place-items: center; width: 15px; height: 15px; margin-right: 4px; vertical-align: -.22em; font: 800 10px/1 var(--f-base); color: var(--tinta-sem); }
+.dot.verde::before { content: "✓"; content: "✓" / ""; } .dot.amarillo::before { content: "!"; content: "!" / ""; } .dot.rojo::before { content: "✕"; content: "✕" / ""; }
+.cx-datos .dot { width: 16px; height: 16px; }
+.sem-txt .dot, .comb-patas .dot, .pata .dot { margin-right: 5px; }
+/* fila de Líneas: debajo del % del modelo */
+.tabla .linea { --sc: var(--borde-ctl); }
+.tabla .linea.c-verde { --sc: var(--verde); } .tabla .linea.c-amarillo { --sc: var(--amarillo); } .tabla .linea.c-rojo { --sc: var(--rojo); }
+.tabla .linea .col-prob::after { display: grid; place-items: center; width: 15px; height: 15px; margin: 3px auto 0; border-radius: 50%; background: var(--sc); color: var(--tinta-sem); font: 800 10px/1 var(--f-base); }
+.tabla .linea.c-verde .col-prob::after { content: "✓"; content: "✓" / ""; } .tabla .linea.c-amarillo .col-prob::after { content: "!"; content: "!" / ""; } .tabla .linea.c-rojo .col-prob::after { content: "✕"; content: "✕" / ""; }
+/* chips de línea de la página del jugador (junto a la cuota) y tabla «Todas las líneas» (junto al %) */
+.lchip-cu::before, .jt-p::before { display: inline-grid; place-items: center; width: 14px; height: 14px; margin-right: 4px; border-radius: 50%; background: var(--c); color: var(--tinta-sem); font: 800 10px/1 var(--f-base); vertical-align: 1px; }
+.lchip.c-verde .lchip-cu::before, .jtabla tr.c-verde .jt-p::before { content: "✓"; content: "✓" / ""; }
+.lchip.c-amarillo .lchip-cu::before, .jtabla tr.c-amarillo .jt-p::before { content: "!"; content: "!" / ""; }
+.lchip.c-rojo .lchip-cu::before, .jtabla tr.c-rojo .jt-p::before { content: "✕"; content: "✕" / ""; }
+.lchip-cu { display: inline-flex; align-items: center; }
+.jt-p { white-space: nowrap; }
+
+/* ---- #31: modo de contraste forzado (Windows «alto contraste»): bordes, foco, estados elegidos y barras con colores del sistema */
+@media (forced-colors: active) {
+  :focus-visible { outline: 3px solid Highlight; outline-offset: 2px; }
+  .chip, .sem, .add, .btn, .mas-btn, .desplegar, .jtab, .lchip, .tag, .ins, .pill-cuota, .estado-apu, .estado-badge, .cx-est, .cx-b, .cx-quitar, .cab-sel, .seg-v button,
+  .ia-nueva, .btn-ticket, .btn-metodo, .res-ico, .hit, .hitc, .hitt, .pata .quitar, .cerrar-aviso, .hoy-tag, .sec-badge, .gb { border: 1px solid ButtonText; }
+  .jstats > div, .comb-nums > div, .total, .res-nums > div, .hub-item, .ia-tarjeta, .ia-sugs .chip { border: 1px solid CanvasText; }
+  .tabla .linea { border-bottom: 1px solid CanvasText; }
+  /* elegido / activo: no puede depender del fondo */
+  [aria-pressed="true"], .secciones a[aria-current], .jtabla tr.sel th, .jtabla tr.sel td, .partido.sel { forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: HighlightText; }
+  .partido.sel { background: Canvas; color: CanvasText; border: 3px solid Highlight; box-shadow: none; }
+  .sem[aria-pressed="false"], #a-tipos .chip[aria-pressed="false"] { border-style: dashed; }
+  .add:disabled, .btn:disabled, .cx-b[aria-disabled="true"], .cx-barra:disabled { color: GrayText; border-color: GrayText; }
+  .btn.primario, .jsel-add, .ia-send { border: 2px solid ButtonText; font-weight: 700; }
+  .btn.primario[aria-pressed="true"] { border: 2px solid HighlightText; }
+  /* semáforo con texto: la fila lleva la palabra además del glifo (el color de la franja se pierde) */
+  .tabla .linea { border-left: 6px solid CanvasText; }
+  .tabla .linea.c-amarillo { border-left-style: dashed; } .tabla .linea.c-rojo { border-left-style: double; border-left-width: 8px; }
+  .tabla .linea .col-prob::after, .dot, .lchip-cu::before, .jt-p::before { forced-color-adjust: none; background: Canvas; color: CanvasText; border: 1px solid CanvasText; }
+  .tabla .linea .col-prob::before { display: block; font: 700 11px/1.2 var(--f-base); text-transform: uppercase; }
+  .tabla .linea.c-verde .col-prob::before { content: "Verde"; } .tabla .linea.c-amarillo .col-prob::before { content: "Ámbar"; } .tabla .linea.c-rojo .col-prob::before { content: "Rojo"; }
+  /* barras y rellenos: el color de fondo se descarta, así que se pintan con colores del sistema (superó = relleno, no superó = hueco) */
+  svg.mini rect, .gb i, .pc-barra i, .vivo-barra i, .medidor, .medidor > i, .cx-barra::-webkit-slider-runnable-track, .cx-barra::-moz-range-track, .cx-barra::-webkit-slider-thumb, .cx-barra::-moz-range-thumb, .bola, .ley, .vivo-punto, .comb-punto, .cal-dot { forced-color-adjust: none; }
+  svg.mini rect.ok, .gb.ok i, .ley-ok { fill: Highlight; background: Highlight; stroke: none; }
+  svg.mini rect.no, .gb.no i, .ley-no { fill: Canvas; background: Canvas; stroke: CanvasText; stroke-width: 1.5px; border: 2px solid CanvasText; }
+  svg.mini rect.no { stroke-width: 1.2px; }
+  svg.mini rect.prev, .gb.prev i { opacity: .6; }
+  svg.mini .raya, .graf-l { stroke: CanvasText; border-color: CanvasText; }
+  .graf-l span { background: CanvasText; color: Canvas; }
+  .gb.sel i { box-shadow: none; outline: 3px solid Highlight; outline-offset: 2px; }
+  .pc-barra { border: 1px solid CanvasText; background: Canvas; } .pc-barra i { background: Highlight; } .pc-barra em { border-color: CanvasText; }
+  .vivo-barra { border: 1px solid CanvasText; background: Canvas; } .vivo-barra i { background: Highlight; }
+  .medidor { border: 1px solid CanvasText; background: Canvas; } .medidor > i { background: Canvas; }
+  .cx-barra::-webkit-slider-runnable-track, .cx-barra::-moz-range-track { background: ButtonText; }
+  .cx-barra::-webkit-slider-thumb { background: Highlight; border: 3px solid Canvas; }
+  .cx-barra::-moz-range-thumb { background: Highlight; border: 3px solid Canvas; }
+  .cx-pata, .comb, .partido, .jsec, .jsel, .jcab, .res-card, .apu, .res-comb, .armador, .metodo, .ticket, .tabla, .envivo { border-color: CanvasText; }
+  .cx-pata { border-left-width: 6px; }
+  .pata { box-shadow: none; border-left: 6px solid CanvasText; }
+  .jtabla tbody th { box-shadow: none; border-left: 6px solid CanvasText; }
+  .jtabla tr.c-amarillo th { border-left-style: dashed; } .jtabla tr.c-rojo th { border-left-style: double; border-left-width: 8px; }
+  .cal-dot { fill: Highlight; stroke: Canvas; } .cal-pt.chica .cal-dot { fill: Canvas; stroke: Highlight; }
+  .bola { background: Highlight; box-shadow: none; }
+  .edge-rev::before { background: CanvasText; color: Canvas; }
+}
+
+/* ---- #32 (a11y menor): <h1>, enlace para saltar, foco solo con teclado, contraste y objetivos táctiles */
+h1.marca { margin: 0; }
+.saltar { position: absolute; left: 8px; top: 0; z-index: 60; padding: 10px 16px; border-radius: 0 0 var(--radio-ctl) var(--radio-ctl); background: var(--claro); color: var(--tinta-claro); font-weight: 700; text-decoration: none; transform: translateY(-120%); }
+.saltar:focus { transform: none; outline: 2px solid var(--azul); outline-offset: 2px; }
+.layout:focus { outline: none; }
+/* el foco programático (títulos, mensajes) solo se ve cuando la persona navega con teclado */
+[tabindex="-1"]:focus:not(:focus-visible) { outline: none; }
+[tabindex="-1"]:focus-visible { outline: 2px solid var(--azul); outline-offset: 4px; border-radius: 4px; }
+/* contraste ≥ 4,5:1: «Baja/Dudoso» sobre su tinte y «Mejor valor» elegido sobre la píldora clara */
+.cx-est-alto { background: color-mix(in srgb, var(--rojo) 12%, var(--panel2)); }
+.lchip[aria-pressed="true"] .ins-valor { color: #066a35; background: color-mix(in srgb, #066a35 8%, transparent); }
+.lchip[aria-pressed="true"] .lchip-casa { color: #9c4300; }
+/* botones de quitar/cerrar: el estado deshabilitado por aria-disabled se ve igual que el nativo, pero conserva el foco */
+.cx-b[aria-disabled="true"] { opacity: .35; cursor: default; }
+.cx-barra:disabled { opacity: .55; }
+
+@media (pointer: coarse) {
+  .add, .add.add-esc, .col-acc .add, .jtabla .add.add-esc { min-height: var(--alto-ctl-l); }
+  .add.add-esc, .jtabla .add.add-esc { min-width: var(--alto-ctl-l); }
+  .cerrar-aviso { width: var(--alto-ctl-l); height: var(--alto-ctl-l); margin: -10px -12px -10px 0; }
+  .btn-metodo { width: var(--alto-ctl-l); height: var(--alto-ctl-l); }
+  .pata .quitar { width: var(--alto-ctl-l); height: var(--alto-ctl-l); }
+  .cx-quitar { width: var(--alto-ctl-l); height: var(--alto-ctl-l); }
+  .seg-v button { min-height: var(--alto-ctl-l); }
+  .cab-orden { min-height: var(--alto-ctl-l); }
+  .cab-sel select { inset: -8px -3px; width: calc(100% + 6px); height: calc(100% + 16px); }   /* la píldora queda chica; el área tocable llega a 44 px */
+  .jtab { min-height: var(--alto-ctl-l); }
+  .check { min-height: var(--alto-ctl-l); }
+  .check input { width: 22px; height: 22px; }
+  .check-chico { min-height: var(--alto-ctl-l); }
+  .mas-filtros > summary, .ia-clave summary, .res-det summary { min-height: var(--alto-ctl-l); display: flex; align-items: center; }
+  .p-les summary { min-height: var(--alto-ctl-l); display: flex; align-items: center; }
+  .volver { min-height: var(--alto-ctl-l); }
+  .mas-btn { min-height: var(--alto-ctl-l); }
+  .vivo-btn { min-height: var(--alto-ctl-l); }
+  .pata-cuota input, .stake input, .reg-campos input, .reg-campos select, .apu-acc select { min-height: var(--alto-ctl-l); }
+  .cx-barra { height: var(--alto-ctl-l); }
+  .jt-l { min-height: var(--alto-ctl-l); display: flex; align-items: center; }
+}
+
+/* ---- #21 página del jugador: gráfico con canal propio para el rótulo de la línea (ya no pisa las cifras de las últimas barras) y barras que son botones */
+.graf-area, .graf-x { margin-right: 40px; }                      /* canal: coincide con GUT en jugador.js */
+.graf-l { right: -40px; }
+.graf-l span { right: 0; top: -9px; min-width: 34px; text-align: center; }
+button.gb { padding: 0; margin: 0; border: 0; background: transparent; color: inherit; font: inherit; }
+button.gb:focus-visible { outline: 2px solid var(--azul); outline-offset: 2px; z-index: 2; }
+.gb[aria-pressed="true"] i { box-shadow: 0 0 0 2px var(--fondo), 0 0 0 4px var(--texto); }
+.hitc { min-width: 0; }
+.hitc b { font-size: clamp(19px, 6.2vw, 28px); letter-spacing: -.01em; }
+@media (max-width: 640px) { .hitc b { font-size: clamp(17px, 5.1vw, 22px); } }
+.gb-v { text-shadow: 0 0 3px var(--panel), 0 0 3px var(--panel), 0 0 6px var(--panel); }   /* la cifra no queda tachada por la línea punteada */
+.jsel-meta .sem-txt { display: inline-flex; align-items: center; }
+@media (pointer: coarse) and (max-width: 640px) { .col-acc .add { width: var(--alto-ctl-l); } }   /* el «+» redondo de la fila, de 44 × 44 */
+
+/* ---- #24 chat de la IA: «Nueva» en el encabezado, clave y modelo más compactos (usable a 320 px), sugerencias en una fila deslizable */
+#vista-asistente .seccion-cab { align-items: center; flex-wrap: nowrap; }
+#vista-asistente .seccion-cab h2 { flex: 1; min-width: 0; }
+.ia-nueva { margin-left: auto; }
+.ia-clave { padding: 2px 12px; }
+.ia-clave[open] { padding-bottom: 10px; }
+.ia-clave summary { min-height: var(--alto-ctl); }
+.ia-clave-cuerpo { gap: 8px; padding: 4px 0 2px; }
+.ia-aviso { font-size: var(--fs-xs); line-height: 1.4; }
+.ia-clave-fila { gap: 6px 8px; }
+.ia-clave-fila > label:not(.check) { font-size: var(--fs-sm); color: var(--suave); font-weight: 600; }
+.ia-clave select { min-width: 0; flex: 1 1 160px; max-width: 100%; }
+@media (max-width: 400px) {
+  .ia-clave input[type="password"] { flex-basis: 100%; }
+  .ia-clave-fila .btn { flex: 1 1 0; }
+  .ia-clave .check { flex: 1 1 100%; }
+}
+.ia-sugs { display: flex; gap: 8px; overflow-x: auto; margin: 0 -12px; padding: 2px 12px 6px; scrollbar-width: none; scroll-snap-type: x proximity;
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
+.ia-sugs::-webkit-scrollbar { display: none; }
+.ia-sugs .chip { flex: 0 0 auto; scroll-snap-align: start; white-space: nowrap; min-height: var(--alto-ctl-l); padding: 0 16px; border-radius: var(--radio-pill); font-size: var(--fs-sm); }
+.ia-sugs .chip:last-child { margin-right: 24px; }
+@media (min-width: 981px) { .ia-sugs { margin: 0; padding-left: 0; -webkit-mask-image: none; mask-image: none; flex-wrap: wrap; overflow: visible; } .ia-sugs .chip:last-child { margin-right: 0; } }
+
+/* ---- #26 pulido: la IA tiene su propio color (violeta) también dentro del chat y en «Más»; nombres truncados */
+.hub-item[href="#/asistente"] .hub-ico { stroke: var(--ia); }
+.ia-msg.ia { border-left: 2px solid color-mix(in srgb, var(--ia) 70%, transparent); padding-left: 12px; }
+.ia-vacio h3::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 50%; background: var(--ia); vertical-align: 2px; }
+.ia-pensando { border-left-style: dashed; }
+.cx-quien b, .jug-cab { min-width: 0; }
+.ia-clave, .ia-clave-cuerpo { min-width: 0; }
+.ia-clave-cuerpo { grid-template-columns: minmax(0, 1fr); }
+.ia-clave input[type="password"] { width: 100%; }
+.ia-clave-fila > * { min-width: 0; }
+.ia:has(.ia-clave[open]) .ia-form { position: static; }       /* con el panel de la clave abierto el cuadro de texto no tapa nada en pantallas bajas */
+
+/* ---- #22 Resultados: titular */
+.res-titular { margin: 0 0 12px; padding: 14px 16px; border: 1px solid var(--borde2); border-radius: var(--radio-l); background: linear-gradient(160deg, color-mix(in srgb, var(--texto) 5%, var(--panel)), var(--panel) 60%); }
+.res-titular h3 { margin: 0 0 6px; }
+.res-tit-fra { margin: 0 0 6px; font-size: 20px; line-height: 1.25; font-weight: 600; max-width: 46ch; }
+.res-tit-num { font-family: var(--f-num); font-size: 34px; font-weight: 700; color: var(--verde); letter-spacing: -.01em; vertical-align: -2px; }
+.res-tit-fra b:not(.res-tit-num) { font-family: var(--f-num); font-size: 24px; font-weight: 700; }
+.res-tit-det { margin: 0; font-size: var(--fs-sm); color: var(--suave); max-width: 70ch; }
+.res-tit-det .neg, .res-tit-det .pos { font-weight: 700; }
+.res-tit-det b { color: var(--texto); }
+.res-titular.chica .res-tit-num { color: var(--suave); }
+@media (max-width: 640px) { .res-tit-fra { font-size: 18px; } .res-tit-num { font-size: 30px; } }
+@media (max-width: 640px) { .res-tabla { font-size: 12.5px; } .res-tabla th, .res-tabla td { padding: 5px 3px; } .res-tabla tbody th .dot { margin-right: 3px; } .res-tabla thead th { letter-spacing: .02em; } }
+
+/* VA #23: estados vacíos con acción y esqueletos de carga */
+.vacio-accion { display: grid; gap: 8px; justify-items: center; padding: 24px 18px; }
+.vacio-accion b { color: var(--texto); font-size: var(--fs-md, 16px); }
+.vacio-accion p { margin: 0; max-width: 46ch; }
+.vacio-acc { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 6px; }
+.vacio-acc .btn { display: inline-flex; align-items: center; justify-content: center; min-height: var(--alto-ctl); padding: 0 16px; text-decoration: none; color: var(--texto); border: 1px solid var(--borde-ctl); border-radius: var(--radio-ctl); }
+.vacio-acc .btn.primario { color: var(--tinta-acento); }
+.vacio-chico { padding: 16px 14px; }
+#sin-datos { margin-bottom: 14px; border-color: var(--rojo); }
+.skel { display: block; height: 12px; border-radius: 6px; background: linear-gradient(90deg, var(--panel2) 25%, var(--panel3) 50%, var(--panel2) 75%); background-size: 200% 100%; animation: skel 1.4s linear infinite; }
+.skel.alto { height: 22px; }
+.skel.foto-s { width: 40px; height: 40px; border-radius: 50%; flex: none; }
+.skel.w30 { width: 30%; } .skel.w50 { width: 50%; } .skel.w60 { width: 60%; } .skel.w70 { width: 70%; } .skel.w80 { width: 80%; }
+.skel-card { display: grid; gap: 10px; padding: 16px; background: var(--panel); border: 1px solid var(--borde); border-radius: var(--radio-l); }
+.skel-fila { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--borde); }
+.skel-fila > span { flex: 1; display: grid; gap: 8px; min-width: 0; }
+.skel-fila > .skel:last-child { width: 56px; flex: none; }
+@keyframes skel { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
+@media (forced-colors: active) { .skel { background: GrayText; opacity: .3; } }
+
+/* VA #25: Sugeridas: encabezado con resumen, las que no se pudieron armar al final y aparte */
+.sug-cab { margin: 4px 0 12px; }
+.sug-cab .sug-tit { font-size: var(--fs-lg, 18px); margin: 0 0 2px; }
+.sug-resumen { margin: 0; }
+.comb-grid .sug-sub { grid-column: 1 / -1; margin: 8px 0 0; font-size: var(--fs-md); color: var(--suave); text-transform: none; letter-spacing: 0; font-weight: 600; }
+.comb-grid .comb-vacia { padding-block: 12px; }
+@media (min-width: 981px) { .comb-grid { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); } }
+
+/* VA #20: ninguna insignia ni rótulo por debajo de 11 px (--fs-2xs); misma altura para insignias de columna */
+.ins { font-size: var(--fs-2xs); height: 19px; }
+.lchip-casa, .hitc-v, .pill-casa { font-size: var(--fs-2xs); }
+.lchip-ins .ins { height: 17px; font-size: var(--fs-2xs); padding: 0 5px; }
+.jtabla th .ins { height: 16px; font-size: var(--fs-2xs); padding: 0 4px; }
+.jstats small, .hoy-tag, .res-tabla thead small, .cab-tabla { font-size: var(--fs-2xs); }
+.cab-orden[aria-pressed="true"]::after { font-size: var(--fs-2xs); }
+.edge-rev::before, .jt-e .edge-rev { font-size: var(--fs-2xs); }
+.edge-rev::before { width: 14px; height: 14px; }
+@media (max-width: 640px) { .col-ins .ins { height: 18px; font-size: var(--fs-2xs); padding: 0 5px; } .cab-tabla { font-size: var(--fs-2xs); } }
+.cal-tick, .cal-eje, .cal-diag-txt { font-size: 11px; }
+/* VA #26: ayuda de Líneas más corta; el glosario va plegado */
+.ayuda-lin > p { margin: 0 0 4px; }
+.ayuda-det { color: var(--suave); font-size: 13.5px; max-width: 80ch; }
+.ayuda-det summary { cursor: pointer; display: inline-flex; align-items: center; min-height: var(--alto-ctl-s); color: var(--suave); text-decoration: underline dotted; text-underline-offset: 3px; }
+.ayuda-det[open] summary { color: var(--texto); }
+.ayuda-det p { margin: 2px 0 6px; }
+@media (max-width: 360px) { .cab-tabla { letter-spacing: 0; } .cab-orden { padding: 0 1px; } }
+@media (forced-colors: active) {
+  [aria-pressed="true"][aria-pressed="true"][aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: HighlightText; }   /* tres veces el atributo: sube la especificidad para ganarle a .chip[aria-pressed], .lchip[aria-pressed]... que pintan colores propios */
+  [aria-pressed="true"][aria-pressed="true"][aria-pressed="true"] :is(span, small, b, i):not(.dot), .secciones a[aria-current] :is(span, small, b), .secciones a[aria-current] svg { color: inherit; stroke: currentColor; }
+  .secciones a[aria-current] .sec-txt, .secciones a[aria-current] .sec-ico { color: HighlightText !important; stroke: HighlightText !important; }
+  .secciones a[aria-current][aria-current][aria-current], .cab-orden[aria-pressed="true"][aria-pressed="true"][aria-pressed="true"]::after { color: HighlightText; }
+  .gb[aria-pressed="true"][aria-pressed="true"][aria-pressed="true"] { background: transparent; color: inherit; outline: 2px solid Highlight; outline-offset: 1px; }
+}
+/* VA #32: el Método usa h3 (no salta de h2 a h4); mismo aspecto que el h4 anterior */
+.metodo h3 { margin: 18px 0 4px; font-size: 16px; color: var(--texto); text-transform: none; letter-spacing: 0; font-weight: 700; } .metodo h3:first-child { margin-top: 0; }

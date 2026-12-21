@@ -43,7 +43,7 @@ test('etiquetas: sin duplicar la lesión, cortas, graves primero y decimales con
   const g = { est: 'Questionable', fl: ['minutos justos (25)', 'lesión: Questionable'] };
   const s = { fl: ['riesgo de blowout alto (spread 15.5): titulares pueden sentarse', 'historial en contra'] };
   const t = U.etiquetas(g, s);
-  assert.deepStrictEqual(t.map((x) => x.txt), ['Questionable', 'Blowout alto', 'Minutos justos (25)', 'Historial en contra']);
+  assert.deepStrictEqual(t.map((x) => x.txt), ['Cuestionable', 'Blowout alto', 'Minutos justos (25)', 'Historial en contra']);
   assert.deepStrictEqual(t.map((x) => x.nivel), ['alerta', 'alerta', 'medio', 'medio']);
   assert.ok(t[1].full.includes('spread 15,5'));
   assert.strictEqual(U.etiquetas({ est: 'Probable', fl: [] }, {})[0].nivel, 'medio');

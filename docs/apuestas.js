@@ -87,8 +87,9 @@
     cargarLista(); E.lista.unshift(a); ordenar(); guardarLista();
     A.guardar(CLAVE_CASA, casa);
     var reg = $('#registrar');
-    reg.innerHTML = '<div class="reg-ok" role="status"><span>Apuesta registrada: ' + A.esc(casa) + ', ' + din(monto) + ' @' + A.fC(cuota) + '. <a href="#/apuestas">Ver en Mis apuestas ›</a></span>' +
+    reg.innerHTML = '<div class="reg-ok" role="status" tabindex="-1"><span>Apuesta registrada: ' + A.esc(casa) + ', ' + din(monto) + ' @' + A.fC(cuota) + '. <a href="#/apuestas">Ver en Mis apuestas ›</a></span>' +
       '<button type="button" class="cerrar-aviso" data-reg-cerrar aria-label="Cerrar aviso">×</button></div>';
+    A.enfocar($('#registrar .reg-ok'));          // el botón que tenía el foco desapareció con el formulario: el foco pasa a la confirmación
     A.anunciar('Apuesta registrada: ' + casa + ', ' + din(monto) + ' a cuota ' + A.fC(cuota) + '.');
     if (root.NbaVivo) root.NbaVivo.refrescar();
   }
