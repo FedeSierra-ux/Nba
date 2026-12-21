@@ -1486,6 +1486,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     toast((modo === 'sumar' ? 'Sumada «' : 'Cargada «') + nombre + '»: ' + cierre, [{ txt: 'Deshacer', deshacer: true, fn: function () {
       S.ticket = antes; S.notaTicket = ''; cambioTicket(); anunciar('Carga deshecha. Combinada: ' + S.ticket.length + (S.ticket.length === 1 ? ' pata.' : ' patas.'));
     } }]);
+    if (op.alCargar) op.alCargar(modo);       // quien pidió la carga (p. ej. la IA al leer una imagen) se entera cuando de verdad se cargó
   }
   /* Confirmación en una barra abajo (role=group, no modal): «Reemplazar / Sumar / Cancelar». Escape cancela y devuelve el foco. */
   var pendienteCarga = null;
@@ -1562,8 +1563,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     pintarRealSugeridas();
   }
   /* Patas {g, s} → Mi combinada (si ya hay patas, pregunta: reemplazar / sumar / cancelar) y abre «Mi combinada». */
-  function cargarPatas(legs, nombre) {
-    cargarEnTicket(legs.map(function (l) { return U.nuevaPata(l.g, l.s, 'mas'); }), nombre);
+  function cargarPatas(legs, nombre, op) {
+    cargarEnTicket(legs.map(function (l) { return U.nuevaPata(l.g, l.s, 'mas'); }), nombre, op);
   }
 
   // ----------------------------------------------------------------- acierto real (data/calibracion.json) junto al semáforo y a las sugeridas

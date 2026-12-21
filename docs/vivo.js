@@ -87,14 +87,36 @@
     return nombre + (r.reloj ? ' · ' + r.reloj : '');
   }
 
-  var api = { normNombre: normNombre, leerResumen: leerResumen, emparejar: emparejar, avance: avance, reloj: reloj };
+  /* Rótulo visible de una pata (texto, no solo color): «Cumplida» = ya superó la línea (aunque el partido siga), «No cumplida» = el partido terminó sin llegar. */
+  var ROTULOS = { ganada: 'Cumplida ✓', perdida: 'No cumplida ✗', anulada: 'Anulada' };
+  function rotulo(r, enJuego) { return ROTULOS[r] || (enJuego ? 'En juego' : 'Pendiente'); }
+  /* La combinada entera a partir del resultado de cada pata (ganada | perdida | anulada | null = pendiente):
+     «fallada» si alguna se perdió; «cumplida» si todas se cumplieron (las anuladas no cuentan); «verde» si ninguna se perdió y falta alguna. */
+  function estadoCombinada(rs) {
+    var o = { estado: null, total: lista(rs).length, cumplidas: 0, falladas: 0, anuladas: 0, pendientes: 0 };
+    lista(rs).forEach(function (r) { if (r === 'ganada') o.cumplidas++; else if (r === 'perdida') o.falladas++; else if (r === 'anulada') o.anuladas++; else o.pendientes++; });
+    if (!o.total) return o;
+    o.estado = o.falladas ? 'fallada' : o.pendientes ? 'verde' : o.cumplidas ? 'cumplida' : 'anulada';
+    return o;
+  }
+  var TXT_COMBINADA = { verde: 'Va verde', fallada: 'Fallada', cumplida: 'Cumplida', anulada: 'Anulada: se devuelve lo apostado' };
+  function detalleCombinada(e) {
+    var p = [e.cumplidas + ' de ' + e.total + (e.cumplidas === 1 && e.total === 1 ? ' pata cumplida' : ' patas cumplidas')];
+    if (e.falladas) p.push(e.falladas + (e.falladas === 1 ? ' no cumplida' : ' no cumplidas'));
+    if (e.pendientes) p.push(e.pendientes + (e.pendientes === 1 ? ' pendiente' : ' pendientes'));
+    if (e.anuladas) p.push(e.anuladas + (e.anuladas === 1 ? ' anulada' : ' anuladas'));
+    return p.join(' · ');
+  }
+
+  var api = { normNombre: normNombre, leerResumen: leerResumen, emparejar: emparejar, avance: avance, reloj: reloj, VIVOS: VIVOS,
+    rotulo: rotulo, estadoCombinada: estadoCombinada, detalleCombinada: detalleCombinada, TXT_COMBINADA: TXT_COMBINADA };
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
   if (typeof document === 'undefined') return;
 
   // ------------------------------------------------------------------ interfaz
   var URL_ESPN = 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary?event=';
   var CADA = 45e3;
-  var A = null, E = { datos: {}, timer: null, cargando: false, ultimo: 0 };
+  var A = null, E = { datos: {}, timer: null, cargando: false, ultimo: 0, comb: null };
   var $ = function (s) { return document.querySelector(s); };
 
   function init(app) {
@@ -181,6 +203,7 @@
     var html = '<div class="vivo-cab"><h3 id="h-vivo"><span class="vivo-punto' + (algunoVivo ? ' on' : '') + '" aria-hidden="true"></span>' + (algunoVivo ? 'En vivo' : 'Terminados') + '</h3>' +
       '<span class="vivo-act">' + (E.cargando ? 'Actualizando…' : hh ? 'act. ' + hh : '') + '</span>' +
       '<button type="button" class="btn vivo-btn" data-vivo-act' + (E.cargando ? ' disabled' : '') + '>Actualizar</button></div>';
+    html += bannerCombinada(ps, cand);
     if (errores.length) html += '<p class="vivo-error" role="status">No pude traer los datos de ESPN de ' + errores.map(function (p) { return A.esc(p.visita + ' @ ' + p.local); }).join(', ') + '. Probá «Actualizar» en un rato.</p>';
     html += conDatos.map(function (p) {
       var r = E.datos[p.espn].r, fin = r.estado === 'post';
@@ -192,6 +215,20 @@
     }).join('');
     html += '<p class="nota">Datos de ESPN (pueden demorar un poco). ' + (algunoVivo ? 'Se actualiza solo cada 45 segundos mientras mirás la combinada.' : '') + '</p>';
     cont.hidden = false; cont.innerHTML = html;
+  }
+  /* Resultado de cada pata de la combinada (no de las apuestas) con los datos de ESPN que ya hay; sin datos = pendiente. */
+  function bannerCombinada(ps, cand) {
+    var rs = ps.filter(function (x) { return x.origen.indexOf('combinada') >= 0; }).map(function (x) {
+      var p = cand.filter(function (c) { return c.gid === x.gid; })[0], d = p && E.datos[p.espn];
+      if (!d || !d.r || d.r.estado === 'pre') return null;
+      var jug = emparejar(x, d.r, p);
+      return jug ? avance(x, jug, d.r.estado === 'post').r : null;
+    });
+    var e = estadoCombinada(rs); if (!e.estado) { E.comb = null; return ''; }
+    if (E.comb && E.comb !== e.estado) A.anunciar('Tu combinada: ' + TXT_COMBINADA[e.estado] + '. ' + detalleCombinada(e) + '.');
+    E.comb = e.estado;
+    var ico = { verde: '✓', cumplida: '✓', fallada: '✗', anulada: '–' }[e.estado];
+    return '<p class="vivo-estado vivo-estado-' + e.estado + '"><span class="vivo-estado-ico" aria-hidden="true">' + ico + '</span><span><b>Tu combinada: ' + TXT_COMBINADA[e.estado] + '</b><small>' + A.esc(detalleCombinada(e)) + '</small></span></p>';
   }
   function pataHtml(x, r, p, fin) {
     var jug = emparejar(x, r, p), desc = A.esc(A.LADO[x.lado] || 'Más de') + ' ' + A.fL(x.L) + ' ' + A.esc(A.lectura(x));
@@ -208,10 +245,11 @@
     else txt += x.lado === 'menos' ? ' · puede sumar ' + A.fL(a.sobran) + ' más' : ' · le faltan ' + A.fL(a.faltan);
     var det = (jug.dnp ? 'no jugó' : A.fL(jug.st.min || 0) + ' min · ' + (jug.st.pf || 0) + (jug.st.pf === 1 ? ' falta' : ' faltas'));
     var meta = x.lado === 'menos' ? null : Math.floor(+x.L) + 1, ancho = meta ? Math.min(100, Math.round(a.v / meta * 100)) : 0;
-    return '<li class="vivo-pata ' + (a.r || 'abierta') + '">' + (ico ? '<span class="res-ico ' + a.r + '" aria-hidden="true">' + ico + '</span><span class="sr-only">' + a.r + ': </span>' : '') + cab +
+    var rot = '<span class="vivo-est ' + (a.r || 'abierta') + '">' + rotulo(a.r, !fin) + '</span>';
+    return '<li class="vivo-pata ' + (a.r || 'abierta') + '">' + (ico ? '<span class="res-ico ' + a.r + '" aria-hidden="true">' + ico + '</span>' : '') + cab.replace(/<\/span>$/, ' ' + rot + '</span>') +
       '<span class="vivo-det"><b>' + txt + '</b> · ' + det + (jug.st.pf >= 5 && !fin ? ' <span class="tag alerta">en problemas de faltas</span>' : '') + '</span>' +
       (meta ? '<span class="vivo-barra" aria-hidden="true"><i style="width:' + ancho + '%"></i></span>' : '') + '</li>';
   }
 
-  root.NbaVivo = { init: init, refrescar: function (f) { if (A) refrescar(f); } };
+  root.NbaVivo = { init: init, refrescar: function (f) { if (A) refrescar(f); }, normNombre: normNombre, VIVOS: VIVOS };
 })(typeof window !== 'undefined' ? window : globalThis);
