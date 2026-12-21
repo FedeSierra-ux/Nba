@@ -1570,3 +1570,75 @@ button.gb:focus-visible { outline: 2px solid var(--azul); outline-offset: 2px; z
 .apu-j-pie { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
 .jsec-apu .pc-aviso { margin-bottom: 8px; }
 #j-apuestas:empty { display: none; }
+
+/* ===== N ===== */
+/* Líneas cercanas y «Probar otra línea» (página del jugador): cuántas veces superó cada línea cercana, con o sin cuota, y los últimos 10 partidos
+   de cada una (✓ superó · ✗ no superó). Las líneas sin cuota llevan borde punteado: son solo historial. */
+.jsec-lc { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; container-type: inline-size; }
+.jsec-lc .jsec-cab { margin-bottom: 0; }
+.jsec-lc .nota { margin: 0; }
+.lc-aviso { margin: 0; padding: 8px 10px; border-radius: 8px; font-size: 12.5px; line-height: 1.4; color: var(--suave); background: var(--panel2); border: 1px dashed var(--borde-ctl); }
+.lc-aviso-error { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; border-style: solid; color: var(--amarillo); background: color-mix(in srgb, var(--amarillo) 9%, var(--panel)); border-color: color-mix(in srgb, var(--amarillo) 45%, transparent); }
+.lc-lista { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.lc-fila { display: grid; gap: 8px; min-width: 0; padding: 10px; border: 1px solid var(--borde2); border-radius: var(--radio); background: var(--panel2);
+  grid-template-columns: minmax(0, 1fr); grid-template-areas: "cab" "mod" "hits" "tira" "acc"; }
+.lc-fila.lc-sin { border-style: dashed; border-color: var(--borde-ctl); background: var(--panel); }
+.lc-fila.lc-elegida { border-color: var(--verde); box-shadow: inset 3px 0 0 var(--verde); }
+.lc-fila-prueba { border-color: var(--azul); border-style: solid; }
+.lc-fila > * { min-width: 0; }
+.lc-cab { grid-area: cab; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.lc-l { margin: 0; margin-right: auto; font-size: 16px; font-weight: 600; line-height: 1.2; }
+.lc-l b { font-family: var(--f-num); font-size: 24px; font-weight: 700; }
+.lc-nocuota { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border: 1px dashed var(--borde-ctl); border-radius: 6px; font-size: 12px; font-weight: 700; color: var(--suave); white-space: nowrap; }
+.lc-ins-sel { color: var(--verde); background: color-mix(in srgb, var(--verde) 10%, transparent); }
+.lc-ins-prueba { color: var(--azul); background: color-mix(in srgb, var(--azul) 10%, transparent); }
+.lc-mod { grid-area: mod; margin: 0; font-size: var(--fs-xs); line-height: 1.35; color: var(--suave); }
+.lc-mod b { color: var(--texto); } .lc-mod b.pos { color: var(--verde); } .lc-mod b.neg { color: var(--rojo); }
+.lc-hits { grid-area: hits; list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.lc-hit { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding: 6px 2px 5px; border-radius: 8px; background: var(--hb); color: var(--hc); line-height: 1.05; text-align: center; }
+.lc-hit-v { font-size: var(--fs-2xs); font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+.lc-hit b { margin-top: 2px; font-family: var(--f-num); font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.lc-hit small { font-family: var(--f-num); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.lc-hit-n { margin-top: 2px; font-style: normal; font-size: var(--fs-2xs); font-weight: 600; line-height: 1.15; color: var(--suave); }
+.lc-hit.hit-nulo .lc-hit-v { color: var(--suave); }
+.lc-tira { grid-area: tira; list-style: none; margin: 0; padding: 0; display: flex; justify-content: flex-end; gap: 3px; }
+.lc-p { flex: 0 0 calc((100% - 27px) / 10); max-width: 40px; display: flex; flex-direction: column; align-items: center; padding: 3px 0 2px; border: 1px solid transparent; border-radius: 6px; font-family: var(--f-num); line-height: 1.1; }
+.lc-p.ok { color: var(--verde); background: color-mix(in srgb, var(--verde) 16%, var(--panel)); border-color: color-mix(in srgb, var(--verde) 50%, transparent); }
+.lc-p.no { color: var(--rojo); background: color-mix(in srgb, var(--rojo) 14%, var(--panel)); border-color: color-mix(in srgb, var(--rojo) 45%, transparent); }
+.lc-p.ig { color: var(--amarillo); background: var(--panel3); border-color: var(--amarillo); border-style: dashed; }
+.lc-p.prev { border-style: dashed; }                                         /* temporada pasada: borde punteado (no solo más tenue) */
+.lc-p-s { font-size: 15px; font-weight: 800; }
+.lc-p-v { font-size: 12.5px; font-weight: 600; color: var(--texto); font-variant-numeric: tabular-nums; }
+.lc-sinpj { grid-area: tira; margin: 0; font-size: var(--fs-xs); color: var(--suave); }
+.lc-acc { grid-area: acc; }
+.lc-add { width: 100%; min-height: var(--alto-ctl); }
+.lc-add.en-ticket { color: var(--verde); border-color: var(--verde); background: color-mix(in srgb, var(--verde) 14%, var(--panel2)); }
+.lc-add:disabled { color: var(--suave); background: transparent; border-style: dashed; }
+.lc-nopuede { margin: 0; font-size: var(--fs-xs); line-height: 1.35; color: var(--suave); }
+.lc-ley { margin: 0; font-size: var(--fs-xs); line-height: 1.4; color: var(--suave); }
+.lc-probar { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding-top: 10px; border-top: 1px solid var(--borde); }
+.lc-probar-l { font-size: var(--fs-sm); font-weight: 700; color: var(--texto); }
+.lc-probar-ctl { display: flex; gap: 8px; }
+.lc-probar input { flex: 1 1 auto; min-width: 0; max-width: 260px; min-height: var(--alto-ctl); padding: 0 10px; background: var(--panel2); border: 1px solid var(--borde-ctl); border-radius: 8px; font-size: 16px; font-variant-numeric: tabular-nums; color: var(--texto); }
+.lc-probar input::placeholder { color: var(--tenue); }
+.lc-probar input[aria-invalid="true"] { border-color: var(--rojo); }
+.lc-probar .btn { min-width: 64px; }
+.lc-msg { margin: 0; font-size: var(--fs-sm); line-height: 1.4; color: var(--suave); }
+.lc-msg:empty { display: none; }
+.lc-msg-err { color: var(--rojo); }
+@media (max-width: 360px) { .lc-hit b { font-size: 19px; } .lc-hits { gap: 4px; } }
+@media (pointer: coarse) { .lc-add, .lc-probar input, .lc-probar .btn, .lc-aviso .btn { min-height: 44px; } }
+/* con lugar (el cuadro, no la pantalla: la columna de la combinada le quita ancho): línea y modelo a la izquierda, tasas y tira al lado */
+@container (min-width: 700px) {
+  .lc-fila { grid-template-columns: minmax(190px, 230px) minmax(0, 1fr) minmax(0, 1.25fr); column-gap: 16px; align-items: center;
+    grid-template-areas: "cab hits tira" "mod hits tira" "acc hits tira"; }
+  .lc-hits, .lc-tira { align-self: center; }
+  .lc-tira { justify-content: flex-start; }
+}
+@media (min-width: 981px) {
+  #j-linea { grid-template-areas: "sel sel" "lc lc" "graf graf" "hits hits" "pc ctx" "tab tab" "al al"; }
+  #j-linea > .jsec-lc { grid-area: lc; }
+}
+@media (forced-colors: active) {
+  .lc-hit, .lc-p, .lc-fila, .lc-nocuota { border: 1px solid CanvasText; forced-color-adjust: none; background: Canvas; color: CanvasText; }
+}

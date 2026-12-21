@@ -248,6 +248,101 @@ test('aciertos: superar = valor > línea, con k/n por ventana y null sin partido
   assert.deepStrictEqual(p.l20, { k: 0, n: 0, p: null });
   assert.deepStrictEqual(U.aciertosPaso(null).l10, { k: 0, n: 0, p: null });
 });
+// ---------------------------------------------------------------- v0.12: líneas cercanas y «probar otra línea»
+// valores 10,13,16,19,22 en ciclo; TG7 tiene 16 partidos (12 de esta temporada)
+const GLC = (extra) => Object.assign({ id: 7, m: 'pts', L: 15.5, ult: [10, 13, 16, 19, 22, 10, 13, 16, 19, 22], pasos: [
+  { L: 13.5, cu: 1.4, p: 0.7, c: 'verde', h: { l5: 0.6, l10: 0.7, l20: 0.75, t: 0.7, u50: 0.7 }, n: { l5: 5, l10: 10, l20: 16, t: 12, u50: 16 } },
+  { L: 15.5, cu: 1.9, p: 0.5, c: 'amarillo', edge: 0.02 }, { L: 17.5, cu: 2.4, p: 0.4, c: 'rojo' }] }, extra);
+test('leerLinea: coma o punto, mayor que 0, un decimal; todo lo demás se rechaza con el motivo', () => {
+  assert.deepStrictEqual(U.leerLinea('22,5'), { ok: true, L: 22.5 });
+  assert.deepStrictEqual(U.leerLinea(' 22.5 '), { ok: true, L: 22.5 });
+  assert.deepStrictEqual(U.leerLinea(22.5), { ok: true, L: 22.5 });
+  assert.deepStrictEqual(U.leerLinea('22'), { ok: true, L: 22 });
+  const motivo = (x) => U.leerLinea(x).motivo;
+  assert.strictEqual(motivo(''), 'vacia'); assert.strictEqual(motivo('   '), 'vacia'); assert.strictEqual(motivo(null), 'vacia');
+  assert.strictEqual(motivo('abc'), 'invalida'); assert.strictEqual(motivo('22,5,5'), 'invalida'); assert.strictEqual(motivo(NaN), 'invalida');
+  assert.strictEqual(motivo('0'), 'no_positiva'); assert.strictEqual(motivo('-3'), 'no_positiva'); assert.strictEqual(motivo(-1.5), 'no_positiva');
+  assert.strictEqual(motivo('22,25'), 'decimales'); assert.strictEqual(motivo('1000'), 'muy_alta');
+  assert.match(U.txtMotivoLinea('no_positiva'), /mayor que 0/);
+});
+test('aciertoLinea: k/n/e por ventana con la regla «superó = valor > línea»; coma decimal; ventana mayor que el registro; línea inválida', () => {
+  const cuenta = (rs, L) => rs.filter((r) => r[0] > L).length;
+  const a = U.aciertoLinea(TG7, 15.5, 'l10');
+  assert.deepStrictEqual([a.k, a.n, a.e, a.p, a.de, a.corta, a.chica], [cuenta(U.filasVentana(TG7, 'l10'), 15.5), 10, 0, cuenta(U.filasVentana(TG7, 'l10'), 15.5) / 10, 10, false, false]);
+  assert.deepStrictEqual(U.aciertoLinea(TG7, '15,5', 'l10'), a, 'la coma decimal vale igual que el punto');
+  // misma cuenta que la tabla «Todas las líneas»: aciertos() es esta función por ventana
+  for (const v of ['l5', 'l10', 'l20', 't', 'u50']) { const x = U.aciertoLinea(TG7, 15.5, v), y = U.aciertos(TG7, 15.5)[v]; assert.deepStrictEqual([x.k, x.n, x.p], [y.k, y.n, y.p], v); }
+  // ventana mayor que el registro: L20 con 16 partidos → n = 16, corta
+  const l20 = U.aciertoLinea(TG7, 15.5, 'l20');
+  assert.deepStrictEqual([l20.n, l20.de, l20.corta], [16, 20, true]);
+  // línea entera: igualar la línea no es superarla; se cuenta aparte (apuesta anulada)
+  const ent = U.aciertoLinea(TG7, 16, 'u50');
+  assert.strictEqual(ent.k, cuenta(TG7, 16)); assert.strictEqual(ent.e, TG7.filter((r) => r[0] === 16).length); assert.ok(ent.e > 0);
+  // sin partidos, muestra chica, temporada, ventana desconocida
+  assert.deepStrictEqual(U.aciertoLinea([], 10.5, 'l10'), { k: 0, n: 0, e: 0, p: null, ventana: 'l10', de: 10, corta: true, chica: true });
+  assert.strictEqual(U.aciertoLinea(TG7.slice(-6), 15.5, 'u50').chica, true);
+  assert.strictEqual(U.aciertoLinea(TG7.slice(-6), 15.5, 'l5').chica, false, 'los últimos 5 no se marcan: ya son 5');
+  assert.strictEqual(U.aciertoLinea(TG7, 15.5, 't').n, 12);
+  assert.strictEqual(U.aciertoLinea(TG7, 15.5, 'zzz').n, 16, 'ventana desconocida: todo el registro');
+  // línea inválida → null
+  for (const malo of ['', 'abc', '0', '-2', '22,25', NaN, null, undefined]) assert.strictEqual(U.aciertoLinea(TG7, malo, 'l5'), null, String(malo));
+});
+test('lineasCercanas: 3 por debajo y 3 por encima, de menor a mayor; con cuota solo las publicadas; sin cuota no hay modelo', () => {
+  const g = GLC(), r = U.lineasCercanas(g, TG7);
+  assert.deepStrictEqual(r.filas.map((f) => f.L), [12.5, 13.5, 14.5, 15.5, 16.5, 17.5, 18.5]);
+  assert.deepStrictEqual([r.centro, r.paso, r.fuente, r.partidos, r.chica, r.corto], [15.5, 1, 'registro', 16, false, true], 'con 16 partidos el registro es corto (< 20)');
+  assert.deepStrictEqual(r.filas.map((f) => f.cuota), [null, 1.4, null, 1.9, null, 2.4, null]);
+  assert.deepStrictEqual(r.filas.map((f) => f.principal), [false, false, false, true, false, false, false]);
+  const con = r.filas[3], sin = r.filas[2];
+  assert.strictEqual(con.paso.p, 0.5); assert.strictEqual(sin.paso, null, 'sin cuota: nada del modelo (ni probabilidad ni ventaja ni semáforo)');
+  // las tasas salen del mismo helper (aciertoLinea) que el resto de la página
+  for (const f of r.filas) for (const v of ['l5', 'l10', 'l20', 't']) assert.deepStrictEqual(f.tasas[v], U.aciertoLinea(TG7, f.L, v), f.L + ' ' + v);
+  // tira: los últimos 10, del más viejo al más nuevo, con ✓/✗ coherentes con la línea
+  assert.strictEqual(sin.tira.length, 10);
+  assert.deepStrictEqual(sin.tira.map((x) => x.v), TG7.slice(-10).map((r) => r[0]));
+  assert.ok(sin.tira.every((x) => x.res === (x.v > 14.5 ? 'si' : 'no')));
+  assert.deepStrictEqual([sin.tira[9].fecha, sin.tira[9].rival, sin.tira[9].local], [TG7[15][5], 'AAA', TG7[15][2] === 1]);
+  assert.strictEqual(sin.superoUlt.n, 10); assert.strictEqual(sin.superoUlt.k, sin.tira.filter((x) => x.res === 'si').length);
+  // centro elegido, escalones y paso a pedido; nunca líneas ≤ 0 ni repetidas
+  assert.deepStrictEqual(U.lineasCercanas(g, TG7, { L: 13.5, abajo: 1, arriba: 1 }).filas.map((f) => f.L), [12.5, 13.5, 14.5]);
+  assert.deepStrictEqual(U.lineasCercanas(GLC({ L: 1.5 }), TG7, { L: 1.5 }).filas.map((f) => f.L), [0.5, 1.5, 2.5, 3.5, 4.5]);
+  assert.deepStrictEqual(U.lineasCercanas(g, TG7, { paso: 2, abajo: 1, arriba: 1 }).filas.map((f) => f.L), [13.5, 15.5, 17.5]);
+  assert.strictEqual(U.lineasCercanas(g, TG7, { L: 'x' }), null); assert.strictEqual(U.lineasCercanas(null, TG7), null);
+});
+test('lineasCercanas: una sola línea publicada (Kessler) sigue trayendo las vecinas; una línea de Betano fuera de la grilla también entra', () => {
+  const g = { id: 1, m: 'pra', L: 23.5, ult: [27, 29, 23, 21, 23, 28, 22, 23, 23, 25], pasos: [{ L: 23.5, cu: 1.88, p: 0.54, c: 'rojo' }] };
+  const r = U.lineasCercanas(g, TG7.map((x) => [x[0] + 10].concat(x.slice(1))));
+  assert.deepStrictEqual(r.filas.map((f) => f.L), [20.5, 21.5, 22.5, 23.5, 24.5, 25.5, 26.5]);
+  assert.strictEqual(r.filas.filter((f) => f.cuota != null).length, 1);
+  const fuera = U.lineasCercanas(GLC({ pasos: GLC().pasos.concat([{ L: 16, cu: 1.7, p: 0.5, c: 'amarillo' }]) }), TG7);
+  assert.ok(fuera.filas.some((f) => f.L === 16 && f.cuota === 1.7), 'línea entera publicada dentro del rango');
+  assert.strictEqual(U.pasoLineas(GLC({ pasos: [{ L: 10.5 }, { L: 11 }] })), 0.5, 'si el mercado publica de a 0,5 el paso es 0,5');
+  assert.strictEqual(U.pasoLineas(GLC()), 1);
+});
+test('lineasCercanas: muestra chica, sin registro (solo últimos 10) y ventana mayor que el registro', () => {
+  // muestra chica: menos de 10 partidos
+  const chica = U.lineasCercanas(GLC(), TG7.slice(-6));
+  assert.deepStrictEqual([chica.fuente, chica.partidos, chica.chica], ['registro', 6, true]);
+  assert.strictEqual(chica.filas[0].tira.length, 6); assert.strictEqual(chica.filas[0].tasas.l10.corta, true); assert.strictEqual(chica.filas[0].tasas.l10.n, 6);
+  // sin registro (mercado de 20 partidos): los últimos 10 del grupo; L5/L10 se calculan, L20 y Temp solo donde el script las publica (línea con cuota)
+  const sinReg = U.lineasCercanas(GLC(), null);
+  assert.deepStrictEqual([sinReg.fuente, sinReg.partidos, sinReg.corto], ['ult', 10, true]);
+  const f135 = sinReg.filas.find((f) => f.L === 13.5), f145 = sinReg.filas.find((f) => f.L === 14.5);
+  assert.deepStrictEqual([f145.tasas.l10.n, f145.tasas.l10.k], [10, 6]); assert.strictEqual(f145.tira.length, 10);
+  assert.ok(f145.tasas.l20.sin && f145.tasas.l20.p === null && f145.tasas.t.sin, 'sin cuota y sin registro: no se inventa L20 ni Temp');
+  assert.deepStrictEqual([f135.tasas.l20.p, f135.tasas.l20.n, f135.tasas.l20.delScript], [0.75, 16, true], 'con cuota: lo que publica el script');
+  assert.strictEqual(f135.tira[0].fecha, null); assert.strictEqual(f135.tira[0].rival, null);
+  // sin nada de historial
+  const nada = U.lineasCercanas(GLC({ ult: [] }), []);
+  assert.deepStrictEqual([nada.fuente, nada.partidos, nada.filas[0].tira.length, nada.filas[0].tasas.l5.p], ['ninguna', 0, 0, null]);
+});
+test('filaLinea: línea entera marca los partidos que igualaron; línea inválida → null; la coma vale igual que el punto', () => {
+  const f = U.filaLinea(GLC(), TG7, '16');
+  assert.strictEqual(f.hayIguales, true); assert.ok(f.tira.some((x) => x.res === 'igual')); assert.strictEqual(f.cuota, null);
+  assert.deepStrictEqual(U.filaLinea(GLC(), TG7, '15,5'), U.filaLinea(GLC(), TG7, 15.5));
+  assert.strictEqual(U.filaLinea(GLC(), TG7, '15,5').cuota, 1.9);
+  assert.strictEqual(U.filaLinea(GLC(), TG7, 'x'), null); assert.strictEqual(U.filaLinea(GLC(), TG7, ''), null); assert.strictEqual(U.filaLinea(GLC(), TG7, -1), null);
+});
 test('ventanaGrafico: Temporada con 10 partidos o más de esta temporada; si no, Últ. 20', () => {
   assert.strictEqual(U.ventanaGrafico(TG7), 't');
   assert.strictEqual(U.ventanaGrafico(TG7.map((r, i) => (i < 7 ? r.slice(0, 7).concat([0]) : r))), 'l20');   // 9 de esta temporada

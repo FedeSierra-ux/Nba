@@ -475,13 +475,11 @@ var NbaUtil = (function () {
     var n = { l5: 5, l10: 10, l20: 20, u50: 50 }[v] || f.length;
     return f.slice(Math.max(0, f.length - n));
   }
-  /* Acierto de la línea L en cada ventana del registro: {l5: {k, n, p}, …}; p = null sin partidos. «Superar» = valor > L. */
+  /* Acierto de la línea L en cada ventana del registro: {l5: {k, n, p}, …}; p = null sin partidos. «Superar» = valor > L.
+     Es la misma cuenta (contarLinea, más abajo) que usan aciertoLinea y las líneas cercanas: una sola regla para la tabla, los chips y las tiras. */
   function aciertos(tg, L) {
     var out = {};
-    VENT_ID.forEach(function (v) {
-      var x = filasVentana(tg, v), k = x.filter(function (r) { return r[0] > L; }).length;
-      out[v] = { k: k, n: x.length, p: x.length ? k / x.length : null };
-    });
+    VENT_ID.forEach(function (v) { var x = contarLinea(tg, L, v); out[v] = { k: x.k, n: x.n, p: x.p }; });
     return out;
   }
   /* Lo mismo, desde lo que publica el script en cada paso (h = tasa, n = partidos): sirve para los mercados sin registro. */
@@ -493,6 +491,99 @@ var NbaUtil = (function () {
     });
     return out;
   }
+  // ----------------------------------------------------------------- v0.12: líneas cercanas y «probar otra línea»
+  /* Con menos partidos que esto el porcentaje cambia mucho por azar: se avisa «muestra chica». */
+  var MUESTRA_CHICA = 10, LINEA_MAX = 999;
+  var NOMINAL = { l5: 5, l10: 10, l20: 20 };            // partidos que pide cada ventana (la temporada y los últimos 50 no tienen tamaño fijo)
+  /* Lo que el usuario escribe («22,5», «22.5», 22.5) → {ok: true, L} o {ok: false, motivo: 'vacia' | 'invalida' | 'no_positiva' | 'muy_alta' | 'decimales'}.
+     Línea válida: mayor que 0, hasta 999 y con un solo decimal (la app muestra las líneas con uno). */
+  function leerLinea(txt) {
+    if (txt == null || (typeof txt === 'string' && !txt.trim())) return { ok: false, motivo: 'vacia' };
+    var v = typeof txt === 'number' ? txt : leerDecimal(txt, false);
+    if (typeof txt === 'string' && /^\s*-/.test(txt)) return { ok: false, motivo: 'no_positiva' };
+    if (!esN(v)) return { ok: false, motivo: 'invalida' };
+    if (v <= 0) return { ok: false, motivo: 'no_positiva' };
+    if (v > LINEA_MAX) return { ok: false, motivo: 'muy_alta' };
+    if (Math.abs(v * 10 - Math.round(v * 10)) > 1e-9) return { ok: false, motivo: 'decimales' };
+    return { ok: true, L: Math.round(v * 10) / 10 };
+  }
+  var MOTIVO_LINEA = { vacia: 'Escribí una línea, por ejemplo 22,5.', invalida: 'No entiendo esa línea: escribí un número, por ejemplo 22,5.',
+    no_positiva: 'La línea tiene que ser mayor que 0, por ejemplo 22,5.', muy_alta: 'Esa línea es demasiado alta: probá con un valor menor que ' + LINEA_MAX + '.',
+    decimales: 'Usá como máximo un decimal, por ejemplo 22,5.' };
+  var txtMotivoLinea = function (m) { return MOTIVO_LINEA[m] || MOTIVO_LINEA.invalida; };
+  /* Acierto de UNA línea en UNA ventana del registro tg: {k, n, e, p, ventana, de, corta, chica} o null si la línea no es válida.
+     k = partidos que la superaron (valor > L, igual que el resto de la página), n = partidos de la ventana, e = partidos que igualaron la línea
+     (solo pasa con líneas enteras: en una apuesta real se anulan; acá no cuentan como «superó»), p = k / n (null sin partidos),
+     de = tamaño pedido (5, 10, 20; null en temporada y últimos 50), corta = la ventana tiene menos partidos que los pedidos,
+     chica = menos de MUESTRA_CHICA partidos (los últimos 5 no se marcan: ya son 5). ventana = id de VENTANAS; otra cosa = todo el registro. */
+  function aciertoLinea(registro, linea, ventana) {
+    var l = leerLinea(linea); return l.ok ? contarLinea(registro, l.L, ventana) : null;
+  }
+  /* La cuenta, sin validar la línea (las de Betano ya vienen bien). */
+  function contarLinea(registro, L, ventana) {
+    var v = esVentana(ventana) ? ventana : 'todo', filas = v === 'todo' ? filasTg(registro) : filasVentana(registro, v);
+    var k = 0, e = 0;
+    filas.forEach(function (r) { if (r[0] > L) k++; else if (r[0] === L) e++; });
+    var n = filas.length, de = NOMINAL[v] || null;
+    return { k: k, n: n, e: e, p: n ? k / n : null, ventana: v, de: de, corta: de != null && n < de, chica: v !== 'l5' && n < MUESTRA_CHICA };
+  }
+  /* Registro de respaldo cuando el mercado no trae tg: sus últimos 10 valores (sin fecha ni rival), con la forma de las filas de tg. */
+  function filasDeUlt(g) {
+    var ult = (g && Array.isArray(g.ult) ? g.ult : []).filter(esN);
+    return ult.map(function (v) { return [v, null, null, null, null, null, null, 1]; });
+  }
+  /* Una fila de «líneas cercanas» para la línea L (sirve para las cercanas y para «probar otra línea»). Devuelve null si L no es válida.
+     registro = tg del grupo (o vacío: se usan los últimos 10 valores de g.ult). La cuota sale del paso publicado con esa línea; sin paso
+     no hay cuota, ni modelo, ni ventaja, ni semáforo (salen de la cuota): solo historial.
+     {L, cuota, paso, principal, tasas: {l5, l10, l20, t}, tira: [{v, fecha, rival, local, previa, res: 'si'|'no'|'igual'}] (hasta 10, del más viejo al más nuevo),
+      superoUlt: {k, n, e}, partidos, fuente: 'registro' | 'ult' | 'ninguna', chica, hayIguales}. */
+  function filaLinea(g, registro, linea) {
+    var l = leerLinea(linea); if (!l.ok || !g) return null;
+    var L = l.L, filas = filasTg(registro), fuente = filas.length ? 'registro' : 'ult';
+    if (fuente === 'ult') { filas = filasDeUlt(g); if (!filas.length) fuente = 'ninguna'; }
+    var paso = (Array.isArray(g.pasos) ? g.pasos : []).find(function (s) { return esN(s.L) && Math.abs(s.L - L) < 1e-9; }) || null;
+    var desdePaso = paso ? aciertosPaso(paso) : null, tasas = {};
+    ['l5', 'l10', 'l20', 't'].forEach(function (v) {
+      var a = filas.length ? aciertoLinea(filas, L, v) : null;
+      // sin registro, L20 y temporada no se pueden calcular de 10 valores: solo se muestran las que publica el script para las líneas con cuota
+      if (fuente !== 'registro' && (v === 'l20' || v === 't')) a = null;
+      if (a && a.n) { tasas[v] = a; return; }
+      var x = fuente !== 'registro' && desdePaso && desdePaso[v] && desdePaso[v].n ? desdePaso[v] : null;
+      tasas[v] = x ? { k: x.k, n: x.n, e: 0, p: x.p, ventana: v, de: NOMINAL[v] || null, corta: NOMINAL[v] ? x.n < NOMINAL[v] : false, chica: v !== 'l5' && x.n < MUESTRA_CHICA, delScript: true }
+        : { k: 0, n: 0, e: 0, p: null, ventana: v, de: NOMINAL[v] || null, corta: false, chica: false, sin: true };
+    });
+    var ult = filas.slice(Math.max(0, filas.length - 10)), iguales = 0;
+    var tira = ult.map(function (r) {
+      var res = r[0] > L ? 'si' : r[0] === L ? 'igual' : 'no'; if (res === 'igual') iguales++;
+      return { v: r[0], fecha: r[5] || null, rival: r[6] || null, local: r[2] === 1 ? true : r[2] === 0 ? false : null, previa: r[7] === 0, res: res };
+    });
+    return { L: L, cuota: paso && esNum(paso.cu) ? +paso.cu : null, paso: paso, principal: esN(g.L) && Math.abs(g.L - L) < 1e-9, tasas: tasas, tira: tira,
+      superoUlt: { k: tira.filter(function (x) { return x.res === 'si'; }).length, n: tira.length, e: iguales },
+      partidos: filas.length, fuente: fuente, chica: filas.length < MUESTRA_CHICA, hayIguales: iguales > 0 };
+  }
+  /* Paso natural entre líneas: 1 (las líneas de Betano son x,5: de 22,5 a 23,5); si el mercado publica líneas más juntas, la menor distancia (mínimo 0,5). */
+  function pasoLineas(g) {
+    var Ls = (g && Array.isArray(g.pasos) ? g.pasos : []).map(function (s) { return s.L; }).filter(esN).sort(function (a, b) { return a - b; }), m = 1;
+    for (var i = 1; i < Ls.length; i++) { var d = Math.round((Ls[i] - Ls[i - 1]) * 2) / 2; if (d > 0 && d < m) m = d; }
+    return m;
+  }
+  /* Líneas alrededor de la elegida (opciones.L; si no, la principal de Betano): `abajo` escalones por debajo y `arriba` por encima (3 y 3 por defecto),
+     del paso natural del mercado, sin pasar de 0 ni repetir. Cada una con su fila de filaLinea. Si el mercado publica una línea que cae dentro del rango
+     pero fuera de la grilla, también entra. Devuelve {centro, paso, fuente, partidos, chica, corto, filas: [filaLinea…] de menor a mayor línea} o null sin línea de referencia.
+     corto = el mercado no trae el registro completo (solo últimos 10) o tiene menos de 20 partidos. */
+  function lineasCercanas(g, registro, opciones) {
+    var op = opciones || {}, c = leerLinea(op.L != null ? op.L : g && g.L);
+    if (!g || !c.ok) return null;
+    var paso = op.paso > 0 ? +op.paso : pasoLineas(g), ab = esN(op.abajo) ? op.abajo : 3, ar = esN(op.arriba) ? op.arriba : 3, Ls = [];
+    var r1 = function (x) { return Math.round(x * 100) / 100; };
+    for (var i = -ab; i <= ar; i++) { var x = r1(c.L + i * paso); if (x > 0 && x <= LINEA_MAX) Ls.push(x); }
+    var lo = Ls[0], hi = Ls[Ls.length - 1];
+    (Array.isArray(g.pasos) ? g.pasos : []).forEach(function (s) { if (esN(s.L) && s.L >= lo && s.L <= hi && Ls.indexOf(s.L) < 0) Ls.push(s.L); });
+    Ls.sort(function (a, b) { return a - b; });
+    var filas = Ls.map(function (L) { return filaLinea(g, registro, L); }).filter(Boolean), f0 = filas[0] || { fuente: 'ninguna', partidos: 0, chica: true };
+    return { centro: c.L, paso: paso, fuente: f0.fuente, partidos: f0.partidos, chica: f0.chica, corto: f0.fuente !== 'registro' || f0.partidos < 20, filas: filas };
+  }
+
   /* Ventana inicial del gráfico del jugador: la temporada si ya jugó 10 partidos o más; si no, los últimos 20. */
   var ventanaGrafico = function (tg) { return filasVentana(tg, 't').length >= 10 ? 't' : 'l20'; };
   /* Escala de color de una tasa de acierto: ≥ 70 % alto, 55–70 % medio, 45–55 % neutro, < 45 % bajo. */
@@ -700,6 +791,7 @@ var NbaUtil = (function () {
     splits: splits, contextoHoy: contextoHoy, tipoMercado: tipoMercado, armarCombinada: armarCombinada,
     CUOTA_MIN: CUOTA_MIN, recLinea: recLinea, filtrarCuotaMin: filtrarCuotaMin, iniciales: iniciales,
     VENTANAS: VENTANAS, esVentana: esVentana, leerVentana: leerVentana, filasTg: filasTg, tgDe: tgDe, cargarTg: cargarTg, fijarTg: fijarTg, filasVentana: filasVentana, aciertos: aciertos, aciertosPaso: aciertosPaso,
+    leerLinea: leerLinea, txtMotivoLinea: txtMotivoLinea, aciertoLinea: aciertoLinea, filaLinea: filaLinea, lineasCercanas: lineasCercanas, pasoLineas: pasoLineas, MUESTRA_CHICA: MUESTRA_CHICA,
     ventanaGrafico: ventanaGrafico, nivelAcierto: nivelAcierto, insignias: insignias, INSIGNIA: INSIGNIA, fEdge: fEdge, fEv: fEv,
     VENTAJA_ALTA: VENTAJA_ALTA, historialCompleto: historialCompleto, ventajaAlta: ventajaAlta, partidosPaso: partidosPaso,
     ORDENES: ORDENES, ordenarLista: ordenarLista, resumenValores: resumenValores, pasoRotulos: pasoRotulos,
