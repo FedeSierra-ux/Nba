@@ -99,11 +99,11 @@ def _resolver(A, g):
     return [M[i][n] / M[i][i] for i in range(n)]
 
 
-def ajustar(filas, previo=None, iteraciones=25):
+def ajustar(filas, previo=None, iteraciones=25, min_filas=MIN_FILAS):
     """filas: [(pi, p_crudo, y)] con y = 1 (ganada) o 0 (perdida). Devuelve {a, b, c} (Newton–Raphson regularizado hacia
-    DEFECTO) o None si hay menos de MIN_FILAS filas o no converge a algo válido."""
+    DEFECTO) o None si hay menos de min_filas (por defecto MIN_FILAS) filas o no converge a algo válido."""
     filas = [f for f in filas if None not in f]
-    if len(filas) < MIN_FILAS:
+    if len(filas) < min_filas:
         return None
     prior = [DEFECTO["a"], DEFECTO["b"], DEFECTO["c"]]
     w = list(prior if not previo else (previo["a"], previo["b"], previo["c"]))
