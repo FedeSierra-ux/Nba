@@ -64,11 +64,14 @@ class Semaforo(unittest.TestCase):
         paliza = act.evaluar(fila(), {"g1": {"p_blowout": 0.6, "descanso": {"AAA": {}}}})["mu"]
         self.assertLess(paliza, normal)
 
-    def test_back_to_back_baja_la_proyeccion_y_limita(self):
-        ctx = {"g1": {"p_blowout": 0.27, "descanso": {"AAA": {"b2b": True}}}}
-        e = act.evaluar(fila(), ctx)
-        self.assertLess(e["mu"], 25.5)
-        self.assertNotEqual(e["c"], "verde")
+    def test_back_to_back_no_resta_minutos_ni_limita(self):
+        # backtest con resultados reales: quien juega en back-to-back no rinde menos que la proyección (que ya lo penalizaba)
+        normal = act.evaluar(fila(), {"g1": {"p_blowout": 0.27, "descanso": {"AAA": {}}}})
+        for desc in ({"b2b": True}, {"tres_en_cuatro": True}):
+            e = act.evaluar(fila(), {"g1": {"p_blowout": 0.27, "descanso": {"AAA": desc}}})
+            self.assertEqual(e["mu"], normal["mu"])
+            self.assertEqual(e["c"], normal["c"])
+            self.assertFalse(any("back-to-back" in f for f in e["fl"]))
 
     def test_pocos_minutos_es_rojo(self):
         e = act.evaluar(fila(min_proy=15.0, rol="poco minuto"), self.CTX)
@@ -113,6 +116,17 @@ class Escalera(unittest.TestCase):
         self.assertGreater(bajo["p"], alto["p"])
         rec = next(s for s in g["pasos"] if s["L"] == g["rec"])
         self.assertEqual(rec["c"], "verde")
+
+    def test_back_to_back_no_cambia_la_escalera(self):
+        base = self.grupo()
+        f = fila()
+        ctx = {"g1": {"p_blowout": 0.25, "spread": 3.0, "descanso": {"AAA": {"b2b": True, "tres_en_cuatro": True}}}}
+        e = act.evaluar(f, ctx)
+        ladder = {"betano": {17.5: 1.12, 18.5: 1.32, 20.5: 1.50, 22.5: 1.95, 25.5: 3.00},
+                  "temp": [24, 26, 25, 27, 23, 25, 26, 24, 28, 22, 25, 26]}
+        g = act.construir_grupo(f, e, ladder)
+        self.assertEqual([(s["L"], s["p"], s["c"]) for s in g["pasos"]], [(s["L"], s["p"], s["c"]) for s in base["pasos"]])
+        self.assertFalse(any("back-to-back" in x for s in g["pasos"] for x in s.get("fl", [])))
 
     def test_cuota_justa_es_la_inversa_de_la_probabilidad(self):
         for s in self.grupo()["pasos"]:
