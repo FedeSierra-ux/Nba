@@ -769,3 +769,47 @@ test('filtros guardados: guardar (nuevo, actualizar por nombre, tope), renombrar
   // el id nuevo es el primero libre
   assert.strictEqual(U.guardarFiltro(b.lista, 'Otro', CRIT()).filtro.id, 'f3');
 });
+
+// ---------------------------------------------------------------- v0.15: bajas recientes de titulares y ajuste de las sugeridas
+test('bajaReciente: resume quién falta, marca la figura y arma el texto corto con el apellido', () => {
+  assert.strictEqual(U.bajaReciente({}), null);
+  assert.strictEqual(U.bajaReciente({ br: { q: [] } }), null);
+  assert.strictEqual(U.bajaReciente({ br: { q: [{ id: 1 }] } }), null, 'sin nombre no se muestra');
+  const b = U.bajaReciente({ br: { q: [{ id: 1, j: 'Jimmy Butler III', min: 33.1, pts: 19.4, perdidos: 0, fig: true }, { id: 2, j: 'Draymond Green', min: 28, pts: 8, perdidos: 1, fig: false }] } });
+  assert.strictEqual(b.n, 2); assert.strictEqual(b.fig, true);
+  assert.strictEqual(b.corto, 'Sin Butler, Green');
+  assert.match(b.largo, /Baja reciente de 2 titulares de su equipo: Jimmy Butler III \(33 min, 19,4 pts, primer partido sin él\); Draymond Green \(28 min, 8 pts, segundo partido sin él\)\./);
+  assert.match(U.bajaReciente({ br: { q: [{ id: 2, j: 'Draymond Green', min: 28, pts: 8, perdidos: 1, fig: false }] } }).largo, /^Baja reciente de un titular/);
+  assert.match(U.bajaReciente({ br: { q: [{ id: 1, j: 'Nenê', fig: true }] } }).corto, /^Sin Nenê$/);
+});
+
+test('filaCumple: busca una fila de las tablas de «qué se cumple más» y aguanta datos rotos', () => {
+  const cal = { cumple: { tablas: [{ id: 'bajas', filas: [{ k: 'Equipo completo (ninguna baja reciente)', n: 100, tasa: 0.47 }, { k: 'Falta un titular (baja reciente)', n: 50, tasa: 0.5 }] }] } };
+  assert.strictEqual(U.filaCumple(cal, 'bajas', 'Falta un titular').tasa, 0.5);
+  assert.strictEqual(U.filaCumple(cal, 'bajas', 'Falta una figura'), null);
+  assert.strictEqual(U.filaCumple(cal, 'cuota', 'Falta'), null);
+  assert.strictEqual(U.filaCumple(null, 'bajas', 'Falta'), null);
+  assert.strictEqual(U.filaCumple({ cumple: { tablas: 'x' } }, 'bajas', 'Falta'), null);
+});
+
+test('ajustarP y deltaSugeridas: la probabilidad ajustada de las sugeridas solo baja y solo con muestra suficiente', () => {
+  assert.strictEqual(U.ajustarP(0.7, 0), 0.7);
+  assert.strictEqual(U.ajustarP(0.7, 0.3), 0.7, 'un ajuste positivo no se aplica');
+  assert.ok(Math.abs(U.ajustarP(0.7, Math.log(0.6 / 0.4) - Math.log(0.7 / 0.3)) - 0.6) < 1e-9);
+  assert.ok(U.ajustarP(0.5, -0.05) < 0.5 && U.ajustarP(0.5, -0.05) > 0.48);
+  assert.strictEqual(U.ajustarP(null, -0.1), null);
+  assert.strictEqual(U.deltaSugeridas({ sugeridas: { ajuste: { aplicado: true, delta: -0.05 } } }), -0.05);
+  assert.strictEqual(U.deltaSugeridas({ sugeridas: { ajuste: { aplicado: false, delta: -0.05 } } }), 0);
+  assert.strictEqual(U.deltaSugeridas({ sugeridas: { ajuste: { aplicado: true, delta: 0.2 } } }), 0);
+  assert.strictEqual(U.deltaSugeridas({ sugeridas: { ajuste: { aplicado: true, delta: -9 } } }), -1, 'acotado');
+  assert.strictEqual(U.deltaSugeridas({}), 0); assert.strictEqual(U.deltaSugeridas(null), 0);
+});
+
+test('lineasCercanas con ±20: recorre todas las líneas del partido alrededor de la principal sin pasar de 0', () => {
+  const g = { L: 5.5, pasos: [{ L: 4.5, cu: 1.5 }, { L: 5.5, cu: 1.9 }], ult: [4, 6, 7, 3, 5, 8, 6, 2, 9, 5] };
+  const n = Math.round(20 / U.pasoLineas(g)), r = U.lineasCercanas(g, null, { L: g.L, abajo: n, arriba: n });
+  assert.strictEqual(r.filas[0].L, 0.5); assert.strictEqual(r.filas[r.filas.length - 1].L, 25.5);
+  assert.strictEqual(r.filas.length, 26);
+  assert.deepStrictEqual(r.filas.filter((f) => f.cuota != null).map((f) => f.L), [4.5, 5.5]);
+  assert.strictEqual(r.filas.find((f) => f.L === 5.5).principal, true);
+});
