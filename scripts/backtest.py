@@ -219,8 +219,8 @@ def _f_ctx(r):
 # nombre -> (features, prior, ridge). «a+b» y «ctx»/«grupo» arrancan de 0 (salvo a,b,c) con ridge chico.
 VARIANTES = {
     "a_b": (lambda r: [1.0, logit(r["pi"])], [0.0, 1.0], 1.0),
-    "prod_a_b_c": (_f_abc(calibrador.MEZCLA_EMP), _prior_def(), calibrador.RIDGE),
-    "mezcla_pe_0.30": (_f_abc(0.30), _prior_def(), calibrador.RIDGE),
+    "prod_a_b_c": (_f_abc(calibrador.MEZCLA_EMP), _prior_def(), calibrador.RIDGE),      # la calibración vigente (calibrador.py)
+    "anterior_pe_0.55": (_f_abc(0.55), [-0.046, 1.082, 0.21], calibrador.RIDGE),      # modelo anterior (0,55 · pe; DEFECTO viejo)
     "mezcla_pe_0.00": (_f_abc(0.0), _prior_def(), calibrador.RIDGE),
     "mezcla_pe_1.00": (_f_abc(1.0), _prior_def(), calibrador.RIDGE),
     "c_por_grupo": (_f_grupo, _prior_def() + [0.0] * 5, 30.0),
@@ -355,6 +355,12 @@ def colores(filas, pred):
         e, lo, hi = bootstrap_dias(por_dia(s, lambda r: r["y"] - pred[id(r)]))
         bandas[c] = {"n": len(s), "acierto_menos_p": _r(e), "ic": [_r(lo), _r(hi)]}
     out["acierto_menos_p_calibrada(p>=0,5)"] = bandas
+    # mismo número de líneas marcadas (verde + amarillo publicados): ¿publicadas o las N de mayor p calibrada?
+    n_pub = sum(1 for r in sub if r["c"] in ("verde", "amarillo"))
+    top = sorted(sub, key=lambda r: -pred[id(r)])[:n_pub]
+    ids = {id(r) for r in top}
+    out["mismo_n"] = {"n": n_pub, "publicadas": acierto_roi(sub, lambda r: r["c"] in ("verde", "amarillo")),
+                      "top_por_p_calibrada": acierto_roi(sub, lambda r: id(r) in ids)}
     return out
 
 
@@ -386,7 +392,7 @@ def correr(datos, rapido=False):
     preds = {}
     rep["variantes"] = {}
     for nombre, (feat, prior, ridge) in VARIANTES.items():
-        if rapido and nombre not in ("a_b", "prod_a_b_c", "mezcla_pe_0.30"):
+        if rapido and nombre not in ("a_b", "prod_a_b_c", "anterior_pe_0.55"):
             continue
         preds[nombre] = walk_forward(escalera, feat, prior, ridge)
         rep["variantes"][nombre] = comparar(escalera, preds[nombre])
@@ -438,6 +444,9 @@ def texto(rep):
                 L.append(f"  {k:24s} n={c['n']:5d} acierto {c['acierto'] * 100:.1f} % {c['acierto_ic']}  (casa {c['pi_media'] * 100:.1f} %)  ROI {c['roi'] * 100:+.1f} % [{c['roi_ic'][0] * 100:+.1f}, {c['roi_ic'][1] * 100:+.1f}]")
     L.append("  acierto − p calibrada (p ≥ 0,5) por color publicado: " + ", ".join(
         f"{k} {v['acierto_menos_p'] * 100:+.1f} pts (n={v['n']})" for k, v in rep["colores"]["acierto_menos_p_calibrada(p>=0,5)"].items() if v["acierto_menos_p"] is not None))
+    mn = rep["colores"]["mismo_n"]
+    L.append(f"  mismo N ({mn['n']}): publicadas acierto {mn['publicadas']['acierto'] * 100:.1f} % ROI {mn['publicadas']['roi'] * 100:+.1f} % | "
+             f"top por p calibrada acierto {mn['top_por_p_calibrada']['acierto'] * 100:.1f} % ROI {mn['top_por_p_calibrada']['roi'] * 100:+.1f} %")
     s = rep["sesgo_casa_linea_principal"]
     if s:
         L.append(f"\n== Línea principal ({s['n']:,} líneas): overround medio {s['overround_medio']} ==")
