@@ -303,7 +303,7 @@
     return '<section class="jsec pc" aria-labelledby="h-j-pc"><div class="jsec-cab"><h3 id="h-j-pc">Acierto vs. cuota</h3><span class="mut">Más de ' + A.fL(s.L) + ' @' + A.fC(s.cu) + '</span></div>' +
       fila('pc-casa', 'Betano (sin margen)', pi, 'Betano paga ' + A.fC(s.cu) + '. Sin su margen, eso dice que pasa ' + A.fP(pi) + ' de las veces.', null) +
       fila('pc-emp', 'Acierto ponderado', s.pe, 'Cuántas veces superó ' + A.fL(s.L) + ' en sus últimos partidos, con más peso a los recientes (con pocos partidos pesa más la cuota).', pi) +
-      fila('pc-pro', 'Proyección', s.pp, 'Lo que espera el modelo para hoy por minutos, rol, rival, riesgo de paliza y back-to-back.', pi) +
+      fila('pc-pro', 'Proyección', s.pp, 'Lo que espera el modelo para hoy por minutos, rol, rival y riesgo de paliza.', pi) +
       fila('pc-mod c-' + A.color(s.c), 'Modelo', s.p, 'La probabilidad final: ' + Math.round(we * 100) + '% acierto ponderado + ' + Math.round((1 - we) * 100) + '% proyección (máximo ' + A.fP(pmax) + '), calibrada con los resultados de los días anteriores.', pi) +
       '<div class="pc-res"><div class="big ' + A.claseSigno(edge) + '"><b>' + U.fEdge(edge) + '</b><small>Ventaja (puntos)</small>' + A.marcaAlta(edge) + '</div>' +
         '<div class="big ' + A.claseSigno(ev) + '"><b>' + U.fEv(ev) + '</b><small>Valor esperado</small></div></div>' +

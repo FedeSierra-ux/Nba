@@ -2,7 +2,18 @@
 
 Página que toma las líneas de jugadores NBA del día, las cruza con spread, riesgo de blowout, back-to-back y lesiones, y les pone un **semáforo de riesgo**. Permite armar combinadas pata por pata viendo la cuota y la probabilidad en vivo.
 
-**Versión 0.12.0**
+**Versión 0.13.0**
+
+## Novedades de la 0.13.0: el modelo, revisado con resultados reales
+
+**Conclusión honesta: el modelo sigue sin ventaja real sobre la casa.** Con 18 días hay unos 120 partidos independientes: ninguna mejora de Brier es estadísticamente significativa (haría falta del orden de 2.900 partidos para detectar −0,0005, y 14.000 a 46.000 apuestas independientes para un ROI de +2 %). Lo que sí se mide con claridad: la `p` cruda era peor que la casa (+0,0033 de Brier, IC por día [+0,0012; +0,0056]); casi toda la mejora de la calibración sale de corregir el sesgo de la propia casa (los «más de» de Betano aciertan 48,4 % contra 49,5 % que implica su cuota sin margen), no de información del modelo; ninguna estrategia plana gana plata (ROI de la línea principal: «más» −9,8 %, «menos» −5,4 %). Por eso **el color indica la solidez de la probabilidad, no «valor»**.
+
+- **`scripts/backtest.py`** (stdlib, sin red, ~15 s): reconstruye la tabla de líneas calificadas con la misma lógica de calificación que la app (`resultados.calificar_entrada`), hace *walk-forward* por día (5 de entrenamiento, 13 de prueba) y mide Brier, log-loss, confiabilidad, hit-rate y ROI con intervalos por *bootstrap de días* y comparaciones pareadas. Uso: `python3 scripts/backtest.py [--json salida.json]`. Se probaron unas 14 hipótesis: los intervalos son exploratorios.
+- **Aceptado**: (1) peso del acierto histórico `pe` de 0,55 a **0,30** (calibración por defecto a/b/c = −0,054 / 1,085 / 0,20); mejora chica pero consistente (10 de 13 días); (2) **back-to-back y 3-en-4 ya no restan minutos ni limitan el semáforo**; (3) **semáforo por la `p` calibrada**: verde si `p` ≥ 60 %, ≥ 24 min y sin estado de lesión; amarillo si `p` ≥ 55 %; rojo el resto o con alerta dura (lesión, «no sugerir», pocos minutos); siguen los topes a amarillo por blowout alto, modelo básico y sin cuota; las alertas de racha/promedios/historial se muestran pero no deciden el color (a igual `p` calibrada, el amarillo publicado acertaba 2,9 puntos menos que un rojo y el verde no acertaba más). El «menos» de la principal usa la misma regla.
+- **Walk-forward, 13 días de prueba (34 mil líneas)**: Brier casa 0,2076; `p` cruda 0,2109; calibración anterior 0,2072; nueva 0,2071 (Δ vs casa −4,2e-4, IC por día [−10,6; +2,3]; mejor que la casa 9 de 13 días). La diferencia nueva vs anterior es mínima y no significativa (−0,4e-4).
+- **Habrá más verdes** (unas 2,4 veces más líneas con `p` ≥ 60 %): el verde pasa a significar «alta probabilidad», no «selecto». Con la regla nueva: p ≥ 0,60 acierta 62,2 % (la casa 64,2 %), ROI plano −10,4 %.
+- **Descartado** (todo con walk-forward): pesos o calibración por mercado, ensanchar la `sd`, distribución normal/binomial negativa/mezcla, overround por posición de la línea, encoger `mu` por mercado, variables extra (local, rival, descanso, tamaño de la escalera), calibración isotónica. La `sd` publicada está subestimada ~1,2× (la calibración lo absorbe; no se tocó para no mezclar regímenes en el historial).
+- **Pendiente / sugerencias**: medir el efecto de bajas y alineaciones (no están en el historial); constantes de minutos por blowout (en el registro la pérdida real es 4,5 / 2,9 / 1,2 min; sin spread histórico no se pudo validar contra precio); mostrar la «ventaja» con su incertidumbre (±2–3 puntos) y ordenar por `p` calibrada; guardar una foto tardía de la cuota para medir CLV propio.
 
 ## Novedades de la 0.12.0: combinada desde una imagen, líneas cercanas, logos y `hoy.json` más liviano
 
@@ -313,17 +324,18 @@ La prueba de punta a punta lee `docs/data/hoy.json`: si ya no está en git, gene
 1. **Proyección** (`pp`): promedio de la estimación del sitio (proyección con minutos y rol) y una propia (proyección ± variabilidad de los últimos 10 partidos; binomial negativa para cifras bajas).
 2. **Ajustes de contexto** sobre los minutos proyectados:
    - *Blowout*: spread → probabilidad de que el margen final supere 14,5 puntos (margen ~ Normal(spread, 12)). Se resta la parte por encima de la probabilidad típica (27 %), porque los promedios de temporada ya incluyen paliza.
-   - *Back-to-back*: −2 min a titulares en la segunda noche; −1 min en el tercer partido en 4 días.
+   - *Back-to-back*: **ya no resta minutos** (0.13): en los resultados reales, quien jugó en back-to-back rindió igual o mejor que la proyección, y las patas de quien descansa se anulan. Se sigue mostrando como dato.
 3. **Escalera**: la proyección de cada línea de Betano usa la misma distribución que la línea principal, desplazada con su corrección.
 4. **Tasas de acierto (como props.cash)**: para cada línea L se mira en cuántos de sus partidos el jugador hizo **más de L**, en los últimos 5, 10 y 20, en la temporada y en los 50 del registro (`h`). Los partidos de 0 minutos no cuentan.
 5. **Acierto ponderado con la cuota como punto de partida** (`pe`): no todos los partidos pesan igual. Un partido pesa 0,5^(antigüedad / 15): el último pesa 1, el de hace 15 partidos la mitad y el de hace 30 un cuarto. Los de la temporada pasada pesan además 0,6. La probabilidad de Betano sin margen (`pi` = (1 / cuota) / sobreprecio de la línea principal; 1,05 si falta la cuota del «menos») entra como 6 partidos «virtuales»: `pe = (Σ peso × acierto + 6 × pi) / (Σ peso + 6)`. Con pocos partidos manda la casa; con muchos, el historial. Si Betano publica una escalera desordenada (una línea más alta que paga menos), `pi` se recorta al de la línea anterior para que la probabilidad nunca suba al subir la línea.
-6. **Probabilidad final**: `p = 0,55 × pe + 0,45 × pp`, con techo de 96 %. Así la probabilidad combina lo que hizo el jugador, lo que espera la casa y el contexto de hoy (paliza, back-to-back, compañeros ausentes), que el historial no ve. `edge` = p − pi (cuánto ve el modelo por encima de la casa) y `ev` = p × cuota − 1 (ganancia esperada por unidad apostada).
+6. **Probabilidad final**: `p_crudo = 0,30 × pe + 0,70 × pp` (0.13; antes 0,55/0,45: en el backtest la proyección aportó más que el acierto histórico), con techo de 96 %, y luego calibrada con los resultados propios (ver «Novedades de la 0.11.0» y «de la 0.13.0»). Así la probabilidad combina lo que hizo el jugador, lo que espera la casa y el contexto de hoy (paliza, back-to-back, compañeros ausentes), que el historial no ve. `edge` = p − pi (cuánto ve el modelo por encima de la casa) y `ev` = p × cuota − 1 (ganancia esperada por unidad apostada).
 7. **Mejores líneas** (`mejor`): la **segura** es la de mayor probabilidad entre las que pagan al menos 1,30; la de **valor**, la de mayor `ev` entre las de probabilidad ≥ 55 % y `ev` positivo (puede no haber); la **recomendada** es la más alta de mejor color.
-8. **Colores** (para cada línea de la escalera):
-   - 🟢 probabilidad ≥ 60 %, promedios de temporada / últimos 10 / proyección por encima de la línea (≥ 4 %), tasas de acierto a favor y ninguna en contra (además, acierto ≥ 60 % en los últimos 10 y, si la temporada tiene 6 partidos o más, ≥ 60 % en la temporada), ≥ 26 minutos proyectados, minutos estables, sin lesión, sin riesgo alto de blowout ni back-to-back (salvo que la línea tenga ≥ 75 % de probabilidad), y el modelo no supera a la casa por más de 20 puntos.
-   - Ninguna línea supera 96 %: siempre queda un riesgo que las estadísticas no ven (lesión durante el partido, faltas, minutos de basura).
-   - 🟡 probabilidad ≥ 55 % con casi todo a favor pero con alguna alerta.
-   - 🔴 el resto; automático si es *Questionable/Doubtful*, "no sugerir" del sitio o pocos minutos.
+8. **Colores** (para cada línea de la escalera; 0.13): el color indica la **solidez de la probabilidad calibrada**, no «valor».
+   - 🟢 `p` ≥ 60 %, al menos 24 minutos proyectados y sin estado de lesión.
+   - 🟡 `p` ≥ 55 %.
+   - 🔴 el resto; automático con una alerta dura (estado de lesión, «no sugerir» del sitio o pocos minutos).
+   - Topes a amarillo: riesgo de blowout alto, modelo básico (historial corto) y línea sin cuota. Ninguna línea supera 96 %.
+   - Las alertas de racha, promedios o historial en contra se muestran como texto pero no cambian el color.
 9. **Combinadas**: la probabilidad conjunta usa una cópula gaussiana. Como partidos distintos son independientes, se calcula por partido: dos patas del mismo partido con la normal bivariada exacta (algoritmo de Genz) y tres o más con Monte Carlo de semilla fija (`docs/correlacion.js`). Patas del mismo jugador se correlacionan según las estadísticas que comparten; las del mismo partido, levemente; entre partidos distintos se asumen independientes.
 
 ## Límites

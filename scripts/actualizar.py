@@ -48,7 +48,7 @@ MAX_PARTIDOS = 50        # partidos por jugador en el registro (ficha con rango=
 VIDA_MEDIA = 15.0        # el peso de un partido se reduce a la mitad cada 15 partidos de antigüedad
 PESO_ANTERIOR = 0.6      # peso de un partido de la temporada pasada frente a uno de esta
 K_PRIOR = 6.0            # partidos «virtuales» que aporta la cuota de Betano (prior del acierto empírico)
-MEZCLA_EMP = 0.55        # p = 0,55 · acierto empírico con prior + 0,45 · proyección del modelo
+MEZCLA_EMP = 0.30        # p = 0,30 · acierto empírico con prior + 0,70 · proyección del modelo (backtest: la proyección aporta más que el acierto histórico)
 OVERROUND_DEF = 1.05     # sobreprecio supuesto si la línea principal no tiene cuota de «menos»
 VENTANAS = (("l5", 5), ("l10", 10), ("l20", 20))
 COMBOS = {"pts": ("pts",), "reb": ("reb",), "ast": ("ast",), "pra": ("pts", "reb", "ast"),
@@ -450,20 +450,15 @@ def _evaluar(f, ctx):
     mu0 = f["media"] if completo else (0.5 * (prom_t if prom_t is not None else m10) + 0.5 * m10)
     min_proy = f.get("min_proy") or f.get("min_prom") or 0
 
-    # ---- contexto del partido: blowout y back-to-back
+    # ---- contexto del partido: blowout. El back-to-back NO resta minutos: en los resultados reales (35 días, ≈4.600 líneas) quien
+    # jugó en el segundo día de back-to-back rindió +0,15 desvíos POR ENCIMA de una proyección que ya le restaba 2 minutos, y en el registro
+    # de 83 jugadores jugó +1,1 minutos (± 0,3) más que su promedio (quien descansa no juega y esas patas se anulan). Ver scripts/backtest.py.
     g = ctx.get(f["game_id"], {})
     desc = (g.get("descanso") or {}).get(f["equipo"], {})
     r = g.get("p_blowout")
     dmin = 0.0
-    notas = []
     if r is not None and min_proy >= 20:
         dmin += (r - R0) * minutos_perdidos_blowout(min_proy)
-    if desc.get("b2b") and min_proy >= 28:
-        dmin += 2.0
-        notas.append("segundo día de back-to-back (-2 min estimados)")
-    elif desc.get("tres_en_cuatro") and min_proy >= 28:
-        dmin += 1.0
-        notas.append("3er partido en 4 días (-1 min estimado)")
     factor = 1.0 - (dmin / min_proy) if min_proy else 1.0
     factor = min(1.04, max(0.85, factor))
     mu = mu0 * factor
@@ -539,24 +534,14 @@ def _evaluar(f, ctx):
         banderas.append(f"riesgo de blowout alto ({texto_spread}): titulares pueden sentarse")
     elif r is not None and r >= .38 and min_proy >= 26 and lado == 'mas':
         banderas.append(f"riesgo de blowout medio ({texto_spread})")
-    if desc.get("b2b") and min_proy >= 28 and lado == 'mas':
-        tope_amarillo = True; banderas.append("back-to-back")
     if not completo:
         tope_amarillo = True; banderas.append("modelo básico (sin proyección del sitio)")
     if casa is None:
         tope_amarillo = True
         banderas.append("sin cuota en Betano (no se puede contrastar con la casa)")
 
-    if rojo:
-        color = 'rojo'
-    elif p >= .60 and prom_ok == 3 and a_favor >= 2 and en_contra == 0 and graves == 0 and min_proy >= 24 and estado is None:
-        color = 'verde'
-    elif p >= .55 and prom_mal == 0 and prom_ok >= 2 and graves <= 1 and en_contra == 0:
-        color = 'amarillo'
-    else:
-        color = 'rojo'
-    if tope_amarillo and color == 'verde':
-        color = 'amarillo'
+    # (p de aquí es la mezcla propia sin calibrar: el color que cuenta es el de paso(); este solo se usa para el lado «menos»)
+    color = color_semaforo(p, rojo, min_proy, estado, tope_amarillo)
 
     cu_mas = casa["mas"] if casa else None
     cu_menos = casa["menos"] if casa else None
@@ -565,8 +550,6 @@ def _evaluar(f, ctx):
     if p_mkt_over is not None:
         p_mkt = p_mkt_over if lado == 'mas' else 1 - p_mkt_over
     ajuste = f.get("ajuste_texto")
-    if notas:
-        ajuste = (ajuste + " · " if ajuste else "") + " · ".join(notas)
 
     def r3(x):
         return None if x is None else round(x, 3)
@@ -598,7 +581,7 @@ def _evaluar(f, ctx):
         "ult": ult, "r10": r3(r10), "rt": r3(rtemp), "rh": r3(rh2h),
         "min": round(min_proy, 1), "min_ult": mins, "rol": f.get("rol"), "est": estado, "est_f": f.get("estado_fuente"),
         "cruce": f.get("cruce"), "dvp": f.get("dvp"), "aj": ajuste, "bj": ajuste_bajas(f),
-        "fl": banderas, "c": color, "mod": "completo" if completo else "basico",
+        "fl": banderas, "c": color, "rojo_duro": bool(rojo), "mod": "completo" if completo else "basico",
     }
 
 
@@ -755,6 +738,19 @@ def tasas(filas, L, temporada_completa=True):
 
 
 # --------------------------------------------------------------------------- escalera de líneas ("más de X")
+def color_semaforo(p, rojo, min_proy, estado, tope):
+    """Color de una línea a partir de su probabilidad CALIBRADA y de las alertas duras.
+    rojo: hay un motivo duro (lesión, «no sugerir», pocos minutos). Verde: p ≥ 60 %, ≥ 24 minutos y sin lesión (amarillo si hay
+    un tope: blowout alto, modelo básico o sin cuota). Amarillo: p ≥ 55 %. Rojo: el resto.
+    Antes también exigían promedios, tasas de acierto y señales a favor; el backtest (scripts/backtest.py) mostró que, dentro de
+    la misma probabilidad calibrada, esas reglas no mejoraban el acierto (el amarillo acertaba 3 puntos MENOS que un rojo de igual p)."""
+    if rojo:
+        return "rojo"
+    if p >= .60 and min_proy >= 24 and estado is None:
+        return "amarillo" if tope else "verde"
+    return "amarillo" if p >= .55 else "rojo"
+
+
 def banderas_comunes(k):
     """Banderas que no dependen de la línea: lesión, minutos, muestra. Devuelve (rojo, avisos, graves)."""
     rojo, fl, graves = [], [], 0
@@ -783,10 +779,10 @@ def r3(x):
 
 def paso(k, L, cu, filas, principal, com, temporada_completa=True, pi_max=None, cal=None):
     """Evalúa 'más de L' para un jugador y mercado. cu = cuota de Betano; filas = [(valor, min, temporada)].
-      pp = proyección paramétrica (incluye blowout, back-to-back y compañeros ausentes), desplazada a la línea L
+      pp = proyección paramétrica (incluye blowout y compañeros ausentes; el back-to-back no resta minutos), desplazada a la línea L
       pi = probabilidad implícita de Betano sin margen (1/cu / sobreprecio de la línea principal)
       pe = acierto ponderado por recencia y temporada, con la cuota como prior de K_PRIOR partidos
-      p  = calibrar(min(P_MAX, 0,55·pe + 0,45·pp), pi)   (cal=None: sin calibrar; ver scripts/calibrador.py)
+      p  = calibrar(min(P_MAX, 0,30·pe + 0,70·pp), pi)   (cal=None: sin calibrar; ver scripts/calibrador.py)
     cal: parámetros {a, b, c} de la calibración con resultados propios. Tira la probabilidad del modelo hacia la de la casa
     y corrige el margen de las líneas altas; el edge, el valor esperado, la cuota justa y el semáforo usan la p calibrada.
     pi_max: pi de la línea anterior (más baja) de la escalera. Si Betano publica una escalera desordenada (una línea
@@ -820,16 +816,14 @@ def paso(k, L, cu, filas, principal, com, temporada_completa=True, pi_max=None, 
         rt, n_temp = None, n["t"]
     rh = k["pct_h2h"] if (principal and k["n_h2h"] >= 4 and k["pct_h2h"] is not None) else None
     senales = [x for x in (r10, rt, rh) if x is not None]
-    a_favor = sum(1 for x in senales if x >= .6)
     en_contra = sum(1 for x in senales if x <= .4)
-    prom_ok = sum(1 for x in (k["prom_t"], k["m10"], k["mu"]) if (x - L) / L >= .04)
-    prom_mal = sum(1 for x in (k["prom_t"], k["m10"], k["mu"]) if (x - L) / L <= -.04)
 
-    fl, g = [], graves
+    # las alertas siguen visibles como texto, pero ya no deciden el color (ver color_semaforo)
+    fl = []
     if en_contra >= 1:
-        g += 1; fl.append("historial en contra")
+        fl.append("historial en contra")
     if real and pi is not None and pp - pi > .20:
-        g += 2; fl.append(f"el modelo lo ve mucho más probable que la casa ({pp:.0%} vs {pi:.0%})")
+        fl.append(f"el modelo lo ve mucho más probable que la casa ({pp:.0%} vs {pi:.0%})")
     tope = False
     r = k["blow"]
     if p < .75 and r is not None and k["min_proy"] >= 26:
@@ -837,24 +831,10 @@ def paso(k, L, cu, filas, principal, com, temporada_completa=True, pi_max=None, 
             tope = True; fl.append(f"riesgo de blowout alto ({k['texto_spread']}): titulares pueden sentarse")
         elif r >= .38:
             fl.append(f"riesgo de blowout medio ({k['texto_spread']})")
-    if p < .75 and k["b2b"] and k["min_proy"] >= 28:
-        tope = True; fl.append("back-to-back")
     if not k["completo"] or not k["tiene_mercado"]:
         tope = True
 
-    ok_senales = (a_favor >= 2 and en_contra == 0) if len(senales) >= 2 else (len(senales) == 1 and senales[0] >= .7)
-    # tasas de acierto (ventanas nuevas): últimos 10 ≥ 60 % y, con 6 o más partidos en la temporada, temporada ≥ 60 %
-    ok_tasas = r10 is not None and r10 >= .6 and (rt is None or n_temp < 6 or rt >= .6)
-    if rojo:
-        color = "rojo"
-    elif p >= .60 and prom_ok == 3 and ok_senales and ok_tasas and g == 0 and k["min_proy"] >= 24 and k["est"] is None:
-        color = "verde"
-    elif p >= .55 and prom_mal == 0 and prom_ok >= 2 and g <= 1 and en_contra == 0:
-        color = "amarillo"
-    else:
-        color = "rojo"
-    if tope and color == "verde":
-        color = "amarillo"
+    color = color_semaforo(p, rojo, k["min_proy"], k["est"], tope)
     out = {"L": L, "cu": cu, "p": r3(p), "ju": round(1 / max(p, .01), 2), "c": color, "r10": r3(r10), "rt": r3(rt),
            "pi": r3(pi), "pe": r3(pe), "pp": r3(pp),
            "edge": r3(p - pi) if pi is not None else None, "ev": r3(p * cu - 1) if cu else None,
@@ -947,15 +927,11 @@ def construir_grupo(f, e, ladder, tg=None, cal=None):
 
 
 def color_menos(e, p_menos):
-    """Color del lado «menos» de la línea principal. La p del «menos» sale del paso del lado opuesto (1 − p del «más» ya
-    calibrada), así que el color tiene que ser coherente con ella: el semáforo de evaluar() (que calculó su propia p con otra
-    mezcla) solo vale si el modelo eligió el «menos» y, aun así, no puede ser más verde de lo que permite esa p
-    (verde ≥ 60 %, amarillo ≥ 55 %, igual que en paso). Si el modelo eligió el «más», el «menos» es siempre rojo."""
-    if e["lado"] != "menos" or e["c"] == "rojo":
-        return "rojo"
-    if e["c"] == "verde" and p_menos >= .60:
-        return "verde"
-    return "amarillo" if p_menos >= .55 else "rojo"
+    """Color del lado «menos» de la línea principal, con la misma regla que el «más» (color_semaforo) sobre la p del «menos»
+    (1 − p del «más» ya calibrada): rojo si hay una alerta dura (lesión, «no sugerir», pocos minutos); verde si p ≥ 60 % con ≥ 24
+    minutos y sin lesión (amarillo si el modelo es básico: sin proyección del sitio); amarillo si p ≥ 55 %. El riesgo de blowout
+    no limita al «menos» (una paliza favorece el «menos»). En el backtest los «menos» con p calibrada ≥ 60 % acertaron 63 % (n = 3.073)."""
+    return color_semaforo(p_menos, e.get("rojo_duro", e.get("c") == "rojo"), e.get("min") or 0, e.get("est"), e.get("mod") == "basico")
 
 
 def objetivo_fichas(filas, mercados):
