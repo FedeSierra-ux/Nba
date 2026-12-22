@@ -149,7 +149,7 @@ class Escalera(unittest.TestCase):
     def test_formula_de_la_mezcla(self):
         g = self.grupo()
         for s in g["pasos"]:
-            self.assertAlmostEqual(s["p"], min(act.P_MAX, 0.55 * s["pe"] + 0.45 * s["pp"]), delta=0.002)
+            self.assertAlmostEqual(s["p"], min(act.P_MAX, 0.30 * s["pe"] + 0.70 * s["pp"]), delta=0.002)
             self.assertAlmostEqual(s["edge"], s["p"] - s["pi"], delta=0.002)
             self.assertAlmostEqual(s["ev"], s["p"] * s["cu"] - 1, delta=0.003)
 

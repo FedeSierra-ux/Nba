@@ -48,7 +48,7 @@ MAX_PARTIDOS = 50        # partidos por jugador en el registro (ficha con rango=
 VIDA_MEDIA = 15.0        # el peso de un partido se reduce a la mitad cada 15 partidos de antigüedad
 PESO_ANTERIOR = 0.6      # peso de un partido de la temporada pasada frente a uno de esta
 K_PRIOR = 6.0            # partidos «virtuales» que aporta la cuota de Betano (prior del acierto empírico)
-MEZCLA_EMP = 0.55        # p = 0,55 · acierto empírico con prior + 0,45 · proyección del modelo
+MEZCLA_EMP = 0.30        # p = 0,30 · acierto empírico con prior + 0,70 · proyección del modelo (backtest: la proyección aporta más que el acierto histórico)
 OVERROUND_DEF = 1.05     # sobreprecio supuesto si la línea principal no tiene cuota de «menos»
 VENTANAS = (("l5", 5), ("l10", 10), ("l20", 20))
 COMBOS = {"pts": ("pts",), "reb": ("reb",), "ast": ("ast",), "pra": ("pts", "reb", "ast"),
@@ -786,7 +786,7 @@ def paso(k, L, cu, filas, principal, com, temporada_completa=True, pi_max=None, 
       pp = proyección paramétrica (incluye blowout, back-to-back y compañeros ausentes), desplazada a la línea L
       pi = probabilidad implícita de Betano sin margen (1/cu / sobreprecio de la línea principal)
       pe = acierto ponderado por recencia y temporada, con la cuota como prior de K_PRIOR partidos
-      p  = calibrar(min(P_MAX, 0,55·pe + 0,45·pp), pi)   (cal=None: sin calibrar; ver scripts/calibrador.py)
+      p  = calibrar(min(P_MAX, 0,30·pe + 0,70·pp), pi)   (cal=None: sin calibrar; ver scripts/calibrador.py)
     cal: parámetros {a, b, c} de la calibración con resultados propios. Tira la probabilidad del modelo hacia la de la casa
     y corrige el margen de las líneas altas; el edge, el valor esperado, la cuota justa y el semáforo usan la p calibrada.
     pi_max: pi de la línea anterior (más baja) de la escalera. Si Betano publica una escalera desordenada (una línea

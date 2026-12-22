@@ -114,7 +114,7 @@ class Calibrador(unittest.TestCase):
             self.assertEqual(cal.vigente(d), (cal.DEFECTO, "defecto"))
 
     def test_p_crudo_se_reconstruye_desde_pe_y_pp(self):
-        self.assertAlmostEqual(cal.p_crudo(0.6, 0.7), 0.55 * 0.6 + 0.45 * 0.7)
+        self.assertAlmostEqual(cal.p_crudo(0.6, 0.7), 0.30 * 0.6 + 0.70 * 0.7)
         self.assertEqual(cal.p_crudo(0.99, 0.99), act.P_MAX)
         self.assertIsNone(cal.p_crudo(None, 0.5))
 

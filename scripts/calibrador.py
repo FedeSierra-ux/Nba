@@ -22,7 +22,7 @@ calificadas de la escalera:
 Reglas para que sea honesta y estable:
   * monótona: se exige c ≥ 0 y b ≥ c, así que p_cal nunca sube al subir la línea (pi y p_crudo ya son no crecientes);
   * se reajusta sola en cada corrida completa (scripts/resultados.py → docs/data/calibrador.json) pero solo con
-    MIN_FILAS líneas calificadas; con menos se usan los valores por DEFECTO (ajustados con los datos del 2 al 20/12/2026);
+    MIN_FILAS líneas calificadas; con menos se usan los valores por DEFECTO (ajustados con los datos del 2 al 21/12/2026);
   * los parámetros se regularizan hacia DEFECTO (RIDGE «observaciones virtuales») y se recortan a LIMITES, para que unos
     pocos días raros no den vuelta el modelo;
   * sin pi (una línea sin cuota) no se calibra: se deja p_crudo.
@@ -31,11 +31,11 @@ import json
 import math
 import os
 
-MEZCLA_EMP = 0.55        # igual que actualizar.MEZCLA_EMP (hay una prueba que lo verifica)
+MEZCLA_EMP = 0.30        # igual que actualizar.MEZCLA_EMP (hay una prueba que lo verifica)
 P_MAX = 0.96             # igual que actualizar.P_MAX
 P_MIN = 0.01
 
-DEFECTO = {"a": -0.046, "b": 1.082, "c": 0.21}
+DEFECTO = {"a": -0.054, "b": 1.085, "c": 0.20}
 LIMITES = {"a": (-0.5, 0.5), "b": (0.7, 1.4), "c": (0.0, 1.0)}
 MIN_FILAS = 5000         # líneas calificadas mínimas para usar parámetros propios en vez de DEFECTO
 RIDGE = 300.0            # peso (en observaciones) con el que los parámetros se tiran hacia DEFECTO
