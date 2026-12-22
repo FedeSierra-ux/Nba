@@ -450,20 +450,15 @@ def _evaluar(f, ctx):
     mu0 = f["media"] if completo else (0.5 * (prom_t if prom_t is not None else m10) + 0.5 * m10)
     min_proy = f.get("min_proy") or f.get("min_prom") or 0
 
-    # ---- contexto del partido: blowout y back-to-back
+    # ---- contexto del partido: blowout. El back-to-back NO resta minutos: en los resultados reales (35 días, ≈4.600 líneas) quien
+    # jugó en el segundo día de back-to-back rindió +0,15 desvíos POR ENCIMA de una proyección que ya le restaba 2 minutos, y en el registro
+    # de 83 jugadores jugó +1,1 minutos (± 0,3) más que su promedio (quien descansa no juega y esas patas se anulan). Ver scripts/backtest.py.
     g = ctx.get(f["game_id"], {})
     desc = (g.get("descanso") or {}).get(f["equipo"], {})
     r = g.get("p_blowout")
     dmin = 0.0
-    notas = []
     if r is not None and min_proy >= 20:
         dmin += (r - R0) * minutos_perdidos_blowout(min_proy)
-    if desc.get("b2b") and min_proy >= 28:
-        dmin += 2.0
-        notas.append("segundo día de back-to-back (-2 min estimados)")
-    elif desc.get("tres_en_cuatro") and min_proy >= 28:
-        dmin += 1.0
-        notas.append("3er partido en 4 días (-1 min estimado)")
     factor = 1.0 - (dmin / min_proy) if min_proy else 1.0
     factor = min(1.04, max(0.85, factor))
     mu = mu0 * factor
@@ -539,8 +534,6 @@ def _evaluar(f, ctx):
         banderas.append(f"riesgo de blowout alto ({texto_spread}): titulares pueden sentarse")
     elif r is not None and r >= .38 and min_proy >= 26 and lado == 'mas':
         banderas.append(f"riesgo de blowout medio ({texto_spread})")
-    if desc.get("b2b") and min_proy >= 28 and lado == 'mas':
-        tope_amarillo = True; banderas.append("back-to-back")
     if not completo:
         tope_amarillo = True; banderas.append("modelo básico (sin proyección del sitio)")
     if casa is None:
@@ -565,8 +558,6 @@ def _evaluar(f, ctx):
     if p_mkt_over is not None:
         p_mkt = p_mkt_over if lado == 'mas' else 1 - p_mkt_over
     ajuste = f.get("ajuste_texto")
-    if notas:
-        ajuste = (ajuste + " · " if ajuste else "") + " · ".join(notas)
 
     def r3(x):
         return None if x is None else round(x, 3)
@@ -783,7 +774,7 @@ def r3(x):
 
 def paso(k, L, cu, filas, principal, com, temporada_completa=True, pi_max=None, cal=None):
     """Evalúa 'más de L' para un jugador y mercado. cu = cuota de Betano; filas = [(valor, min, temporada)].
-      pp = proyección paramétrica (incluye blowout, back-to-back y compañeros ausentes), desplazada a la línea L
+      pp = proyección paramétrica (incluye blowout y compañeros ausentes; el back-to-back no resta minutos), desplazada a la línea L
       pi = probabilidad implícita de Betano sin margen (1/cu / sobreprecio de la línea principal)
       pe = acierto ponderado por recencia y temporada, con la cuota como prior de K_PRIOR partidos
       p  = calibrar(min(P_MAX, 0,30·pe + 0,70·pp), pi)   (cal=None: sin calibrar; ver scripts/calibrador.py)
@@ -837,8 +828,6 @@ def paso(k, L, cu, filas, principal, com, temporada_completa=True, pi_max=None, 
             tope = True; fl.append(f"riesgo de blowout alto ({k['texto_spread']}): titulares pueden sentarse")
         elif r >= .38:
             fl.append(f"riesgo de blowout medio ({k['texto_spread']})")
-    if p < .75 and k["b2b"] and k["min_proy"] >= 28:
-        tope = True; fl.append("back-to-back")
     if not k["completo"] or not k["tiene_mercado"]:
         tope = True
 
