@@ -161,18 +161,33 @@ class PasoCalibrado(unittest.TestCase):
         self.assertNotEqual([s["c"] for s in sin["pasos"]], [s["c"] for s in con["pasos"]])
 
 
+class ColorSemaforo(unittest.TestCase):
+    def test_reglas(self):
+        c = act.color_semaforo
+        self.assertEqual(c(0.62, [], 30, None, False), "verde")
+        self.assertEqual(c(0.62, [], 30, None, True), "amarillo")             # tope (blowout alto, modelo básico, sin cuota)
+        self.assertEqual(c(0.62, [], 23, None, False), "amarillo")            # menos de 24 minutos
+        self.assertEqual(c(0.62, [], 30, "Probable", False), "amarillo")      # con estado de lesión (Probable) no es verde
+        self.assertEqual(c(0.57, [], 30, None, False), "amarillo")
+        self.assertEqual(c(0.549, [], 30, None, False), "rojo")
+        self.assertEqual(c(0.90, ["lesión: Out"], 30, "Out", False), "rojo")  # una alerta dura gana siempre
+        self.assertEqual(c(0.60, [], 24, None, False), "verde")
+
+
 class LadoMenos(unittest.TestCase):
     CTX = PasoCalibrado.CTX
 
     def test_color_menos_unitario(self):
-        e = lambda lado, c: {"lado": lado, "c": c}
-        self.assertEqual(act.color_menos(e("mas", "verde"), 0.7), "rojo")            # el modelo eligió el «más»
-        self.assertEqual(act.color_menos(e("menos", "rojo"), 0.7), "rojo")
-        self.assertEqual(act.color_menos(e("menos", "verde"), 0.64), "verde")
-        self.assertEqual(act.color_menos(e("menos", "verde"), 0.58), "amarillo")     # p del paso opuesto no alcanza para verde
-        self.assertEqual(act.color_menos(e("menos", "verde"), 0.52), "rojo")
-        self.assertEqual(act.color_menos(e("menos", "amarillo"), 0.70), "amarillo")
-        self.assertEqual(act.color_menos(e("menos", "amarillo"), 0.54), "rojo")
+        e = lambda **kw: dict({"rojo_duro": False, "min": 32, "est": None, "mod": "completo"}, **kw)
+        self.assertEqual(act.color_menos(e(), 0.64), "verde")
+        self.assertEqual(act.color_menos(e(), 0.58), "amarillo")                      # p del paso opuesto no alcanza para verde
+        self.assertEqual(act.color_menos(e(), 0.52), "rojo")
+        self.assertEqual(act.color_menos(e(rojo_duro=True), 0.70), "rojo")   # alerta dura
+        self.assertEqual(act.color_menos(e(est="Probable"), 0.70), "amarillo")        # con estado de lesión no es verde
+        self.assertEqual(act.color_menos(e(min=22), 0.70), "amarillo")                # pocos minutos: no es verde
+        self.assertEqual(act.color_menos(e(mod="basico"), 0.70), "amarillo")          # sin proyección del sitio: tope
+        self.assertEqual(act.color_menos(e(), 0.60), "verde")
+        self.assertEqual(act.color_menos(e(), 0.55), "amarillo")
 
     def test_menos_es_coherente_con_el_paso_del_mas(self):
         f = fila(linea=26.5, media=21.0, prob=0.25, pct_ult=0.1, pct_temp=0.2, pct_h2h=0.2,

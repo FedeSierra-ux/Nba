@@ -173,13 +173,16 @@ class Escalera(unittest.TestCase):
         self.assertTrue(all(s["n"]["t"] == 0 for s in g["pasos"]))
         self.assertTrue(all(s["h"]["t"] is None and s["rt"] is None for s in g["pasos"]))
 
-    def test_verde_exige_ultimos_10_y_temporada(self):
-        # temporada sólida pero últimos 10 flojos para la línea 20.5: no puede ser verde
+    def test_el_color_depende_de_la_probabilidad_calibrada_y_no_de_las_rachas(self):
+        # el backtest mostró que las reglas de racha/promedios no agregaban acierto a igual probabilidad: el color sale de p
         valores = [30] * 12 + [18, 19, 18, 30, 19, 30, 18, 30, 19, 30]
         g = self.grupo(valores)
         s = next(x for x in g["pasos"] if x["L"] == 20.5)
-        self.assertLess(s["h"]["l10"], 0.6)
-        self.assertNotEqual(s["c"], "verde")
+        self.assertLess(s["h"]["l10"], 0.6)                 # los últimos 10 son flojos ...
+        self.assertEqual(s["c"], "verde" if s["p"] >= 0.60 else "amarillo" if s["p"] >= 0.55 else "rojo")   # ... y aun así manda p
+        for x in g["pasos"]:
+            self.assertFalse(x["c"] == "verde" and x["p"] < 0.60)
+            self.assertFalse(x["c"] == "amarillo" and x["p"] < 0.55)
 
     def test_mas_historial_a_favor_sube_la_probabilidad(self):
         alto = next(s for s in self.grupo([30] * 20)["pasos"] if s["L"] == 22.5)
