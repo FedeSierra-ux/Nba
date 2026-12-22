@@ -230,21 +230,33 @@ class Mejores(unittest.TestCase):
                  {"L": 16.5, "cu": 1.80, "p": 0.62, "ev": 0.116},
                  {"L": 18.5, "cu": 2.40, "p": 0.50, "ev": 0.20},       # mejor ev pero p < 55 %
                  {"L": 20.5, "cu": 3.00, "p": 0.30, "ev": -0.10}]
-        self.assertEqual(act.mejores(pasos, 16.5), {"segura": 14.5, "valor": 16.5, "rec": 16.5})
+        # 0.14: se priorizan las cuotas ≥ 1,40: la de 1,35 (14.5) ya no es la «más segura»
+        self.assertEqual(act.mejores(pasos, 16.5), {"segura": 16.5, "valor": 16.5, "rec": 16.5})
 
     def test_sin_valor_positivo_es_null(self):
         pasos = [{"L": 14.5, "cu": 1.35, "p": 0.70, "ev": -0.055}, {"L": 16.5, "cu": 1.8, "p": 0.5, "ev": -0.1}]
-        self.assertEqual(act.mejores(pasos, 14.5), {"segura": 14.5, "valor": None, "rec": 14.5})
+        self.assertEqual(act.mejores(pasos, 14.5), {"segura": 16.5, "valor": None, "rec": 14.5})
 
     def test_segura_ignora_cuotas_bajas(self):
         pasos = [{"L": 12.5, "cu": 1.2, "p": 0.9, "ev": 0.08}, {"L": 14.5, "cu": 1.4, "p": 0.75, "ev": 0.05}]
         self.assertEqual(act.mejores(pasos, 14.5)["segura"], 14.5)
 
+    def test_sin_cuota_de_1_40_se_usa_la_de_1_30(self):
+        # ninguna línea llega a 1,40: se elige entre las de 1,30 a 1,39 (el grupo no se queda sin «más segura»)
+        pasos = [{"L": 14.5, "cu": 1.32, "p": 0.80, "ev": 0.056}, {"L": 16.5, "cu": 1.38, "p": 0.70, "ev": -0.03}]
+        self.assertEqual(act.mejores(pasos, 14.5), {"segura": 14.5, "valor": 14.5, "rec": 14.5})
+
+    def test_la_cuota_alta_gana_aunque_tenga_menos_probabilidad(self):
+        pasos = [{"L": 14.5, "cu": 1.32, "p": 0.85, "ev": 0.12}, {"L": 16.5, "cu": 1.45, "p": 0.66, "ev": -0.04}]
+        m = act.mejores(pasos, 16.5)
+        self.assertEqual(m["segura"], 16.5)
+        self.assertEqual(m["valor"], None)           # la única ≥ 1,40 tiene valor negativo: no cae a la de 1,32
+
     def test_en_el_grupo(self):
         f = fila()
         g = act.construir_grupo(f, act.evaluar(f, CTX), {"betano": {18.5: 1.32, 20.5: 1.5, 22.5: 1.95}},
                                 tg_de_valores([24, 26, 25, 27, 23, 25, 26, 24, 28, 22, 25, 26]))
-        self.assertEqual(g["mejor"]["segura"], 18.5)
+        self.assertEqual(g["mejor"]["segura"], 20.5)          # 18.5 paga 1,32 (< 1,40): se prioriza la de 1,50
         self.assertEqual(g["mejor"]["rec"], g["rec"])
         if g["mejor"]["valor"] is not None:
             v = next(s for s in g["pasos"] if s["L"] == g["mejor"]["valor"])

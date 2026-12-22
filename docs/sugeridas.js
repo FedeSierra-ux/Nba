@@ -7,11 +7,11 @@
   'use strict';
 
   var NIVELES = [
-    { id: 'segura', nombre: 'Segura', T: 1.99, variantes: [3, 4], colores: ['verde'], pmin: 0.68, cmin: 1.30, porJuego: 1, porMercado: 2,
+    { id: 'segura', nombre: 'Segura', T: 1.99, variantes: [3, 4], colores: ['verde'], pmin: 0.68, cmin: 1.40, porJuego: 1, porMercado: 2,
       resumen: 'Solo líneas verdes de probabilidad alta, una pata por partido. Para revisar lo más seguro del día.' },
-    { id: 'intermedia', nombre: 'Intermedia', T: 5, variantes: [4, 5], colores: ['verde', 'amarillo'], pmin: 0.60, cmin: 1.30, porJuego: 2, porMercado: 3,
+    { id: 'intermedia', nombre: 'Intermedia', T: 5, variantes: [4, 5], colores: ['verde', 'amarillo'], pmin: 0.60, cmin: 1.40, porJuego: 2, porMercado: 3,
       resumen: 'Verdes y amarillas con buen respaldo estadístico: más cuota, más riesgo.' },
-    { id: 'sonadora', nombre: 'Soñadora', T: 20, variantes: [7], colores: ['verde', 'amarillo'], pmin: 0.50, cmin: 1.30, porJuego: 2, porMercado: 3,
+    { id: 'sonadora', nombre: 'Soñadora', T: 20, variantes: [7], colores: ['verde', 'amarillo'], pmin: 0.50, cmin: 1.40, porJuego: 2, porMercado: 3,
       resumen: 'Poco probable, pero cada pata tiene respaldo en promedios, minutos y contexto. Para jugar un poco: apostá poco.' }
   ];
 
@@ -25,7 +25,7 @@
       if (g.est && g.est !== 'Probable') return;                         // cualquier estado de lesión salvo Probable queda fuera
       g.pasos.forEach(function (s) {
         var cu = cuotaDe(s);
-        if (cu == null || cu < nivel.cmin) return;                       // sin patas de relleno: ninguna línea que pague menos de 1,30
+        if (cu == null || cu < nivel.cmin) return;                       // sin patas de relleno: ninguna línea que pague menos de la cuota mínima del nivel (1,40)
         if (nivel.colores.indexOf(s.c) < 0 || s.p < nivel.pmin) return;
         out.push({ g: g, s: s, cu: cu, lp: Math.log(s.p), lc: Math.log(cu) });
       });

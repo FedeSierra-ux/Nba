@@ -144,12 +144,17 @@ var NbaUtil = (function () {
   }
   /* Cuota mínima: no se muestran líneas que paguen menos (la misma constante CUOTA_MIN de scripts/actualizar.py). */
   var CUOTA_MIN = 1.30;
+  /* Cuota que se prioriza (0.14): Líneas arranca con «cuota ≥ 1,40», la recomendada / segura / de valor salen de las que pagan al menos esto
+     y las sugeridas, la IA y «armá tu combinada» solo arman con patas ≥ 1,40. Las de 1,30 a 1,39 siguen en los datos (bajando el filtro). */
+  var CUOTA_PREF = 1.40;
   /* Línea recomendada de una escalera, igual que el script: la verde más alta, si no la amarilla más alta, si no la de mayor p. */
   function recLinea(pasos) {
     if (!pasos || !pasos.length) return null;
     var alta = function (a, b) { return b.L > a.L ? b : a; };
-    for (var i = 0; i < 2; i++) {
-      var col = i ? 'amarillo' : 'verde', cand = pasos.filter(function (s) { return s.c === col; });
+    var pref = pasos.filter(function (s) { return s.cu != null && +s.cu >= CUOTA_PREF; });   // se priorizan las cuotas ≥ 1,40
+    var pools = pref.length && pref.length < pasos.length ? [pref, pasos] : [pasos];
+    for (var j = 0; j < pools.length; j++) for (var i = 0; i < 2; i++) {
+      var col = i ? 'amarillo' : 'verde', cand = pools[j].filter(function (s) { return s.c === col; });
       if (cand.length) return cand.reduce(alta).L;
     }
     return pasos.reduce(function (a, b) { return b.p > a.p ? b : a; }).L;
@@ -236,7 +241,7 @@ var NbaUtil = (function () {
      op: {T, n, pmin, colores:[…], porJuego, tipos:[…], excluidos:{id:true}}; grupos: solo partidos que no empezaron.
      → {legs:[{g, s, cu}], nivel} o {error: 'pocas' | 'cuota', jugadores, maxCuota, nivel}. */
   function armarCombinada(grupos, op, Sug) {
-    var nivel = { id: 'propia', nombre: 'A tu medida', T: op.T, colores: op.colores.slice(), pmin: op.pmin, cmin: CUOTA_MIN, porJuego: op.porJuego, porMercado: op.n };
+    var nivel = { id: 'propia', nombre: 'A tu medida', T: op.T, colores: op.colores.slice(), pmin: op.pmin, cmin: esN(op.cuotaMin) ? op.cuotaMin : CUOTA_PREF, porJuego: op.porJuego, porMercado: op.n };
     var gs = grupos.filter(function (g) { return op.tipos.indexOf(tipoMercado(g)) >= 0; });
     var pool = Sug.candidatas(gs, nivel, op.excluidos || {});
     var jug = {}; pool.forEach(function (x) { jug[x.g.id] = 1; });
@@ -401,13 +406,13 @@ var NbaUtil = (function () {
      (su mercado con más subida). op: {minRel, pmin, limite, excluir(g) → true para saltear (partido empezado, etc.)}. */
   function beneficiadosBajas(grupos, op) {
     op = op || {};
-    var minRel = esN(op.minRel) ? op.minRel : BAJA_REL_MIN, pmin = esN(op.pmin) ? op.pmin : BAJA_P_MIN, mejor = new Map();
+    var minRel = esN(op.minRel) ? op.minRel : BAJA_REL_MIN, pmin = esN(op.pmin) ? op.pmin : BAJA_P_MIN, cmin = esN(op.cuotaMin) ? op.cuotaMin : CUOTA_PREF, mejor = new Map();
     (Array.isArray(grupos) ? grupos : []).forEach(function (g) {
       if (!g || g.per || MERC_BAJAS.indexOf(g.m) < 0 || !g.bj || !esN(g.bj.v) || g.bj.v <= 0 || !Array.isArray(g.bj.sin) || !g.bj.sin.length) return;
       if (!esN(g.L) || (g.est && g.est !== 'Probable') || (op.excluir && op.excluir(g))) return;
       var rel = g.bj.v / Math.max(g.L, 1); if (rel < minRel) return;
       var s = lineaBaja(g);
-      if (!s || !esN(s.p) || s.p < pmin || (s.c !== 'verde' && s.c !== 'amarillo') || !esNum(s.cu) || s.cu < CUOTA_MIN) return;
+      if (!s || !esN(s.p) || s.p < pmin || (s.c !== 'verde' && s.c !== 'amarillo') || !esNum(s.cu) || s.cu < cmin) return;
       var prev = mejor.get(g.id);
       if (!prev || rel > prev.rel) mejor.set(g.id, { g: g, s: s, bj: g.bj, rel: rel, sin: g.bj.sin });
     });
@@ -427,6 +432,9 @@ var NbaUtil = (function () {
   var esVentana = function (v) { return VENT_ID.indexOf(v) >= 0; };
   /* Ventana guardada por una versión anterior («r10», «rt») o basura → una de VENTANAS. */
   var leerVentana = function (v) { return esVentana(v) ? v : v === 'rt' ? 't' : 'l10'; };
+  /* Cuotas mínimas que ofrece el filtro de Líneas («Más filtros»). Cualquier otro valor → la prioritaria (1,40). */
+  var CUOTAS_FILTRO = [1.30, 1.40, 1.50, 1.60, 1.80, 2.00];
+  var leerCuotaMin = function (v) { var x = typeof v === 'number' ? v : parseFloat(String(v).replace(',', '.')); return CUOTAS_FILTRO.filter(function (c) { return Math.abs(c - x) < 1e-9; })[0] || CUOTA_PREF; };
   /* El registro de partidos (tg) no viaja en hoy.json: está en data/tg.json y hoy.json marca con htg = true los grupos que lo tienen.
      Se baja una sola vez, la primera vez que hace falta (página del jugador, IA), y queda en memoria; la página lo pide con ?h=<tg_hash de hoy.json>
      (así nunca usa uno de otra corrida y el navegador lo conserva entre corridas livianas). Un hoy.json anterior trae g.tg adentro: sigue sirviendo. */
@@ -789,8 +797,8 @@ var NbaUtil = (function () {
   return { fL: fL, fC: fC, fP: fP, fMonto: fMonto, fmtML: fmtML, leerDecimal: leerDecimal, leerCuota: leerCuota, leerMonto: leerMonto,
     corto: corto, etiquetas: etiquetas, gkey: gkey, cuotaDe: cuotaDe, nuevaPata: nuevaPata, refrescarPata: refrescarPata, recPaso: recPaso, RANGO: RANGO,
     splits: splits, contextoHoy: contextoHoy, tipoMercado: tipoMercado, armarCombinada: armarCombinada,
-    CUOTA_MIN: CUOTA_MIN, recLinea: recLinea, filtrarCuotaMin: filtrarCuotaMin, iniciales: iniciales,
-    VENTANAS: VENTANAS, esVentana: esVentana, leerVentana: leerVentana, filasTg: filasTg, tgDe: tgDe, cargarTg: cargarTg, fijarTg: fijarTg, filasVentana: filasVentana, aciertos: aciertos, aciertosPaso: aciertosPaso,
+    CUOTA_MIN: CUOTA_MIN, CUOTA_PREF: CUOTA_PREF, recLinea: recLinea, filtrarCuotaMin: filtrarCuotaMin, iniciales: iniciales,
+    VENTANAS: VENTANAS, esVentana: esVentana, leerVentana: leerVentana, CUOTAS_FILTRO: CUOTAS_FILTRO, leerCuotaMin: leerCuotaMin, filasTg: filasTg, tgDe: tgDe, cargarTg: cargarTg, fijarTg: fijarTg, filasVentana: filasVentana, aciertos: aciertos, aciertosPaso: aciertosPaso,
     leerLinea: leerLinea, txtMotivoLinea: txtMotivoLinea, aciertoLinea: aciertoLinea, filaLinea: filaLinea, lineasCercanas: lineasCercanas, pasoLineas: pasoLineas, MUESTRA_CHICA: MUESTRA_CHICA,
     ventanaGrafico: ventanaGrafico, nivelAcierto: nivelAcierto, insignias: insignias, INSIGNIA: INSIGNIA, fEdge: fEdge, fEv: fEv,
     VENTAJA_ALTA: VENTAJA_ALTA, historialCompleto: historialCompleto, ventajaAlta: ventajaAlta, partidosPaso: partidosPaso,
@@ -838,7 +846,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
 
   var S = {
     data: null, grupos: [], porClave: new Map(), empezado: new Map(), partido: '', grupo: 'principales', colores: new Set(['verde', 'amarillo']),
-    minP: 0.60, q: '', mercado: '', orden: 'edge', soloCompleto: false, menos: false, ocultarBajas: false,
+    minP: 0.60, cuotaMin: U.CUOTA_PREF, q: '', mercado: '', orden: 'edge', soloCompleto: false, menos: false, ocultarBajas: false,
     mostrar: PAGINA, ticket: [], guardadas: [], stake: 1000, lista: [], pos: new Map(), pintadas: new Set(), notaTicket: '',
     jug: [], expandidos: new Set(), tarjetaTicket: null, cal: null,
     // secciones: vista visible, última vista principal (no «combinada»), scroll por vista y qué falta pintar
@@ -1006,6 +1014,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
   /* Bug de «Atrás» desde otra página: el navegador restaura los controles pero S arranca con los valores por defecto. */
   function leerControles() {
     var fp = $('#f-prob'); if (fp) S.minP = fp.value === 'rec' ? 'rec' : (parseFloat(fp.value) || 0.7);
+    var fcu = $('#f-cuota'); if (fcu) S.cuotaMin = U.leerCuotaMin(fcu.value);
     var fc = $('#f-completo'); if (fc) S.soloCompleto = fc.checked;
     var fm = $('#f-menos'); if (fm) S.menos = fm.checked;
     var fb = $('#f-ocultar-bajas'); if (fb) S.ocultarBajas = fb.checked;
@@ -1123,7 +1132,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
   var BAJAS_PRIMERAS = 6, BAJAS_MAX = 30;
   var TIPO_AJ = { real: 'real', mezcla: 'mezcla', estimado: 'estimado' };
   function calcularBajas() {
-    S.bajas = U.beneficiadosBajas(S.grupos, { limite: BAJAS_MAX, excluir: function (g) { return !!estadoDe(g.gid); } });
+    S.bajas = U.beneficiadosBajas(S.grupos, { limite: BAJAS_MAX, cuotaMin: S.cuotaMin, excluir: function (g) { return !!estadoDe(g.gid); } });
   }
   /* La fila de Líneas, con una nota arriba: quién falta y cuánto sube la proyección. */
   function filaBaja(it) {
@@ -1158,8 +1167,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
   // ----------------------------------------------------------------- selección de la línea que se muestra
   /* Devuelve la línea «más de» a mostrar para el grupo, o null si no hay ninguna que cumpla. */
   function elegirPaso(g) {
-    if (S.minP === 'rec') { var r = U.recPaso(g); return r && S.colores.has(r.c) ? r : null; }   // la recomendada, solo si su color está activo
-    var ok = g.pasos.filter(function (s) { return S.colores.has(s.c) && s.p >= S.minP; });
+    var cumple = function (s) { return s.cu != null && +s.cu >= S.cuotaMin - 1e-9; };   // cuota mínima de «Más filtros» (1,40 de arranque)
+    if (S.minP === 'rec') { var r = U.recPaso(g); return r && cumple(r) && S.colores.has(r.c) ? r : null; }   // la recomendada, solo si su color está activo
+    var ok = g.pasos.filter(function (s) { return S.colores.has(s.c) && s.p >= S.minP && cumple(s); });
     return ok.length ? ok.reduce(function (a, b) { return b.L > a.L ? b : a; }) : null;
   }
 
@@ -1196,9 +1206,10 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     var q = norm(S.q), cuentas = { verde: 0, amarillo: 0, rojo: 0 }, res = [];
     S.grupos.forEach(function (g) {
       if (!grupoPasa(g, q)) return;
-      if (S.minP === 'rec') { var r = U.recPaso(g); if (r && cuentas[r.c] != null) cuentas[r.c]++; }   // cada grupo cuenta una vez, por el color de su recomendada
-      else COLORES.forEach(function (c) {    // grupos con alguna línea de ese color que cumpla la probabilidad mínima
-        if (g.pasos.some(function (s) { return s.c === c && s.p >= S.minP; })) cuentas[c]++;
+      var cumple = function (s) { return s.cu != null && +s.cu >= S.cuotaMin - 1e-9; };
+      if (S.minP === 'rec') { var r = U.recPaso(g); if (r && cumple(r) && cuentas[r.c] != null) cuentas[r.c]++; }   // cada grupo cuenta una vez, por el color de su recomendada
+      else COLORES.forEach(function (c) {    // grupos con alguna línea de ese color que cumpla la probabilidad y la cuota mínimas
+        if (g.pasos.some(function (s) { return s.c === c && s.p >= S.minP && cumple(s); })) cuentas[c]++;
       });
       var s = elegirPaso(g);
       if (s) res.push({ g: g, s: s });
@@ -1216,7 +1227,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     pintarLista();
   }
   function marcarMasFiltros() {
-    var n = (S.mercado ? 1 : 0) + (S.soloCompleto ? 1 : 0) + (S.menos ? 1 : 0) + (S.ocultarBajas ? 1 : 0) + (S.partido ? 1 : 0) + (S.minP !== 0.6 ? 1 : 0);   // partido y probabilidad viven dentro de «Más filtros»
+    var n = (S.mercado ? 1 : 0) + (S.soloCompleto ? 1 : 0) + (S.menos ? 1 : 0) + (S.ocultarBajas ? 1 : 0) + (S.partido ? 1 : 0) + (S.minP !== 0.6 ? 1 : 0) + (S.cuotaMin !== U.CUOTA_PREF ? 1 : 0);   // partido y probabilidad viven dentro de «Más filtros»
     $$('#mas-filtros-n').textContent = n ? '(' + n + (n === 1 ? ' activo)' : ' activos)') : '';
     marcarMisFiltros();
   }
@@ -1370,8 +1381,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
   }
   /* «Limpiar filtros»: vuelve a los valores de arranque (todos los partidos, 60 %, Principales, verde y amarillo, sin búsqueda ni mercado). */
   function limpiarFiltros() {
-    S.partido = ''; S.minP = 0.60; S.grupo = 'principales'; S.colores = new Set(['verde', 'amarillo']); S.q = ''; S.mercado = ''; S.soloCompleto = false; S.ocultarBajas = false; S.scroll.lineas = 0;
-    $$('#f-prob').value = '0.60'; $$('#f-q').value = ''; $$('#f-mercado').value = ''; $$('#f-completo').checked = false; if ($('#f-ocultar-bajas')) $$('#f-ocultar-bajas').checked = false;
+    S.partido = ''; S.minP = 0.60; S.cuotaMin = U.CUOTA_PREF; S.grupo = 'principales'; S.colores = new Set(['verde', 'amarillo']); S.q = ''; S.mercado = ''; S.soloCompleto = false; S.ocultarBajas = false; S.scroll.lineas = 0;
+    $$('#f-prob').value = '0.60'; if ($('#f-cuota')) $$('#f-cuota').value = U.CUOTA_PREF.toFixed(2); $$('#f-q').value = ''; $$('#f-mercado').value = ''; $$('#f-completo').checked = false; if ($('#f-ocultar-bajas')) $$('#f-ocultar-bajas').checked = false;
     document.querySelectorAll('#f-grupo .chip').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.g === 'principales' ? 'true' : 'false'); });
     document.querySelectorAll('#f-color .sem').forEach(function (b) { b.setAttribute('aria-pressed', S.colores.has(b.dataset.c) ? 'true' : 'false'); });
     marcarPartido(); history.replaceState(null, '', hrefVista('lineas'));
@@ -1807,7 +1818,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     if (!libres.length) return aviso('Todos los partidos de hoy ya empezaron: no se puede armar una combinada nueva.');
     var r = U.armarCombinada(libres, { T: op.T, n: op.n, pmin: op.pmin, colores: op.colores, porJuego: op.porJuego, tipos: op.tipos, excluidos: excl }, window.Sugeridas);
     var reglas = 'probabilidad ≥ ' + fP(op.pmin) + ', ' + op.colores.join(' o ') + ', ' + op.tipos.map(function (t) { return TIPO_TXT[t]; }).join(', ') +
-      ', cuota de cada pata ≥ ' + fC(U.CUOTA_MIN) + ' y máximo ' + op.porJuego + ' por partido';
+      ', cuota de cada pata ≥ ' + fC(U.CUOTA_PREF) + ' y máximo ' + op.porJuego + ' por partido';
     var otraVez = otra && Object.keys(PROPIA.excl).length ? ' <button type="button" class="btn" data-propia="reiniciar">Volver a la primera opción</button>' : '';
     if (r.error === 'pocas') {
       return aviso(otra && Object.keys(PROPIA.excl).length ? 'No hay otra opción sin repetir los jugadores de las anteriores (' + esc(reglas) + ').'
@@ -1996,6 +2007,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     });
     var t; $$('#f-q').addEventListener('input', function (e) { clearTimeout(t); var v = e.target.value; t = setTimeout(function () { S.q = v; aplicarFiltros(); }, 120); });
     $$('#f-prob').addEventListener('change', function (e) { S.minP = e.target.value === 'rec' ? 'rec' : parseFloat(e.target.value); aplicarFiltros(); });
+    $$('#f-cuota').addEventListener('change', function (e) { S.cuotaMin = U.leerCuotaMin(e.target.value); calcularBajas(); pintarBajas(); aplicarFiltros(); });
     $$('#f-mercado').addEventListener('change', function (e) { S.mercado = e.target.value; aplicarFiltros(); });
     var ordenar = function (o) {
       S.orden = U.ORDENES.indexOf(o) >= 0 ? o : 'edge'; marcarOrden();

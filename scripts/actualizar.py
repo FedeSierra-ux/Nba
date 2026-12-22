@@ -41,6 +41,7 @@ UA = "NbaSemaforo/1.0 (uso personal; consultas espaciadas)"
 SD_PARTIDO = 12.0        # desvío del margen final de un partido NBA (puntos)
 UMBRAL_BLOWOUT = 14.5    # margen a partir del cual los titulares suelen sentarse
 CUOTA_MIN = 1.30        # no se muestran líneas que paguen menos (pedido del usuario)
+CUOTA_PREF = 1.40       # cuota que se prioriza: la recomendada / segura / de valor salen de las que pagan ≥ CUOTA_PREF (si el grupo no tiene ninguna, de las ≥ CUOTA_MIN)
 P_MAX = 0.96            # techo de probabilidad por línea (lesión en el partido, faltas, minutos de basura)
 P_MAX_MODELO = 0.97
 # modelo de tasas de acierto (tipo props.cash)
@@ -846,10 +847,12 @@ def paso(k, L, cu, filas, principal, com, temporada_completa=True, pi_max=None, 
 
 def mejores(pasos, rec):
     """Mejores líneas del grupo:
-      segura: la de mayor probabilidad entre las que pagan ≥ CUOTA_MIN (a igual probabilidad, la más alta);
+      segura: la de mayor probabilidad entre las que pagan ≥ CUOTA_PREF (o ≥ CUOTA_MIN si ninguna llega; a igual probabilidad, la más alta);
       valor : la de mayor valor esperado (p·cu − 1) entre las de p ≥ 55 % y valor esperado positivo (None si no hay);
       rec   : la recomendada por el semáforo."""
     ok = [s for s in pasos if s.get("cu") and s["cu"] >= CUOTA_MIN]
+    pref = [s for s in ok if s["cu"] >= CUOTA_PREF]
+    ok = pref or ok                              # se priorizan las cuotas ≥ CUOTA_PREF; sin ninguna, las ≥ CUOTA_MIN
     segura = max(ok, key=lambda s: (s["p"], s["L"]))["L"] if ok else None
     cand = [s for s in ok if s["p"] >= .55 and s.get("ev") is not None and s["ev"] > 0]
     valor = max(cand, key=lambda s: (s["ev"], s["p"]))["L"] if cand else None
@@ -897,10 +900,14 @@ def construir_grupo(f, e, ladder, tg=None, cal=None):
     if not pasos or principal is None:
         return None                           # sin líneas válidas, o la principal fue descartada: no hay grupo
     rec = None
-    for color in ("verde", "amarillo"):
-        cand = [s for s in pasos if s["c"] == color]
-        if cand:
-            rec = max(cand, key=lambda s: s["L"])["L"]
+    pref = [s for s in pasos if s["cu"] >= CUOTA_PREF]
+    for pool in (pref, pasos):               # la recomendada prioriza las cuotas ≥ CUOTA_PREF; sin verde ni amarilla ahí, las ≥ CUOTA_MIN
+        for color in ("verde", "amarillo"):
+            cand = [s for s in pool if s["c"] == color]
+            if cand:
+                rec = max(cand, key=lambda s: s["L"])["L"]
+                break
+        if rec is not None:
             break
     if rec is None:
         rec = max(pasos, key=lambda s: s["p"])["L"]
@@ -1409,7 +1416,7 @@ def main():
         "avisos": avisos,
         "modelo": {"sd_partido": SD_PARTIDO, "umbral_blowout": UMBRAL_BLOWOUT, "r0": R0,
                    "acierto": {"vida_media": VIDA_MEDIA, "peso_anterior": PESO_ANTERIOR, "k_prior": K_PRIOR,
-                               "mezcla_empirico": MEZCLA_EMP, "p_max": P_MAX, "cuota_min": CUOTA_MIN},
+                               "mezcla_empirico": MEZCLA_EMP, "p_max": P_MAX, "cuota_min": CUOTA_MIN, "cuota_pref": CUOTA_PREF},
                    # p publicada = calibrar(min(p_max, mezcla·pe + (1 − mezcla)·pp), pi); ver scripts/calibrador.py
                    "calibracion": dict({k: round(v, 4) for k, v in cal.items()}, origen=cal_origen)},
         "temporada": {"actual": f"{anio}-{(anio + 1) % 100:02d}", "inicio": f"{anio}-10-01", "anterior_desde": f"{anio - 1}-10-01"},

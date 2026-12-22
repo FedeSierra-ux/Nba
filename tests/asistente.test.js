@@ -90,7 +90,7 @@ test('buscar_lineas: filtros por defecto, orden, límite y partido empezado', ()
   const nombres = r.lineas.map((l) => l.jugador);
   assert.ok(!nombres.includes('Jugador En Vivo'), 'partido empezado');
   assert.ok(!nombres.includes('Jugador Triples'), 'mercado no principal');
-  assert.ok(r.lineas.every((l) => l.cuota_betano >= 1.3 && l.probabilidad >= 0.55 && l.lado === 'mas'));
+  assert.ok(r.lineas.every((l) => l.cuota_betano >= 1.4 && l.probabilidad >= 0.55 && l.lado === 'mas'));   // 0.14: de arranque, cuota ≥ 1,40
   const ventajas = r.lineas.map((l) => l.ventaja_vs_betano);
   assert.deepStrictEqual(ventajas, ventajas.slice().sort((a, b) => b - a));
   const kw = r.lineas.find((l) => l.jugador === 'Kenrich Williams');
@@ -98,7 +98,8 @@ test('buscar_lineas: filtros por defecto, orden, límite y partido empezado', ()
   assert.deepStrictEqual(kw.por_bajas.sin, ['Alex Caruso']);
   assert.strictEqual(h.ejecutar('buscar_lineas', { limite: 1 }).lineas.length, 1);
   assert.strictEqual(h.ejecutar('buscar_lineas', { solo_no_empezados: false, jugador: 'en vivo' }).lineas.length, 1);
-  assert.strictEqual(h.ejecutar('buscar_lineas', { todas_las_lineas: true, jugador: 'kenrich' }).lineas.length, 2);
+  assert.strictEqual(h.ejecutar('buscar_lineas', { todas_las_lineas: true, jugador: 'kenrich' }).lineas.length, 1);          // la de 1,35 ya no entra de arranque
+  assert.strictEqual(h.ejecutar('buscar_lineas', { todas_las_lineas: true, jugador: 'kenrich', cuota_min: 1.3 }).lineas.length, 2);   // pidiéndolo, sí
   assert.strictEqual(h.ejecutar('buscar_lineas', { mercados: ['fg3m'], jugador: 'triples' }).lineas[0].historial_corto, true);
   assert.ok(h.ejecutar('buscar_lineas', { jugador: 'nadie' }).nota);
   assert.strictEqual(h.ejecutar('buscar_lineas', { jugador: 'schroder' }).total_que_cumplen, 1);   // la búsqueda ignora diéresis y tildes
