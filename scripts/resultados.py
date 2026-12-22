@@ -31,7 +31,8 @@ import argparse, datetime as dt, glob, json, math, os, sys, time, urllib.parse, 
 from zoneinfo import ZoneInfo
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))     # con «python -I» el directorio del script no entra solo
-import calibrador                                                   # noqa: E402
+import calibrador
+import cumple                                                   # noqa: E402
 
 LUDO = "https://ludoprops.com/api/"
 UA = "NbaSemaforo/1.0 (uso personal; consultas espaciadas)"
@@ -42,6 +43,7 @@ COMBOS = {"pra": ("pts", "reb", "ast"), "pr": ("pts", "reb"), "pa": ("pts", "ast
 FINAL = 3                        # estado de partido terminado en LudoProps
 COLORES = ("verde", "amarillo", "rojo")
 NIVELES = ("segura", "intermedia", "sonadora")
+CALIBRADAS_DESDE = "2026-12-21"  # primer día cuyas sugeridas salieron con probabilidades calibradas (versión 0.11)
 TRAMOS = ((0.0, 0.5), (0.5, 0.6), (0.6, 0.7), (0.7, 0.8), (0.8, 0.9), (0.9, 1.0))
 
 GANADA, PERDIDA, ANULADA = "ganada", "perdida", "anulada"
@@ -166,7 +168,9 @@ def calibracion(dias, actualizado=None):
     brier_m = brier_k = 0.0
     n_brier = 0
     filas_cal = []                       # (fecha, pi, p_crudo, y) de la escalera: material de calibrador.py
-    sug = {k: {"apuesta": Apuesta(), "perdidas": 0, "con_anuladas": 0, "suma_p": 0.0, "n_p": 0} for k in NIVELES}
+    filas_sug = []                       # (pi, p_crudo, y) de las líneas con cuota de pata de sugerida: material de cumple.ajuste_sugeridas
+    sug = {k: {"apuesta": Apuesta(), "perdidas": 0, "con_anuladas": 0, "suma_p": 0.0, "n_p": 0,
+               "cal": Apuesta()} for k in NIVELES}
     fechas = []
     for fecha, foto, res in sorted(dias, key=lambda d: d[0]):
         gid_de = {x["id"]: x["gid"] for k in ("escalera", "lineas") for x in foto.get(k) or [] if x.get("gid")}
@@ -196,6 +200,8 @@ def calibracion(dias, actualizado=None):
             esc_tramo[tramo(x["p"])].sumar(x["p"], r)
             if r != ANULADA and x.get("pi") is not None and x.get("pe") is not None and x.get("pp") is not None:
                 filas_cal.append((fecha, x["pi"], calibrador.p_crudo(x["pe"], x["pp"]), 1.0 if r == GANADA else 0.0))
+                if x.get("per") is None and (x.get("cu") or 0) >= cumple.CUOTA_SUG:
+                    filas_sug.append((x["pi"], calibrador.p_crudo(x["pe"], x["pp"]), 1.0 if r == GANADA else 0.0))
         for c in foto.get("sugeridas") or []:
             if c.get("id") not in sug:
                 continue
@@ -207,6 +213,8 @@ def calibracion(dias, actualizado=None):
             alguna = True
             s = sug[c["id"]]
             s["apuesta"].sumar(estado, pago)
+            if fecha >= CALIBRADAS_DESDE:
+                s["cal"].sumar(estado, pago)
             if estado == PERDIDA:
                 s["perdidas"] += 1
             if estado != ANULADA:
@@ -224,8 +232,14 @@ def calibracion(dias, actualizado=None):
         d = s["apuesta"].dict()
         d.update({"perdidas": s["perdidas"], "con_anuladas": s["con_anuladas"],
                   "p_media": _r(s["suma_p"] / s["n_p"]) if s["n_p"] else None,
-                  "tasa": _r(d["ganadas"] / d["n"]) if d["n"] else None})
+                  "tasa": _r(d["ganadas"] / d["n"]) if d["n"] else None,
+                  # solo los días con probabilidades ya calibradas (el récord total mezcla el modelo anterior)
+                  "calibradas": dict(s["cal"].dict(), desde=CALIBRADAS_DESDE)})
         sugeridas[k] = d
+    bloque_cal = bloque_calibrador(filas_cal)
+    vig = {k: bloque_cal[k] for k in ("a", "b", "c")}
+    cand = [(calibrador.calibrar(pc, pi, vig), y) for pi, pc, y in filas_sug]
+    sugeridas["ajuste"] = cumple.ajuste_sugeridas([(p, y) for p, y in cand if p >= cumple.P_SUG])
     return {
         "actualizado": actualizado or dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "dias": fechas,
@@ -241,7 +255,8 @@ def calibracion(dias, actualizado=None):
             "roi": {c: v.dict() for c, v in esc_roi.items()},
         },
         "sugeridas": sugeridas,
-        "calibrador": bloque_calibrador(filas_cal),
+        "calibrador": bloque_cal,
+        "cumple": cumple.bloque(dias, calificar_entrada, GANADA, PERDIDA),
     }
 
 

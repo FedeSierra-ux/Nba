@@ -2,7 +2,46 @@
 
 Página que toma las líneas de jugadores NBA del día, las cruza con spread, riesgo de blowout, back-to-back y lesiones, y les pone un **semáforo de riesgo**. Permite armar combinadas pata por pata viendo la cuota y la probabilidad en vivo.
 
-**Versión 0.14.0**
+**Versión 0.15.0**
+
+## Novedades de la 0.15.0: bajas recientes, «qué se cumple más», líneas con barra y sugeridas más honestas
+
+El objetivo no es ganarle a la casa (sigue sin haber ventaja medible), sino **elegir mejor**: ver qué tipo de líneas se cumplen más, dónde la casa se queda con menos margen y cuándo una baja abre una oportunidad. Todo sale de tu propio historial (35 días, 41.321 líneas principales calificadas) y se actualiza solo con cada corrida completa.
+
+### Lo que dice el historial (al 21/12/2026)
+
+| Situación (línea principal) | «Más de» se cumplió | ROI «más» | ROI «menos» |
+|---|---|---|---|
+| Todas | 48,3 % | −10,0 % | −5,3 % |
+| Equipo completo (ninguna baja reciente) | 47,4 % | −11,6 % | −3,6 % |
+| Falta un titular (baja reciente) | 49,8 % | −6,9 % | −7,9 % |
+| Falta una figura (baja reciente, ≥ 18 pts) | 52,2 % | −2,2 % | −12,0 % |
+
+- **Bajas**: es la señal más fuerte que hay en los datos. Ojo: «falta» se mira en el box score, así que incluye bajas anunciadas después de la foto de cuotas; la diferencia real para quien apuesta es menor. Por eso desde esta versión la foto del historial guarda el aviso que la app mostraba **antes** del partido (`br`), y la tabla «Bajas recientes avisadas antes del partido» va a dar la medida honesta cuando junte días.
+- **Cuota**: cuanto más alta, más margen se queda la casa (1,30 a 1,39: −7,4 %; 1,40 a 2,49: entre −9 % y −11 %; 2,50 a 3,99: −16 %; 4,00 o más: −31 %). Subir líneas en la escalera para «mejorar la cuota» es lo que más cuesta.
+- **«Menos de»** pierde la mitad que «más de» en la línea principal, salvo cuando falta un titular (ahí se da vuelta).
+- **Nada da ganancia esperada positiva con confianza.** Las líneas de un mismo partido se mueven juntas: 2 o 3 puntos de diferencia con pocos días pueden ser azar.
+
+### Pantallas
+
+- **Página del jugador: «Líneas del partido» en un solo cuadro con barra.** Reemplaza a «Líneas cercanas» (una tarjeta por línea, mucho scroll) y a «Probar otra línea» (el campo para escribir una línea ya no está). Una **barra deslizable** (y botones − / +) recorre **todas las líneas desde 20 por debajo hasta 20 por encima de la línea principal de Betano**, tengan cuota o no. Para la línea de la barra se ve, de izquierda a derecha: el **acierto de la temporada, primero y más grande**, después L20, L10 y L5, la tira de los últimos 10 partidos, y (si Betano la publica) cuota, modelo, ventaja, semáforo y «Agregar a la combinada». En la barra, las líneas con cuota van pintadas con su semáforo. Elegir otra línea arriba mueve la barra; la barra recuerda dónde quedó al agregar una pata.
+- **Partidos: «Titulares que son baja reciente»** (arriba de «Líneas que mejoran por las bajas»): por equipo, quién falta (minutos y puntos de promedio, si es figura, si es el primer o segundo partido sin él), el acierto real de esa situación en tu historial y un botón «Ver N compañeros» que abre las líneas de ese partido ya filtradas.
+- **Líneas**: cada fila de un compañero lleva la marca **«Sin Apellido»** (verde si falta una figura) y en «Más filtros» está **«Solo compañeros de un titular que es baja reciente»**. Cuenta como filtro activo; «Limpiar filtros» lo apaga; «Mis filtros» no lo guarda.
+- **Resultados: «Qué se cumple más»**, arriba de todo: tres conclusiones en una línea cada una y siete tablas (más o menos, cuando falta un titular, bajas avisadas antes del partido, tramo de cuota, altura de la línea respecto de la principal, mercado y probabilidad del modelo). Cada fila: líneas, cuánto se cumplió, cuánto esperaba la casa, ROI del «más» y, en la línea principal, ROI del «menos». Va resaltada la fila que menos perdió; con menos de 100 líneas dice «muestra chica».
+- **Sugeridas más honestas**: cada tarjeta muestra la **probabilidad ajustada de la propuesta** por lo que de verdad se cumplieron las líneas que pueden entrar en una sugerida (cuota ≥ 1,40 y probabilidad ≥ 60 %: prometían 63,0 % y se cumplieron 61,9 %, 2.738 líneas). El ajuste solo baja, solo se aplica con 500 líneas o más y se recalcula en cada corrida. El récord separa los días **con probabilidades ya calibradas** (desde el 21/12) del total, que mezcla el modelo anterior: reconstruido con la calibración actual, el desvío de las patas elegidas es de 1 a 3 puntos, no los 17 del récord histórico (58,9 % real contra 76,4 % prometido). La Soñadora dice «muy improbable» (0 de 24).
+
+### Datos
+
+- **`scripts/cumple.py`** (nuevo, solo librería estándar): `Plantel` (minutos y puntos por jugador con los box scores guardados), `bloque()` (las tablas) y `ajuste_sugeridas()`.
+  - **Titular** = ≥ 27 minutos de promedio en sus últimos 10 partidos jugados (mínimo 5). **Figura** = además ≥ 18 puntos. **Baja reciente** = no juega y su equipo jugó como mucho 1 partido sin él (una baja larga ya está en las cuotas y en los promedios).
+- **`hoy.json`**: cada grupo de un compañero trae `br: {q: [{id, j, min, pts, perdidos, fig}]}` y cada partido `bajas_rec: {EQUIPO: [...]}` (las claves no están si no hay bajas). Lo calculan las corridas completas **y las livianas** (cada 30 min) con el estado de lesión de LudoProps + ESPN y `docs/data/resultados/`: una baja nueva aparece marcada en la corrida siguiente. Sin resultados guardados no marca nada.
+- **`historial/<fecha>.json`**: cada línea principal guarda `br` (0 sin aviso, 1 titular, 2 figura).
+- **`calibracion.json`**: bloques nuevos `cumple` (`{dias, desde, hasta, lineas, tablas: [{id, titulo, nota, filas: [{k, n, dias, chica, tasa, casa, roi, roi_menos}]}]}`), `sugeridas.ajuste` (`{n, prometido, real, delta, aplicado}`; `delta` en escala logit, nunca positivo) y `sugeridas.<nivel>.calibradas`.
+- La investigación de otras páginas (Props.cash, Outlier, RotoWire, OddsShopper) y de lo publicado sobre props dejó tres ideas que **no** se hicieron en esta versión: mostrar el margen y el punto de equilibrio de cada línea, mostrar el «menos de» en la lista de Líneas y un panel «con/sin compañero» en la página del jugador. La defensa por posición no tiene ninguna prueba publicada de que prediga props. Comparar cuotas entre casas es lo que más baja el margen, pero Stake no tiene API.
+
+### Pruebas
+
+`tests/test_cumple.py` (18 pruebas), 4 pruebas nuevas en `tests/app.test.js` y los pasos de la barra en `tests/e2e.js` (móvil, 320 px, carga y falla de `tg.json`, escritorio). El e2e se corrió con los datos de ejemplo de 3 partidos hasta el límite de tiempo del entorno (unos 85 pasos): fallan 7 pasos, los mismos que fallan sin este cambio (están pensados para un `hoy.json` real de un día completo); el resto de los pasos de escritorio no se llegó a correr.
 
 ## Novedades de la 0.14.0: se priorizan las cuotas de 1,40 o más
 
@@ -29,7 +68,7 @@ Pedido: las cuotas de 1,28 a 1,35 son bajas; se buscan algo más altas. Betano s
 
 - **Pasale a la IA una captura de tu combinada.** En el chat: botón de clip, Ctrl+V o arrastrar y soltar (PNG, JPG, WebP o GIF, hasta 10 MB). La imagen se reduce en tu navegador (máx. 1568 px), se envía a Anthropic con tu clave y **no se guarda** en la página ni en el historial del chat. La IA solo transcribe lo que ve (herramienta `proponer_patas_leidas`); la app resuelve cada pata contra los datos de hoy (jugador por nombre normalizado, mercado y **línea exacta de la escalera**; si no está, ofrece la más cercana con aviso) y te muestra una tarjeta de confirmación (✓ encontrada, ⚠ línea más cercana o jugador ambiguo, ✕ no se puede seguir: «menos de», jugador que no juega hoy, mercado raro). Los números (línea, cuota, probabilidad) son siempre los del sitio; la cuota de la imagen solo se muestra para comparar. Confirmás y se carga en Mi combinada (con Reemplazar/Sumar/Deshacer). *No está probado contra la API real (sin clave en el entorno de desarrollo); sí con la API simulada.*
 - **Seguimiento en vivo de la combinada** (panel «En vivo», ESPN cada 45 s, sin gastar tokens de la IA): cada pata dice **Cumplida ✓** (ya superó la línea, aunque el partido siga), **No cumplida ✗** (el partido terminó sin llegar), **En juego** o **Anulada**, y la combinada entera **Va verde** (ninguna pata fallada y falta alguna), **Fallada** o **Cumplida**.
-- **Líneas cercanas en la página del jugador** (también si Betano publica una sola línea): 3 líneas por debajo y 3 por encima de la elegida, con la cuota de Betano si existe («Sin cuota» si no), cuántas veces superó cada una en L5 / L10 / L20 / temporada y una tira de sus últimos 10 partidos (✓ superó, ✗ no). Las líneas sin cuota son **solo historial**: no tienen probabilidad del modelo, ventaja ni semáforo y no se pueden agregar a la combinada. **«Probar otra línea»**: escribí cualquier línea (22,5 o 22.5) y ves al instante cuántas veces la superó.
+- *(Reemplazado en la 0.15 por «Líneas del partido» con barra.)* **Líneas cercanas en la página del jugador** (también si Betano publica una sola línea): 3 líneas por debajo y 3 por encima de la elegida, con la cuota de Betano si existe («Sin cuota» si no), cuántas veces superó cada una en L5 / L10 / L20 / temporada y una tira de sus últimos 10 partidos (✓ superó, ✗ no). Las líneas sin cuota son **solo historial**: no tienen probabilidad del modelo, ventaja ni semáforo y no se pueden agregar a la combinada. **«Probar otra línea»**: escribí cualquier línea (22,5 o 22.5) y ves al instante cuántas veces la superó.
 - **Logos de equipos** junto al código (LAL, PHI…) en Partidos, el top 3 del día, Líneas, Mi combinada, Sugeridas, las combinadas de la IA y la página del jugador. Salen del CDN público de la NBA (`cdn.nba.com/logos/nba/<id>/global/D/logo.svg`, variante para fondo oscuro), igual que las fotos; no se guarda nada en el repo. Si un logo no carga, queda solo el código.
 - **«Mis filtros» en Líneas**: dentro de «Más filtros», guardá la combinación actual (probabilidad mínima, semáforo, tipo y mercado, «Solo modelo completo», «Ocultar dudosos y bajas», columna de acierto y orden) con un nombre y volvé a aplicarla con un toque. Hasta 8; renombrables, borrables (con «Deshacer»). No se guardan el partido ni la búsqueda (cambian a diario). Viven en tu navegador (`nba_semaforo_filtros_v1`).
 - **«Tus apuestas con este jugador»** en la página del jugador, armado con Mis apuestas: fecha, mercado y línea, cuota y resultado de cada pata, y un resumen (patas, acierto, «muestra chica» con menos de 10 resueltas). Coincide por id o por nombre normalizado.

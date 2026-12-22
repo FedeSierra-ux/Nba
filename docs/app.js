@@ -420,6 +420,36 @@ var NbaUtil = (function () {
     var out = Array.from(mejor.values()).sort(function (a, b) { return b.rel - a.rel || edge(b) - edge(a) || a.g.id - b.g.id; });
     return op.limite ? out.slice(0, op.limite) : out;
   }
+  // ----------------------------------------------------------------- v0.15: bajas recientes de titulares y ajuste de las sugeridas
+  /* g.br = {q: [{id, j, min, pts, perdidos, fig}]}: titulares del equipo de g que hoy son baja y se perdieron como mucho 1 partido antes
+     (lo marca scripts/actualizar.py con los resultados guardados). → {n, fig, nombres, corto, largo} o null. */
+  var apellido = function (j) { var t = String(j || '').trim().split(/\s+/); if (t.length > 1 && /^(jr\.?|sr\.?|ii|iii|iv|v)$/i.test(t[t.length - 1])) t.pop(); return t.length > 1 ? t.slice(1).join(' ') : t[0] || ''; };
+  function bajaReciente(g) {
+    var q = g && g.br && Array.isArray(g.br.q) ? g.br.q.filter(function (b) { return b && b.j; }) : [];
+    if (!q.length) return null;
+    var fig = q.some(function (b) { return b.fig === true; });
+    return { n: q.length, fig: fig, q: q, nombres: q.map(function (b) { return b.j; }), corto: 'Sin ' + q.map(function (b) { return apellido(b.j); }).join(', '),
+      largo: 'Baja reciente de ' + (q.length === 1 ? (q[0].fig ? 'una figura' : 'un titular') : q.length + ' titulares') + ' de su equipo: ' + q.map(txtBaja).join('; ') + '.' };
+  }
+  function txtBaja(b) {
+    return b.j + ' (' + (esN(b.min) ? Math.round(b.min) + ' min' : 'titular') + (esN(b.pts) ? ', ' + fL(Math.round(b.pts * 10) / 10) + ' pts' : '') +
+      (b.perdidos === 0 ? ', primer partido sin él' : b.perdidos === 1 ? ', segundo partido sin él' : '') + ')';
+  }
+  /* Fila de una tabla de «qué se cumple más» de calibracion.json (cumple.tablas) cuyo nombre empieza con `empieza`. */
+  function filaCumple(cal, idTabla, empieza) {
+    var t = cal && cal.cumple && Array.isArray(cal.cumple.tablas) ? cal.cumple.tablas.find(function (x) { return x && x.id === idTabla; }) : null;
+    return t && Array.isArray(t.filas) ? t.filas.find(function (f) { return f && typeof f.k === 'string' && f.k.indexOf(empieza) === 0; }) || null : null;
+  }
+  /* Probabilidad de una pata corrida `delta` en escala logit (delta ≤ 0: nunca sube). Sirve para la «probabilidad ajustada» de las sugeridas. */
+  function ajustarP(p, delta) {
+    if (!esN(p) || !esN(delta) || delta >= 0 || p <= 0 || p >= 1) return p;
+    return 1 / (1 + Math.exp(-(Math.log(p / (1 - p)) + delta)));
+  }
+  /* cal.sugeridas.ajuste → delta a aplicar (0 si no hay, no alcanza la muestra o no es una baja). */
+  function deltaSugeridas(cal) {
+    var a = cal && cal.sugeridas && cal.sugeridas.ajuste;
+    return a && a.aplicado === true && esN(a.delta) && a.delta < 0 ? Math.max(-1, a.delta) : 0;
+  }
   var fSigno = function (x) { return esNum(x) ? (+x > 0 ? '+' : +x < 0 ? '−' : '') + fL(Math.abs(+x)) : '—'; };
 
   // ----------------------------------------------------------------- v0.7: tasas de acierto por ventana (estilo props.cash)
@@ -809,6 +839,7 @@ var NbaUtil = (function () {
     ESTADOS: ESTADOS, SIN_LESION: SIN_LESION, estadoJugador: estadoJugador, esDudoso: esDudoso, txtEstado: txtEstado,
     escalera: escalera, totales: totales, cuotaTotalPatas: cuotaTotalPatas, calcularCombinada: calcularCombinada, etiquetaFuente: etiquetaFuente,
     avisosCombinada: avisosCombinada, veredictoCombinada: veredictoCombinada, agruparPorJugador: agruparPorJugador,
+    bajaReciente: bajaReciente, txtBaja: txtBaja, filaCumple: filaCumple, ajustarP: ajustarP, deltaSugeridas: deltaSugeridas,
     MUESTRA_LINEAS: MUESTRA_LINEAS, MUESTRA_COMBS: MUESTRA_COMBS, hitReal: hitReal, txtHitReal: txtHitReal, fechaET: fechaET, sumarDias: sumarDias, sigueAbierta: sigueAbierta, firmaApuesta: firmaApuesta,
     FILTROS_MAX: FILTROS_MAX, NOMBRE_FILTRO_MAX: NOMBRE_FILTRO_MAX, nombreFiltro: nombreFiltro, leerCriterios: leerCriterios, mismosCriterios: mismosCriterios, leerFiltrosGuardados: leerFiltrosGuardados,
     serializarFiltros: serializarFiltros, guardarFiltro: guardarFiltro, renombrarFiltro: renombrarFiltro, borrarFiltro: borrarFiltro, restaurarFiltro: restaurarFiltro };
@@ -846,7 +877,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
 
   var S = {
     data: null, grupos: [], porClave: new Map(), empezado: new Map(), partido: '', grupo: 'principales', colores: new Set(['verde', 'amarillo']),
-    minP: 0.60, cuotaMin: U.CUOTA_PREF, q: '', mercado: '', orden: 'edge', soloCompleto: false, menos: false, ocultarBajas: false,
+    minP: 0.60, cuotaMin: U.CUOTA_PREF, q: '', mercado: '', orden: 'edge', soloCompleto: false, menos: false, ocultarBajas: false, soloBajaRec: false,
     mostrar: PAGINA, ticket: [], guardadas: [], stake: 1000, lista: [], pos: new Map(), pintadas: new Set(), notaTicket: '',
     jug: [], expandidos: new Set(), tarjetaTicket: null, cal: null,
     // secciones: vista visible, última vista principal (no «combinada»), scroll por vista y qué falta pintar
@@ -1018,6 +1049,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     var fc = $('#f-completo'); if (fc) S.soloCompleto = fc.checked;
     var fm = $('#f-menos'); if (fm) S.menos = fm.checked;
     var fb = $('#f-ocultar-bajas'); if (fb) S.ocultarBajas = fb.checked;
+    var fbr = $('#f-baja-rec'); if (fbr) S.soloBajaRec = fbr.checked;
     var fo = $('#f-orden'); if (fo && U.ORDENES.indexOf(fo.value) >= 0) S.orden = fo.value;
     var fq = $('#f-q'); if (fq) S.q = fq.value;
     S.acierto = U.leerVentana(leer(CLAVE_ACIERTO, 'l10'));          // «r10»/«rt» de la 0.6 → «l10»/«t»
@@ -1143,11 +1175,40 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     return '<div class="baja-item">' + nota + tarjeta({ g: g, s: it.s }) + '</div>';
   }
   var esNumero = function (x) { return typeof x === 'number' && isFinite(x); };
+  /* Titulares que hoy son baja reciente, por equipo (partidos[].bajas_rec), con el acierto real de esa situación en tu historial. */
+  function pintarBajasRec() {
+    var el = $('#bajas-rec'); if (!el) return false;
+    var items = [];
+    lista(S.data && S.data.partidos).forEach(function (p) {
+      if (estadoDe(p.gid) || !p.bajas_rec || typeof p.bajas_rec !== 'object') return;
+      Object.keys(p.bajas_rec).forEach(function (eq) {
+        var q = lista(p.bajas_rec[eq]).filter(function (b) { return b && b.j; }); if (!q.length) return;
+        var n = S.grupos.filter(function (g) { return g.gid === p.gid && g.eq === eq && U.bajaReciente(g); }).reduce(function (m, g) { m[g.id] = 1; return m; }, {});
+        items.push({ p: p, eq: eq, q: q, fig: q.some(function (b) { return b.fig === true; }), n: Object.keys(n).length });
+      });
+    });
+    el.hidden = !items.length;
+    if (!items.length) { el.innerHTML = ''; return false; }
+    items.sort(function (a, b) { return (b.fig ? 1 : 0) - (a.fig ? 1 : 0) || b.n - a.n; });
+    var sin = U.filaCumple(S.cal, 'bajas', 'Equipo completo'), tit = U.filaCumple(S.cal, 'bajas', 'Falta un titular'), fig = U.filaCumple(S.cal, 'bajas', 'Falta una figura');
+    var ok = function (f) { return f && !f.chica && typeof f.tasa === 'number'; };
+    var real = ok(sin) && ok(tit) ? '<p class="br-real"><b>En tu historial</b>, el «más de» de los compañeros se cumplió <b>' + fP(tit.tasa) + '</b> de las veces cuando faltaba un titular' +
+      (ok(fig) ? ' (<b>' + fP(fig.tasa) + '</b> si era una figura)' : '') + ' contra <b>' + fP(sin.tasa) + '</b> con el equipo completo (' + tit.n.toLocaleString('es-AR') + ' líneas principales). ' +
+      'No alcanza para ganarle a la casa: sirve para elegir mejor. <a href="#/resultados">Ver qué se cumple más ›</a></p>' : '';
+    el.innerHTML = '<h4 class="br-tit">Titulares que son baja reciente</h4>' + real + '<ul class="br-lista">' + items.map(function (it) {
+      return '<li class="br-item' + (it.fig ? ' br-fig' : '') + '"><span class="br-eq">' + U.logoEquipo(it.eq, 18) + esc(it.eq) + '</span>' +
+        '<span class="br-quien">sin ' + it.q.map(function (b) { return '<b>' + esc(b.j) + '</b>' + (b.fig ? ' <span class="tag baja-rec baja-fig">figura</span>' : '') + ' <span class="mut">' + esc(U.txtBaja(b).slice(b.j.length + 1)) + '</span>'; }).join(' y ') + '</span>' +
+        (it.n ? '<a class="btn br-ver" data-br-ver href="#/lineas?partido=' + esc(encodeURIComponent(it.p.gid)) + '">Ver ' + it.n + (it.n === 1 ? ' compañero' : ' compañeros') + '<span class="sr-only"> de ' + esc(it.eq) + '</span></a>' : '') + '</li>';
+    }).join('') + '</ul>';
+    return true;
+  }
   function pintarBajas() {
     var sec = $('#bajas'); if (!sec) return;
     var l = S.bajas || [], n = S.bajasN || BAJAS_PRIMERAS;
-    sec.hidden = !l.length;
-    if (!l.length) return;
+    var hayRec = pintarBajasRec();
+    sec.hidden = !l.length && !hayRec;
+    var tb = sec.querySelector('.tabla-bajas'); if (tb) tb.hidden = !l.length;
+    if (!l.length) { $$('#bajas-mas').hidden = true; $$('#bajas-n').textContent = ''; return; }
     $$('#bajas-lista').innerHTML = l.slice(0, n).map(filaBaja).join('');
     var mas = $$('#bajas-mas');
     mas.hidden = n >= l.length;
@@ -1182,6 +1243,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     }
     if (S.soloCompleto && g.mod !== 'completo') return false;
     if (S.ocultarBajas && U.esDudoso(g)) return false;                 // dudosos y bajas: cualquier estado que no sea Probable
+    if (S.soloBajaRec && !U.bajaReciente(g)) return false;             // solo compañeros de un titular que es baja reciente
     if (q && g._q.indexOf(q) < 0) return false;
     return true;
   }
@@ -1227,7 +1289,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     pintarLista();
   }
   function marcarMasFiltros() {
-    var n = (S.mercado ? 1 : 0) + (S.soloCompleto ? 1 : 0) + (S.menos ? 1 : 0) + (S.ocultarBajas ? 1 : 0) + (S.partido ? 1 : 0) + (S.minP !== 0.6 ? 1 : 0) + (S.cuotaMin !== U.CUOTA_PREF ? 1 : 0);   // partido y probabilidad viven dentro de «Más filtros»
+    var n = (S.mercado ? 1 : 0) + (S.soloCompleto ? 1 : 0) + (S.menos ? 1 : 0) + (S.ocultarBajas ? 1 : 0) + (S.soloBajaRec ? 1 : 0) + (S.partido ? 1 : 0) + (S.minP !== 0.6 ? 1 : 0) + (S.cuotaMin !== U.CUOTA_PREF ? 1 : 0);   // partido y probabilidad viven dentro de «Más filtros»
     $$('#mas-filtros-n').textContent = n ? '(' + n + (n === 1 ? ' activo)' : ' activos)') : '';
     marcarMisFiltros();
   }
@@ -1335,6 +1397,11 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
   /* Una fila: foto, jugador y partido · «Más de X mercado» con la cuota de Betano e insignias · acierto (ventana elegida) ·
      Modelo (color del semáforo) · Ventaja; abajo, los últimos 10 y «+ Agregar». Tocar la fila abre la página del jugador.
      (La escalera completa ya no se despliega en la fila: está en la página del jugador, con gráfico y tabla de todas las líneas.) */
+  /* «Sin Tatum»: a su equipo le falta un titular que es baja reciente (los «más de» de los compañeros se cumplieron más seguido). */
+  function chipBaja(g) {
+    var b = U.bajaReciente(g); if (!b) return '';
+    return '<span class="tag baja-rec' + (b.fig ? ' baja-fig' : '') + '" title="' + esc(b.largo) + '">' + esc(b.corto) + '<span class="sr-only">. ' + esc(b.largo) + '</span></span>';
+  }
   function tarjeta(it) {
     var g = it.g, s = it.s, k = gkey(g), t = legDe(g), est = estadoDe(g.gid), c = color(s.c);
     var activo = !!t && t.L === s.L && t.lado === 'mas', href = hrefJug(g, s.L);
@@ -1344,7 +1411,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
         '<div class="jug-cab" title="' + esc(g.j + ' · ' + g.eq + ' ' + (g.loc ? 'vs' : '@') + ' ' + g.riv) + '"><a class="nombre" href="' + esc(href) + '">' + esc(g.j) + '</a> <span class="mut">' + U.logoEquipo(g.eq, 16) + esc(g.eq) + ' ' + (g.loc ? 'vs' : '@') + ' ' + U.logoEquipo(g.riv, 16) + esc(g.riv) +
           '<span class="jug-min"> · ' + Math.round(g.min || 0) + '\u00a0min</span></span>' + badgeEstado(est) + '</div>' +
         '<div class="apuesta">Más de <b>' + fL(s.L) + '</b> ' + esc(lectura(g)) + (g.per ? ' (' + esc(g.per) + ')' : '') + '<span class="sr-only">. Semáforo ' + c + '.</span></div>' +
-        '<div class="jug-meta"><span class="sr-only">Cuota </span>' + pillCuota(s.cu, true) + chipEstado(g) + tagHistorial(g, s) + tags + '</div>' +
+        '<div class="jug-meta"><span class="sr-only">Cuota </span>' + pillCuota(s.cu, true) + chipEstado(g) + chipBaja(g) + tagHistorial(g, s) + tags + '</div>' +
       '</div>' +
       '<div class="col-ins">' + insignias(g, s.L, ['segura', 'valor']) + '</div>' +
       '<div class="col-barras">' + barras(g, s) + '</div>' +
@@ -1381,8 +1448,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
   }
   /* «Limpiar filtros»: vuelve a los valores de arranque (todos los partidos, 60 %, Principales, verde y amarillo, sin búsqueda ni mercado). */
   function limpiarFiltros() {
-    S.partido = ''; S.minP = 0.60; S.cuotaMin = U.CUOTA_PREF; S.grupo = 'principales'; S.colores = new Set(['verde', 'amarillo']); S.q = ''; S.mercado = ''; S.soloCompleto = false; S.ocultarBajas = false; S.scroll.lineas = 0;
-    $$('#f-prob').value = '0.60'; if ($('#f-cuota')) $$('#f-cuota').value = U.CUOTA_PREF.toFixed(2); $$('#f-q').value = ''; $$('#f-mercado').value = ''; $$('#f-completo').checked = false; if ($('#f-ocultar-bajas')) $$('#f-ocultar-bajas').checked = false;
+    S.partido = ''; S.minP = 0.60; S.cuotaMin = U.CUOTA_PREF; S.grupo = 'principales'; S.colores = new Set(['verde', 'amarillo']); S.q = ''; S.mercado = ''; S.soloCompleto = false; S.ocultarBajas = false; S.soloBajaRec = false; S.scroll.lineas = 0;
+    $$('#f-prob').value = '0.60'; if ($('#f-cuota')) $$('#f-cuota').value = U.CUOTA_PREF.toFixed(2); $$('#f-q').value = ''; $$('#f-mercado').value = ''; $$('#f-completo').checked = false; if ($('#f-ocultar-bajas')) $$('#f-ocultar-bajas').checked = false; if ($('#f-baja-rec')) $$('#f-baja-rec').checked = false;
     document.querySelectorAll('#f-grupo .chip').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.g === 'principales' ? 'true' : 'false'); });
     document.querySelectorAll('#f-color .sem').forEach(function (b) { b.setAttribute('aria-pressed', S.colores.has(b.dataset.c) ? 'true' : 'false'); });
     marcarPartido(); history.replaceState(null, '', hrefVista('lineas'));
@@ -1758,7 +1825,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
   var NOMBRE_NIVEL = { segura: 'Segura', intermedia: 'Intermedia', sonadora: 'Soñadora' };
   function cargarCalibracion() {
     pedirJSON('data/calibracion.json', 10 * 60e3).then(function (d) {
-      S.cal = d && typeof d === 'object' ? d : null; pintarRealSemaforo(); pintarRealSugeridas();
+      S.cal = d && typeof d === 'object' ? d : null; pintarRealSemaforo(); pintarRealSugeridas(); if (S.data) pintarBajas();
     }, function () { /* sin calibración (todavía no existe o sin red): no se muestra nada */ });
   }
   var diasCal = function () { return S.cal ? lista(S.cal.dias).length : 0; };
@@ -1778,13 +1845,26 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     el.hidden = !partes.length;
     el.innerHTML = partes.length ? '<b>Acierto real</b> en ' + diasCal() + ' días (línea principal): ' + partes.join(' · ') + ' <a href="#/resultados">Ver resultados ›</a>' : '';
   }
+  /* Bajo cada sugerida: la probabilidad ajustada por lo que de verdad se cumplieron las líneas de ese tipo, y el récord real del nivel
+     (el total y, aparte, el de los días con probabilidades ya calibradas). */
   function pintarRealSugeridas() {
     if (!S.cal) return;
-    var sg = S.cal.sugeridas || {};
+    var sg = S.cal.sugeridas || {}, aj = sg.ajuste, delta = U.deltaSugeridas(S.cal);
     COMBOS.forEach(function (c) {
       if (!c.card) return;
-      var h = U.hitReal(sg[c.id], U.MUESTRA_COMBS);
-      c.card.ponerReal(h ? '<b>Acierto real de las ' + esc(NOMBRE_NIVEL[c.id] || c.nombre) + '</b>: ' + esc(U.txtHitReal(h).replace('muestra chica', 'muestra chica, todavía no alcanza para un porcentaje')) + '. <a href="#/resultados">Ver resultados ›</a>' : '');
+      var partes = [];
+      if (delta < 0 && window.Correlacion) {
+        var patas = function (d) { return c.legs.map(function (l) { return { id: l.g.id, eq: l.g.eq, gid: l.g.gid, m: l.g.m, lado: 'mas', p: U.ajustarP(l.s.p, d) }; }); };
+        var cruda = window.Correlacion.conjunta(patas(0)).conj, ajustada = window.Correlacion.conjunta(patas(delta)).conj;
+        partes.push('<b>Probabilidad ajustada de la propuesta: ' + fP(ajustada) + '</b> (el modelo dice ' + fP(cruda) + '). Las líneas que pueden entrar en una sugerida prometían ' +
+          fP(aj.prometido) + ' y se cumplieron ' + fP(aj.real) + ' (' + aj.n.toLocaleString('es-AR') + ' líneas).');
+      }
+      var h = U.hitReal(sg[c.id], U.MUESTRA_COMBS), nom = esc(NOMBRE_NIVEL[c.id] || c.nombre);
+      if (h) partes.push('<b>Acierto real de las ' + nom + '</b>: ' + esc(U.txtHitReal(h).replace('muestra chica', 'muestra chica, todavía no alcanza para un porcentaje')) + '.');
+      var cal = sg[c.id] && sg[c.id].calibradas;
+      if (cal && cal.n > 0 && sg[c.id].n > cal.n) partes.push('Con las probabilidades ya calibradas (desde el ' + esc(diaMes(cal.desde)) + '): ' + cal.ganadas + ' de ' + cal.n + '.');
+      if (c.id === 'sonadora') partes.push('<b>Muy improbable</b>: con 7 patas el margen de la casa se cobra 7 veces. Si la jugás, que sea poca plata.');
+      c.card.ponerReal(partes.length ? partes.join(' ') + ' <a href="#/resultados">Ver resultados ›</a>' : '');
     });
   }
 
@@ -2018,6 +2098,11 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     document.querySelectorAll('.cab-tabla [data-orden]').forEach(function (b) { b.addEventListener('click', function () { ordenar(b.dataset.orden); }); });
     $$('#f-completo').addEventListener('change', function (e) { S.soloCompleto = e.target.checked; aplicarFiltros(); });
     $$('#f-ocultar-bajas').addEventListener('change', function (e) { S.ocultarBajas = e.target.checked; aplicarFiltros(); anunciar(S.ocultarBajas ? 'Ocultando jugadores dudosos y bajas.' : 'Mostrando también dudosos y bajas.'); });
+    if ($('#f-baja-rec')) $$('#f-baja-rec').addEventListener('change', function (e) { S.soloBajaRec = e.target.checked; aplicarFiltros(); anunciar(S.soloBajaRec ? 'Solo compañeros de un titular que es baja reciente.' : 'Mostrando todos los jugadores.'); });
+    if ($('#bajas-rec')) $$('#bajas-rec').addEventListener('click', function (e) {
+      if (!e.target.closest || !e.target.closest('[data-br-ver]')) return;
+      S.soloBajaRec = true; S.sucio.filtro = true; if ($('#f-baja-rec')) $$('#f-baja-rec').checked = true;      // el enlace lleva a las líneas de ese partido, ya filtradas
+    });
     $$('#f-menos').addEventListener('change', function (e) {
       S.menos = e.target.checked; marcarMasFiltros();
       if (window.NbaJugador) window.NbaJugador.refrescar();

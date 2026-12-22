@@ -15,7 +15,7 @@ window.__hoy.catch(function () {});</script>
 <link rel="preconnect" href="https://cdn.nba.com">
 <!-- Barlow 500/700 + Barlow Condensed 700 (números grandes): 3 archivos. El 600 se resuelve con el 700 y el 400 no se usa. No bloquea el primer pintado: se aplica cuando llega; sin red, quedan las fuentes del sistema -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700&amp;family=Barlow:wght@500;700&amp;display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="estilos.css?v=0.14.0">
+<link rel="stylesheet" href="estilos.css?v=0.15.0">
 </head>
 <body data-seccion="partidos" data-ticket="vacio">
 <a class="saltar" id="saltar" href="#contenido">Saltar al contenido</a>
@@ -123,9 +123,10 @@ window.__hoy.catch(function () {});</script>
           <h3 id="h-bajas">Líneas que mejoran por las bajas <span class="contador" id="bajas-n"></span></h3>
           <details class="ayuda-det bajas-como">
             <summary>Ver cómo se calcula</summary>
-            <p class="ayuda">Cuando falta un compañero, sube la proyección de otros. Los de más subida, con su mejor línea «más de» (la probabilidad del modelo ya lo incluye). Solo partidos que no empezaron.</p>
+            <p class="ayuda"><b>Titulares que son baja reciente</b>: jugadores de 27 minutos o más de promedio que hoy no juegan y cuyo equipo jugó como mucho un partido sin ellos (después, la baja ya está en las cuotas). Figura: además promedia 18 puntos o más. Cuando falta un compañero, sube la proyección de otros. Los de más subida, con su mejor línea «más de» (la probabilidad del modelo ya lo incluye). Solo partidos que no empezaron.</p>
           </details>
         </div>
+        <div class="bajas-rec" id="bajas-rec" hidden></div>
         <div class="tabla tabla-bajas"><div id="bajas-lista" class="lineas"></div></div>
         <button type="button" class="mas-btn" id="bajas-mas" hidden>Ver más</button>
       </section>
@@ -189,6 +190,7 @@ window.__hoy.catch(function () {});</script>
           <div class="filtros checks">
             <label class="check"><input type="checkbox" id="f-completo" autocomplete="off"> Solo modelo completo</label>
             <label class="check"><input type="checkbox" id="f-ocultar-bajas" autocomplete="off"> Ocultar dudosos y bajas</label>
+            <label class="check"><input type="checkbox" id="f-baja-rec" autocomplete="off"> Solo compañeros de un titular que es baja reciente</label>
             <label class="check"><input type="checkbox" id="f-menos" autocomplete="off"> Mostrar también «menos de» en la página del jugador</label>
           </div>
           <div class="mis-filtros" id="mis-filtros" role="group" aria-labelledby="mf-tit"></div>
@@ -363,19 +365,19 @@ window.__hoy.catch(function () {});</script>
     </div>
   </aside>
 </main>
-<footer class="pie">NBA Semáforo v0.14.0 · <a href="#/metodo">Cómo se calcula</a> · Análisis estadístico, no garantiza resultados. Apostá con responsabilidad.</footer>
+<footer class="pie">NBA Semáforo v0.15.0 · <a href="#/metodo">Cómo se calcula</a> · Análisis estadístico, no garantiza resultados. Apostá con responsabilidad.</footer>
 <div class="sr-only" id="anuncio" aria-live="polite"></div>
-<script src="correlacion.js?v=0.14.0"></script>
-<script src="sugeridas.js?v=0.14.0"></script>
-<script src="calificar.js?v=0.14.0"></script>
-<script src="resultados.js?v=0.14.0"></script>
-<script src="apuestas.js?v=0.14.0"></script>
-<script src="vivo.js?v=0.14.0"></script>
-<script src="jugador.js?v=0.14.0"></script>
-<script src="tarjeta.js?v=0.14.0"></script>
-<script src="asistente.js?v=0.14.0"></script>
-<script src="pantallas.js?v=0.14.0"></script>
-<script src="filtros.js?v=0.14.0"></script>
-<script src="app.js?v=0.14.0"></script>
+<script src="correlacion.js?v=0.15.0"></script>
+<script src="sugeridas.js?v=0.15.0"></script>
+<script src="calificar.js?v=0.15.0"></script>
+<script src="resultados.js?v=0.15.0"></script>
+<script src="apuestas.js?v=0.15.0"></script>
+<script src="vivo.js?v=0.15.0"></script>
+<script src="jugador.js?v=0.15.0"></script>
+<script src="tarjeta.js?v=0.15.0"></script>
+<script src="asistente.js?v=0.15.0"></script>
+<script src="pantallas.js?v=0.15.0"></script>
+<script src="filtros.js?v=0.15.0"></script>
+<script src="app.js?v=0.15.0"></script>
 </body>
 </html>

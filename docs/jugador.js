@@ -191,7 +191,7 @@
     var sc2 = $('#jugador .graf-scroll');
     if (sc2) sc2.scrollLeft = conservar && !alFinal ? izq : sc2.scrollWidth;   // lo más reciente a la vista
     var tx2 = $('#jugador .jtabla-x'); if (tx2 && conservar) tx2.scrollLeft = txIzq;
-    insertarLineasCercanas(cont, g, s);                      // «Líneas cercanas» y «Probar otra línea», debajo de la línea elegida
+    insertarLineasCercanas(cont, g, s);                      // «Líneas del partido» con barra deslizable, debajo de la línea elegida
     if (foco) { var el = cont.querySelector('[data-f="' + CSS.escape(foco) + '"]'); if (el) A.enfocar(el); }
   }
 
@@ -421,17 +421,19 @@
         'Solo cuenta lo que registraste en este navegador. <a href="#/apuestas">Ver Mis apuestas ›</a></p></div></section>';
   }
 
-  // ------------------------------------------------------------------ líneas cercanas y «probar otra línea» (v0.12)
-  /* Cuántas veces superó cada línea cercana (3 por debajo y 3 por encima de la elegida), tenga o no cuota de Betano, y una tira con los últimos 10
-     partidos (✓ superó · ✗ no superó). Las cuentas salen de NbaUtil.lineasCercanas / filaLinea (puras, con prueba en Node). Sin cuota no hay
-     probabilidad del modelo ni ventaja ni semáforo: esas líneas muestran solo historial y no se pueden agregar a la combinada.
-     LC guarda lo que se escribió en «Probar otra línea» (se conserva al repintar; se borra al cambiar de jugador o mercado). */
-  var LC = { clave: '', txt: '', L: null, msg: '', err: false };
+  // ------------------------------------------------------------------ líneas del partido con barra (v0.15; antes «líneas cercanas», v0.12)
+  /* Un solo cuadro con una barra deslizable: recorre todas las líneas desde 20 por debajo hasta 20 por encima de la línea principal del partido
+     (tengan o no cuota de Betano) y muestra, para la línea elegida con la barra, cuántas veces la superó: primero y más grande la temporada, después
+     L20, L10 y L5, y la tira de los últimos 10 partidos. Las cuentas salen de NbaUtil.lineasCercanas / filaLinea (puras, con prueba en Node).
+     Sin cuota no hay probabilidad del modelo ni ventaja ni semáforo: esas líneas muestran solo historial y no se pueden agregar a la combinada.
+     LC recuerda la línea de la barra al repintar; vuelve a la elegida arriba cuando esa cambia, y se borra al cambiar de jugador o mercado. */
+  var LC_RANGO = 20, LC_ORDEN = ['t', 'l20', 'l10', 'l5'];
+  var LC = { clave: '', L: null, sel: null, res: null };
   /* Registro para las cuentas: el de tg.json si ya llegó; si no (cargando, falló o el mercado no lo trae), vale lo que haya (últimos 10). */
   var registroLC = function (g) { return estadoTg(g) === 'listo' && conTg(g) ? tgDe(g) : null; };
   function celdaLC(v, x, f) {
     var nota = x.sin ? '' : x.chica ? 'muestra chica' : x.corta ? 'solo ' + x.n + ' PJ' : '';
-    return '<li class="lc-hit hit-' + U.nivelAcierto(x.p) + '"><span class="lc-hit-v">' + v.corto + '</span><b>' + (x.p == null ? '—' : A.fP(x.p)) + '</b>' +
+    return '<li class="lc-hit lc-hit-' + v.id + ' hit-' + U.nivelAcierto(x.p) + '"><span class="lc-hit-v">' + (v.id === 't' ? 'Temporada' : v.corto) + '</span><b>' + (x.p == null ? '—' : A.fP(x.p)) + '</b>' +
       '<small>' + (x.n ? x.k + '/' + x.n : x.sin && f.fuente !== 'registro' ? 'sin dato' : 'sin PJ') + '</small>' + (nota ? '<em class="lc-hit-n">' + nota + '</em>' : '') +
       '<span class="sr-only"> ' + v.largo + (x.sin ? ': sin datos' : x.delScript ? ' (dato publicado, sin detalle por partido)' : '') + (nota ? ', ' + nota : '') + '</span></li>';
   }
@@ -446,59 +448,75 @@
         '<span class="lc-p-v" aria-hidden="true">' + A.fL(x.v) + '</span><span class="sr-only">' + A.esc(txt) + '</span></li>';
     }).join('') + '</ol>';
   }
-  /* Una línea: «Más de 22,5», cuota (o «Sin cuota»), modelo (solo con cuota), acierto en L5 / L10 / L20 / Temp, tira de los últimos 10 y el botón de agregar. */
-  function filaLC(g, f, prueba) {
+  /* Cabecera de la línea de la barra: «Más de 22,5», marcas y cuota (o «Sin cuota»). */
+  function cabLC(f) {
+    var s = f.paso;
+    return '<p class="lc-l">Más de <b>' + A.fL(f.L) + '</b></p>' + (f.principal ? '<span class="ins ins-casa">Betano</span>' : '') +
+      (f.L === E.L ? '<span class="ins lc-ins-sel">Elegida</span>' : '') + (s ? A.pillCuota(s.cu, false) : '<span class="lc-nocuota">Sin cuota</span>');
+  }
+  /* Detalle de la línea de la barra: acierto (temporada primero y destacada, después L20, L10 y L5), tira de los últimos 10, modelo y botón de agregar. */
+  function detLC(g, f) {
     var t = A.legDe(g), activo = !!t && t.lado === 'mas' && t.L === f.L, bloq = !!A.estadoDe(g.gid) && !activo, s = f.paso, c = s ? A.color(s.c) : '';
-    var etiquetas = (f.principal ? '<span class="ins ins-casa">Betano</span>' : '') + (prueba ? '<span class="ins lc-ins-prueba">Probada</span>' : f.L === E.L ? '<span class="ins lc-ins-sel">Elegida</span>' : '');
     var mod = s ? '<p class="lc-mod">Modelo <b>' + A.fP(s.p) + '</b> · ventaja <b class="' + A.claseSigno(s.edge) + '">' + U.fEdge(s.edge) + '</b> <span class="sem-txt"><span class="dot ' + c + '" aria-hidden="true"></span>' + c + '</span></p>'
       : '<p class="lc-mod lc-solo"><b>Solo historial</b> · no se puede apostar: Betano no la publica.</p>';
     var acc = !s ? ''
-      : '<button type="button" class="btn lc-add' + (activo ? ' en-ticket' : '') + '" data-l="' + f.L + '" data-f="lc-add-' + (prueba ? 'p-' : '') + f.L + '" aria-pressed="' + activo + '"' + (bloq ? ' disabled' : '') + '>' +
-        (activo ? '✓ En tu combinada' : bloq ? 'Partido empezado' : '+ Agregar a la combinada') + '<span class="sr-only"> más de ' + A.fL(f.L) + '</span></button>';
-    return '<li class="lc-fila' + (!prueba && f.L === E.L ? ' lc-elegida' : '') + (s ? ' c-' + c : ' lc-sin') + (prueba ? ' lc-fila-prueba' : '') + '" data-lc-l="' + f.L + '">' +
-      '<div class="lc-cab"><p class="lc-l">Más de <b>' + A.fL(f.L) + '</b></p>' + etiquetas +
-        (s ? A.pillCuota(s.cu, false) : '<span class="lc-nocuota">Sin cuota</span>') + '</div>' + mod +
-      '<ul class="lc-hits" aria-label="Acierto de más de ' + A.fL(f.L) + '">' + U.VENTANAS.filter(function (v) { return f.tasas[v.id]; }).map(function (v) { return celdaLC(v, f.tasas[v.id], f); }).join('') + '</ul>' +
-      tiraLC(g, f) + (acc ? '<div class="lc-acc">' + acc + '</div>' : '') + '</li>';
+      : '<div class="lc-acc"><button type="button" class="btn lc-add' + (activo ? ' en-ticket' : '') + '" data-l="' + f.L + '" data-f="lc-add" aria-pressed="' + activo + '"' + (bloq ? ' disabled' : '') + '>' +
+        (activo ? '✓ En tu combinada' : bloq ? 'Partido empezado' : '+ Agregar a la combinada') + '<span class="sr-only"> más de ' + A.fL(f.L) + '</span></button></div>';
+    var vs = LC_ORDEN.map(function (id) { return U.VENTANAS.find(function (v) { return v.id === id; }); }).filter(function (v) { return v && f.tasas[v.id]; });
+    return '<ul class="lc-hits" aria-label="Acierto de más de ' + A.fL(f.L) + '">' + vs.map(function (v) { return celdaLC(v, f.tasas[v.id], f); }).join('') + '</ul>' +
+      tiraLC(g, f) + mod + acc;
   }
+  /* Pista de la barra: cada línea con cuota de Betano se pinta con su semáforo; las demás (solo historial), apagadas. */
+  function pistaLC(filas) {
+    var n = filas.length; if (n < 2) return 'var(--panel3)';
+    return 'linear-gradient(to right, ' + filas.map(function (f, j) {
+      var a = j === 0 ? 0 : (j - 0.5) / (n - 1) * 100, b = j === n - 1 ? 100 : (j + 0.5) / (n - 1) * 100;
+      return (f.paso ? 'color-mix(in srgb, var(--' + A.color(f.paso.c) + ') 75%, var(--panel3))' : 'var(--panel3)') + ' ' + a.toFixed(2) + '% ' + b.toFixed(2) + '%';
+    }).join(', ') + ')';
+  }
+  var txtValorLC = function (f) { return 'Más de ' + A.fL(f.L) + (f.cuota != null ? ', cuota ' + A.fC(f.cuota) : ', sin cuota'); };
+  var indiceLC = function (filas, L) {
+    var m = 0; filas.forEach(function (f, i) { if (Math.abs(f.L - L) < Math.abs(filas[m].L - L)) m = i; }); return m;
+  };
   /* Avisos de honestidad sobre la muestra, según de dónde salen los partidos. */
   function avisosLC(res, error) {
     var out = [];
     if (res.fuente === 'ninguna') out.push('Este mercado no trae partidos anteriores: no hay historial para estas líneas.');
     else if (res.fuente === 'ult') out.push(error ? 'Sin el historial completo, las cuentas usan solo los últimos 10 partidos.' :
-      'Este mercado solo guarda los últimos 10 partidos: L20 y Temp. aparecen solo en las líneas con cuota (con lo que publica el script).');
-    else if (res.partidos < 20) out.push('El registro tiene solo ' + res.partidos + ' partidos: L20 y Temp. cubren menos de lo que dicen.');
+      'Este mercado solo guarda los últimos 10 partidos: L20 y Temporada aparecen solo en las líneas con cuota (con lo que publica el script).');
+    else if (res.partidos < 20) out.push('El registro tiene solo ' + res.partidos + ' partidos: L20 y Temporada cubren menos de lo que dicen.');
     if (res.fuente !== 'ninguna' && res.chica) out.push('Muestra chica (' + res.partidos + (res.partidos === 1 ? ' partido' : ' partidos') + '): el porcentaje cambia mucho por azar.');
     return out.map(function (t) { return '<p class="lc-aviso">' + A.esc(t) + '</p>'; }).join('');
   }
-  function pruebaHtmlLC(g) {
-    if (LC.L == null) return '';
-    var f = U.filaLinea(g, registroLC(g), LC.L);
-    return f ? '<ul class="lc-lista lc-lista-prueba">' + filaLC(g, f, true) + '</ul>' : '';
-  }
   function lineasCercanasHtml(g, s) {
-    if (LC.clave !== U.gkey(g)) LC = { clave: U.gkey(g), txt: '', L: null, msg: '', err: false };
-    var est = estadoTg(g), cab = '<div class="jsec-cab"><h3 id="h-j-lc">Líneas cercanas</h3><span class="mut">alrededor de más de ' + A.fL(s.L) + '</span></div>';
+    if (LC.clave !== U.gkey(g)) LC = { clave: U.gkey(g), L: null, sel: null, res: null };
+    if (LC.sel !== s.L) { LC.sel = s.L; LC.L = s.L; }                       // se eligió otra línea arriba: la barra la sigue
+    var est = estadoTg(g), cab = '<div class="jsec-cab"><h3 id="h-j-lc">Líneas del partido</h3><span class="mut">deslizá la barra para cambiar la línea</span></div>';
     var abre = '<section class="jsec jsec-lc" aria-labelledby="h-j-lc" id="j-lc">' + cab;
-    if (est === 'carga') return abre + '<div aria-busy="true"><span class="sr-only">Cargando las líneas cercanas…</span><div class="skel-card" aria-hidden="true"><i class="skel w30"></i><i class="skel w70 alto"></i></div></div></section>';
-    var res = U.lineasCercanas(g, registroLC(g), { L: s.L });
+    if (est === 'carga') return abre + '<div aria-busy="true"><span class="sr-only">Cargando las líneas…</span><div class="skel-card" aria-hidden="true"><i class="skel w30"></i><i class="skel w70 alto"></i></div></div></section>';
+    var centro = U.leerLinea(g.L).ok ? g.L : s.L, n = Math.round(LC_RANGO / U.pasoLineas(g));
+    var res = U.lineasCercanas(g, registroLC(g), { L: centro, abajo: n, arriba: n });
     if (!res || !res.filas.length) return '';
-    var error = est === 'error', iguales = res.filas.some(function (f) { return f.hayIguales; });
+    LC.res = res;
+    var filas = res.filas, i = indiceLC(filas, LC.L), f = filas[i], error = est === 'error', sc = f.paso ? A.color(f.paso.c) : '';
     var aviso = error ? '<div class="lc-aviso lc-aviso-error">No pude cargar el historial partido a partido (' + A.esc(E.tgError || 'el archivo no trae a este jugador') + '). ' +
       '<button type="button" class="btn" data-f="tg-reintentar" data-tg-reintentar>Reintentar</button></div>' : '';
+    var conCuota = filas.filter(function (x) { return x.paso; }).length;
     return abre + aviso +
-      '<p class="nota lc-ayuda">Cuántas veces superó cada línea, tenga cuota o no. <b>Solo historial: sin cuota no hay probabilidad del modelo</b> (ni ventaja: salen de la cuota de Betano). ' +
-        'Una línea sin cuota no se puede agregar a la combinada: Betano no la publica o paga menos de ' + A.esc(A.fC(U.CUOTA_MIN)) + ', que esta app no muestra.</p>' +
+      '<div class="lc-panel' + (f.paso ? ' c-' + sc : ' lc-sin') + '" id="lc-panel">' +
+        '<div class="lc-cab" id="lc-cab">' + cabLC(f) + '</div>' +
+        '<div class="lc-mando">' +
+          '<button type="button" class="cx-b lc-paso" data-lc-paso="-1" data-f="lc-menos" aria-label="Bajar la línea"' + (i <= 0 ? ' disabled' : '') + '>−</button>' +
+          '<input type="range" class="cx-barra lc-barra" id="lc-barra" data-f="lc-barra" min="0" max="' + (filas.length - 1) + '" step="1" value="' + i + '" style="--pista:' + pistaLC(filas) + '"' +
+            ' aria-label="Línea" aria-valuetext="' + A.esc(txtValorLC(f)) + '"' + (filas.length < 2 ? ' disabled' : '') + '>' +
+          '<button type="button" class="cx-b lc-paso" data-lc-paso="1" data-f="lc-mas" aria-label="Subir la línea"' + (i >= filas.length - 1 ? ' disabled' : '') + '>+</button>' +
+        '</div>' +
+        '<p class="lc-pie"><span>' + A.fL(filas[0].L) + '</span><span class="lc-pie-c">' + (conCuota ? 'En color: las ' + conCuota + ' con cuota de Betano' : 'Ninguna con cuota de Betano') + '</span><span>' + A.fL(filas[filas.length - 1].L) + '</span></p>' +
+        '<div class="lc-det" id="lc-det" aria-live="polite">' + detLC(g, f) + '</div>' +
+      '</div>' +
       avisosLC(res, error) +
-      '<ul class="lc-lista">' + res.filas.map(function (f) { return filaLC(g, f, false); }).join('') + '</ul>' +
-      '<p class="lc-ley"><span aria-hidden="true">✓</span> superó la línea · <span aria-hidden="true">✗</span> no la superó' + (iguales ? ' · <span aria-hidden="true">=</span> igualó (con línea entera la apuesta se anula)' : '') +
-        ' · de izquierda a derecha, del partido más viejo al más nuevo.</p>' +
-      '<form class="lc-probar" data-lc-form novalidate><label for="lc-in" class="lc-probar-l">Probar otra línea</label>' +
-        '<div class="lc-probar-ctl"><input id="lc-in" type="text" inputmode="decimal" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="8" placeholder="Ej.: 22,5" data-f="lc-in" value="' + A.esc(LC.txt) + '"' +
-          (LC.err ? ' aria-invalid="true"' : '') + ' aria-describedby="lc-in-ayuda lc-msg"><button type="submit" class="btn primario" data-f="lc-ver">Ver</button></div>' +
-        '<p id="lc-in-ayuda" class="nota">Escribí cualquier línea (22,5 o 22.5) y mirá cuántas veces la superó, sin cuota. Enter para ver.</p>' +
-        '<p id="lc-msg" class="lc-msg' + (LC.err ? ' lc-msg-err' : '') + '" role="status" aria-live="polite">' + A.esc(LC.msg) + '</p>' +
-        '<div id="lc-prueba">' + pruebaHtmlLC(g) + '</div></form></section>';
+      '<p class="lc-ley"><span aria-hidden="true">✓</span> superó la línea · <span aria-hidden="true">✗</span> no la superó · <span aria-hidden="true">=</span> igualó (con línea entera la apuesta se anula)' +
+        ' · de izquierda a derecha, del partido más viejo al más nuevo. Sin cuota es solo historial: no hay probabilidad del modelo y no se puede agregar a la combinada.</p></section>';
   }
   function insertarLineasCercanas(cont, g, s) {
     var html = lineasCercanasHtml(g, s); if (!html) return;
@@ -506,27 +524,22 @@
     var nodo = tmp.firstChild, sel = cont.querySelector('.jsel');
     if (sel) sel.after(nodo); else cont.insertBefore(nodo, cont.firstChild);
   }
-  /* Lee el campo. conMensaje: se aplicó con Enter o «Ver» (se anuncia y se marca el error); si no, se actualiza el resultado sin ruido. */
-  function aplicarLC(conMensaje) {
-    var inp = $('#lc-in'), g = E.g; if (!inp || !g) return;
-    LC.txt = inp.value;
-    var r = U.leerLinea(LC.txt), msg = $('#lc-msg'), cont = $('#lc-prueba');
-    if (r.ok) {
-      LC.L = r.L; LC.err = false;
-      var f = U.filaLinea(g, registroLC(g), r.L);
-      LC.msg = conMensaje && f ? 'Más de ' + A.fL(f.L) + ': superó ' + f.superoUlt.k + ' de ' + f.superoUlt.n + ' en los últimos ' + f.superoUlt.n + ' partidos' +
-        (f.tasas.t.n ? ' y ' + f.tasas.t.k + ' de ' + f.tasas.t.n + ' en la temporada' : '') + '. ' + (f.cuota == null ? 'Sin cuota: solo historial.' : 'Cuota ' + A.fC(f.cuota) + '.') : '';
-    } else if (conMensaje) {
-      LC.L = null; LC.err = true; LC.msg = U.txtMotivoLinea(r.motivo);
-    } else { LC.err = false; LC.msg = ''; if (r.motivo === 'vacia') LC.L = null; }
-    inp.setAttribute('aria-invalid', LC.err ? 'true' : 'false');
-    if (msg) { msg.textContent = LC.msg; msg.classList.toggle('lc-msg-err', LC.err); }
-    if (cont) cont.innerHTML = pruebaHtmlLC(g);
+  /* La barra se movió al lugar i: se repinta solo la cabecera y el detalle (la barra no se toca, así no se corta el arrastre). */
+  function moverLC(i) {
+    var g = E.g, res = LC.res, barra = $('#lc-barra'), panel = $('#lc-panel'); if (!g || !res || !barra || !panel) return;
+    i = Math.max(0, Math.min(res.filas.length - 1, i));
+    var f = res.filas[i]; LC.L = f.L;
+    if (+barra.value !== i) barra.value = i;
+    barra.setAttribute('aria-valuetext', txtValorLC(f));
+    panel.className = 'lc-panel' + (f.paso ? ' c-' + A.color(f.paso.c) : ' lc-sin');
+    $('#lc-cab').innerHTML = cabLC(f); $('#lc-det').innerHTML = detLC(g, f);
+    var bs = panel.querySelectorAll('.lc-paso'); if (bs[0]) bs[0].disabled = i <= 0; if (bs[1]) bs[1].disabled = i >= res.filas.length - 1;
   }
   function initLineasCercanas(c) {
-    c.addEventListener('submit', function (e) { if (e.target.closest && e.target.closest('[data-lc-form]')) { e.preventDefault(); aplicarLC(true); } });
-    c.addEventListener('input', function (e) { if (e.target.id === 'lc-in') aplicarLC(false); });
+    c.addEventListener('input', function (e) { if (e.target.id === 'lc-barra') moverLC(+e.target.value); });
     c.addEventListener('click', function (e) {
+      var p = e.target.closest && e.target.closest('.lc-paso');
+      if (p) { var barra = $('#lc-barra'); if (barra && !p.disabled) moverLC(+barra.value + (+p.dataset.lcPaso)); return; }
       var b = e.target.closest && e.target.closest('.lc-add'); if (!b || !E.g) return;
       if (!b.disabled) A.alternar(E.g, +b.dataset.l, 'mas');
     });

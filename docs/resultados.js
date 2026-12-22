@@ -65,6 +65,8 @@
       (cal.actualizado ? ' · actualizado ' + A.esc(A.hace(cal.actualizado)) : '') + '</p>' +
       (poca ? '<p class="res-honesto" role="note"><b>Muestra chica.</b> Con ' + cuenta(dias.length, 'día', 'días') + ' los porcentajes cambian mucho de un día a otro: sirven para ir mirando, no para sacar conclusiones. Hacen falta varias semanas.</p>' : '');
     var conj = E.conjunto === 'escalera' ? cal.escalera || {} : cal.lineas || {};
+    html += seccionCumple(cal.cumple);
+    html += '<h3 class="res-sub" id="h-res-cal">Semáforo y calibración</h3>';
     html += '<div class="seg" role="group" aria-label="Qué líneas medir">' +
       '<button type="button" class="chip" data-conjunto="lineas" aria-pressed="' + (E.conjunto === 'lineas') + '">Líneas principales</button>' +
       '<button type="button" class="chip" data-conjunto="escalera" aria-pressed="' + (E.conjunto === 'escalera') + '">Toda la escalera</button></div>';
@@ -191,6 +193,57 @@
       '<p class="nota">Si se hubiera apostado 1 unidad a cada línea «más de» de ese color a la cuota de Betano. Las anuladas no cuentan. Un ROI positivo con pocos días suele ser suerte.</p></section>';
   }
 
+  // ------------------------------------------------------------------ qué se cumple más (calibracion.json → cumple, v0.15)
+  /* Tablas de scripts/cumple.py: cuánto se cumplieron las líneas según el lado, las bajas, la cuota, la altura de la línea, el mercado y la
+     probabilidad del modelo. «Se cumplió» = acierto real; «Casa» = lo que implicaba la cuota sin margen; ROI = apostar 1 unidad a cada una. */
+  function tablaCumple(t) {
+    var filas = A.lista(t.filas).filter(function (f) { return f && typeof f.k === 'string' && esNum(f.n); });
+    if (!filas.length) return '';
+    var conMenos = filas.some(function (f) { return esNum(f.roi_menos); }), conCasa = filas.some(function (f) { return esNum(f.casa); });
+    var mejor = filas.filter(function (f) { return !f.chica && esNum(f.roi); }).reduce(function (m, f) { return !m || f.roi > m.roi ? f : m; }, null);
+    var cls = function (x) { return esNum(x) ? (x >= 0 ? 'pos' : 'neg') : ''; };
+    var cuerpo = filas.map(function (f) {
+      var dif = esNum(f.tasa) && esNum(f.casa) ? (f.tasa - f.casa) * 100 : null;
+      return '<tr class="' + (f.chica ? 'chica' : '') + (mejor === f && filas.length > 1 ? ' cum-mejor' : '') + '"><th scope="row">' + A.esc(f.k) + '<small class="sub">' + mi(f.n) + ' líneas' + (f.chica ? ' · muestra chica' : '') + '</small></th>' +
+        '<td><b>' + A.fP(f.tasa) + '</b><span class="cum-barra" aria-hidden="true"><i style="width:' + Math.round(Math.max(0, Math.min(1, f.tasa || 0)) * 100) + '%"></i></span></td>' +
+        (conCasa ? '<td>' + (esNum(f.casa) ? A.fP(f.casa) + (dif != null ? '<small class="sub ' + (dif >= 0 ? 'pos' : 'neg') + '">' + signo(dif, function (v) { return v.toLocaleString('es-AR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }); }) + ' pts</small>' : '') : '—') + '</td>' : '') +
+        '<td class="' + cls(f.roi) + '"><b>' + pct(f.roi) + '</b></td>' +
+        (conMenos ? '<td class="' + cls(f.roi_menos) + '">' + (esNum(f.roi_menos) ? '<b>' + pct(f.roi_menos) + '</b>' : '—') + '</td>' : '') + '</tr>';
+    }).join('');
+    return '<section class="res-card cum-card" aria-labelledby="h-cum-' + A.esc(t.id) + '"><h3 id="h-cum-' + A.esc(t.id) + '">' + A.esc(t.titulo) + '</h3>' +
+      '<div class="tabla-x"><table class="res-tabla cum-tabla"><thead><tr><th scope="col">Situación</th><th scope="col">Se cumplió</th>' +
+        (conCasa ? '<th scope="col"><abbr title="Lo que implicaba la cuota de Betano, sin su margen">Casa</abbr></th>' : '') +
+        '<th scope="col">' + (conMenos ? 'ROI más' : 'ROI') + '</th>' + (conMenos ? '<th scope="col">ROI menos</th>' : '') + '</tr></thead><tbody>' + cuerpo + '</tbody></table></div>' +
+      (t.nota ? '<p class="nota">' + A.esc(t.nota) + '</p>' : '') + '</section>';
+  }
+  function seccionCumple(cu) {
+    var tablas = A.lista(cu && cu.tablas).filter(function (t) { return t && t.id && A.lista(t.filas).length; });
+    if (!tablas.length) return '';
+    var fila = function (id, empieza) { var t = tablas.find(function (x) { return x.id === id; }); return t ? A.lista(t.filas).find(function (f) { return f && String(f.k).indexOf(empieza) === 0 && !f.chica; }) || null : null; };
+    var puntos = [], mas = fila('lado', 'Más'), menos = fila('lado', 'Menos'), sin = fila('bajas', 'Equipo completo'), tit = fila('bajas', 'Falta un titular'), fig = fila('bajas', 'Falta una figura');
+    if (tit && sin) puntos.push('<b>Bajas recientes:</b> con un titular afuera, el «más de» de sus compañeros se cumplió <b>' + A.fP(tit.tasa) + '</b>' + (fig ? ' (<b>' + A.fP(fig.tasa) + '</b> si faltaba una figura)' : '') + ' contra <b>' + A.fP(sin.tasa) + '</b> con el equipo completo.');
+    if (mas && menos) puntos.push('<b>Más o menos:</b> el «menos de» perdió <b>' + pct(menos.roi) + '</b> y el «más de» <b>' + pct(mas.roi) + '</b> por unidad apostada.');
+    var tc = tablas.find(function (x) { return x.id === 'cuota'; }), fc = tc ? A.lista(tc.filas).filter(function (f) { return f && !f.chica && esNum(f.roi); }) : [];
+    if (fc.length > 1) {
+      var mej = fc.reduce(function (m, f) { return f.roi > m.roi ? f : m; }), peor = fc.reduce(function (m, f) { return f.roi < m.roi ? f : m; });
+      puntos.push('<b>Cuotas:</b> el tramo que menos perdió fue <b>' + A.esc(mej.k) + '</b> (' + pct(mej.roi) + '); el que más, <b>' + A.esc(peor.k) + '</b> (' + pct(peor.roi) + ').');
+    }
+    return '<section class="cum" aria-labelledby="h-cum"><h3 class="res-sub" id="h-cum">Qué se cumple más</h3>' +
+      '<p class="res-intro">' + cuenta(cu.dias || 0, 'día', 'días') + (cu.desde && cu.hasta ? ' (del ' + A.diaMes(cu.desde) + ' al ' + A.diaMes(cu.hasta) + ')' : '') + ' · ' + mi(cu.lineas) + ' líneas principales calificadas</p>' +
+      (puntos.length ? '<ul class="cum-puntos">' + puntos.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ul>' : '') +
+      '<p class="res-honesto" role="note"><b>Para elegir mejor, no para ganarle a la casa.</b> Ninguna fila tiene ganancia esperada positiva con confianza: el ROI es lo que se pierde por unidad apostada, y sirve para ver dónde se pierde menos. ' +
+        'Las líneas de un mismo partido se mueven juntas, así que 2 o 3 puntos de diferencia con pocos días pueden ser azar. En cada tabla va resaltada la fila que menos perdió.</p>' +
+      '<div class="res-grid cum-grid">' + tablas.map(tablaCumple).join('') + '</div></section>';
+  }
+
+  /* El récord total mezcla el modelo anterior a la calibración (0.11): aparte, el de los días ya calibrados y el ajuste medido. */
+  function notaCalibradas(sug) {
+    var partes = NIVELES.map(function (nv) { var c = sug[nv[0]] && sug[nv[0]].calibradas; return c && c.n ? nv[1] + ' ' + (c.ganadas || 0) + ' de ' + c.n : ''; }).filter(Boolean);
+    var desde = NIVELES.map(function (nv) { var c = sug[nv[0]] && sug[nv[0]].calibradas; return c && c.desde; }).filter(Boolean)[0], aj = sug.ajuste;
+    return (partes.length ? '<p class="nota"><b>Con las probabilidades ya calibradas</b>' + (desde ? ' (desde el ' + A.diaMes(desde) + ')' : '') + ': ' + partes.join(' · ') + '. El resto del récord es del modelo anterior, que prometía de más.</p>' : '') +
+      (aj && aj.n && esNum(aj.prometido) && esNum(aj.real) ? '<p class="nota"><b>Ajuste de las sugeridas:</b> las líneas que pueden entrar (cuota de 1,40 o más y probabilidad de 60 % o más) prometían ' + A.fP(aj.prometido) + ' y se cumplieron ' + A.fP(aj.real) + ' (' + mi(aj.n) + ' líneas)' +
+        (aj.aplicado ? ': cada sugerida muestra su probabilidad ajustada por esa diferencia.' : '; todavía no se aplica (hacen falta ' + mi(aj.min) + ' líneas o no hay diferencia en contra).') + '</p>' : '');
+  }
   function tarjetaSugeridas(sug) {
     sug = sug || {};
     var filas = NIVELES.map(function (nv) {
@@ -202,7 +255,7 @@
     }).join('');
     return '<section class="res-card" aria-labelledby="h-res-sug"><h3 id="h-res-sug">Combinadas sugeridas</h3>' +
       '<div class="tabla-x"><table class="res-tabla"><thead><tr><th scope="col">Nivel</th><th scope="col"><abbr title="Ganadas–perdidas–anuladas">G–P–A</abbr></th><th scope="col">Esperado</th><th scope="col">Ganó</th><th scope="col">ROI</th></tr></thead><tbody>' + filas + '</tbody></table></div>' +
-      '<p class="nota">1 unidad a cada combinada sugerida (la primera foto antes de los partidos). Una pata anulada se paga a 1,00; si se anulan todas, se devuelve.</p></section>';
+      '<p class="nota">1 unidad a cada combinada sugerida (la primera foto antes de los partidos). Una pata anulada se paga a 1,00; si se anulan todas, se devuelve.</p>' + notaCalibradas(sug) + '</section>';
   }
 
   // ------------------------------------------------------------------ detalle de un día

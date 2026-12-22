@@ -31,7 +31,8 @@ from concurrent.futures import ThreadPoolExecutor
 from zoneinfo import ZoneInfo
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))     # con «python -I» el directorio del script no entra solo
-import calibrador                                                   # noqa: E402  (calibración con los resultados propios)
+import calibrador
+import cumple                                                   # noqa: E402  (calibración con los resultados propios)
 
 LUDO = "https://ludoprops.com/api/"
 ESPN = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/"
@@ -1042,6 +1043,36 @@ def hash_de(txt):
     return hashlib.sha256(txt.encode("utf-8")).hexdigest()[:16]
 
 
+# --------------------------------------------------------------------------- bajas recientes de titulares
+def _leer_json(ruta):
+    try:
+        with open(ruta, encoding="utf-8") as fh:
+            d = json.load(fh)
+        return d if isinstance(d, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def marcar_bajas_recientes(grupos, tab, ausentes, dir_datos, fecha, plantel=None):
+    """Marca con «br» a los compañeros de un titular que hoy es baja y hasta ahora se perdió como mucho 1 partido (definiciones en
+    scripts/cumple.py; los promedios salen de los resultados guardados en dir_datos/resultados). En los resultados reales, el «más de» de
+    esos compañeros se cumplió más seguido que el del resto. g["br"] = {"q": [{id, j, min, pts, perdidos, fig}]} (sin la clave si no hay).
+    Devuelve {equipo: [bajas recientes]} para publicar en cada partido. Sin resultados guardados no marca nada."""
+    pl = plantel or cumple.cargar_plantel(dir_datos, fecha, _leer_json)
+    if not pl.hist:
+        return {}
+    pl.ubicar([{"id": f.get("id"), "eq": f.get("equipo"), "j": f.get("nombre")} for f in tab.get("filas", [])])
+    bajas_eq = {eq: pl.bajas_recientes(eq, ids) for eq, ids in ausentes.items()}
+    bajas_eq = {eq: bs for eq, bs in bajas_eq.items() if bs}
+    for g in grupos:
+        bs = [b for b in bajas_eq.get(g.get("eq"), ()) if b["id"] != g["id"]]
+        if bs:
+            g["br"] = {"q": bs}
+        else:
+            g.pop("br", None)
+    return bajas_eq
+
+
 # --------------------------------------------------------------------------- foto del día (historial)
 def foto_del_dia(fecha, generado_en, partidos, grupos, previa=None):
     """Foto liviana del día para medir la calibración contra los resultados (scripts/resultados.py).
@@ -1063,7 +1094,9 @@ def foto_del_dia(fecha, generado_en, partidos, grupos, previa=None):
             nuevas.append({"id": g["id"], "j": g.get("j"), "eq": g.get("eq"), "gid": g["gid"], "m": g["m"], "per": g["per"],
                            "L": g["L"], "mu": g["mu"],
                            "sd": g["sd"], "cu_mas": g["cu_mas"], "cu_menos": g["cu_menos"],
-                           "p": principal["p"], "pk": principal.get("pi", principal.get("pk")), "c": principal["c"]})
+                           "p": principal["p"], "pk": principal.get("pi", principal.get("pk")), "c": principal["c"],
+                           # aviso de baja reciente que la app mostraba antes del partido: 0 no, 1 titular, 2 figura
+                           "br": cumple.marca_br((g.get("br") or {}).get("q")) or 0})
         for s in g["pasos"]:
             escalera.append({"id": g["id"], "gid": g["gid"], "m": g["m"], "per": g["per"],
                              "L": s["L"], "cu": s["cu"], "p": s["p"], "pi": s.get("pi"), "pe": s.get("pe"),
@@ -1346,12 +1379,15 @@ def main():
         logs = logs_por_jugador(escaleras, anio)  # sin consultas extra: los combos salen de la ficha de puntos
 
     grupos, sin_escalera, sin_registro = [], 0, 0
+    ausentes = {}            # equipo -> ids de los jugadores que hoy son baja (LudoProps o ESPN)
     for f in tab.get("filas", []):
         try:
             est2, fuente = estado_con_espn(f.get("estado"), buscar_lesion(esp, f))
             if fuente:
                 f = dict(f, estado=est2, estado_fuente=fuente)
                 esp_aplicadas += 1
+            if f.get("estado") in ESTADOS_BAJA and f.get("equipo") and f.get("id") is not None:
+                ausentes.setdefault(f["equipo"], set()).add(f["id"])
             e = evaluar(f, ctx)
             if e:
                 if modo == "liviano":
@@ -1390,6 +1426,8 @@ def main():
     # casi igual entre mercados, se comprime mucho mejor con gzip)
     grupos.sort(key=lambda g: (orden[color_rec(g)], g["gid"], g["id"]))
 
+    bajas_eq = marcar_bajas_recientes(grupos, tab, ausentes, a.salida, fecha)
+
     partidos = []
     for p in tab["partidos"]:
         c = ctx[p["game_id"]]
@@ -1402,6 +1440,9 @@ def main():
             "p_blowout": None if c["p_blowout"] is None else round(c["p_blowout"], 3),
             "descanso": c["descanso"], "records": c["records"], "lesiones": c["lesiones"], "ultimos5": c["ultimos5"],
         })
+        br = {eq: bajas_eq[eq] for eq in (p["local"], p["visita"]) if bajas_eq.get(eq)}
+        if br:
+            partidos[-1]["bajas_rec"] = br       # titulares que son baja reciente, por equipo (ver scripts/cumple.py)
     generado_en = inicio if CRUDO["modo"] == "repetir" else dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     if DESCARTES["no_finito"]:
         avisos.append(f"{DESCARTES['no_finito']} fila(s), línea(s) o grupo(s) descartados por traer NaN o infinitos.")

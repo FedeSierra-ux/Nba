@@ -565,141 +565,103 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     await q.close();
   });
 
-  // ---------------------------------------------------------------------- v0.12: «Líneas cercanas» y «Probar otra línea» (página del jugador)
-  const LC_FILAS = '#j-lc .lc-lista:not(.lc-lista-prueba) .lc-fila';
-  const lcFila = (q, L) => q.locator(`${LC_FILAS}[data-lc-l="${L}"]`);
+  // ---------------------------------------------------------------------- v0.15: «Líneas del partido» con barra deslizable (página del jugador)
   const textoTasa = (x) => [x.p == null ? '—' : U.fP(x.p), x.n ? x.k + '/' + x.n : (x.sin ? 'sin dato' : 'sin PJ')];
-  const lcLeer = (q, sel) => q.$$eval(sel + ' .lc-hits li', (l) => l.map((x) => [x.querySelector('b').textContent, x.querySelector('small').textContent]));
-  const lcTira = (q, sel) => q.$$eval(sel + ' .lc-tira li', (l) => l.map((x) => [x.classList.contains('ok') ? 'si' : x.classList.contains('ig') ? 'igual' : 'no', x.title, x.querySelector('.sr-only').textContent]));
+  const ORDEN_LC = ['t', 'l20', 'l10', 'l5'];
+  const lcLeer = (q) => q.$$eval('#lc-det .lc-hits li', (l) => l.map((x) => [x.querySelector('b').textContent, x.querySelector('small').textContent]));
+  const lcTira = (q) => q.$$eval('#lc-det .lc-tira li', (l) => l.map((x) => [x.classList.contains('ok') ? 'si' : x.classList.contains('ig') ? 'igual' : 'no', x.title, x.querySelector('.sr-only').textContent]));
+  const lcRango = (g, reg) => { const n = Math.round(20 / U.pasoLineas(g)); return U.lineasCercanas(g, reg, { L: g.L, abajo: n, arriba: n }); };
+  const lcMover = async (q, i) => { await q.locator('#lc-barra').fill(String(i)); await esperar(q, 40); };
 
-  await paso('móvil: líneas cercanas: aunque Betano publique una sola línea, 3 por debajo y 3 por encima con tasas L5/L10/L20/Temp, tira de 10 partidos y agregar solo con cuota', async () => {
-    const g = GRUPOS.find((x) => x.tg && U.filasTg(x.tg).length >= 20 && x.pasos.length === 1 && !x.per && !x.est && x.L >= 4) || GRUPOS.find((x) => x.tg && U.filasTg(x.tg).length >= 20 && x.pasos.length === 1);
-    assert.ok(g, 'hace falta un mercado con registro y una sola línea de Betano');
+  await paso('móvil: líneas del partido: un solo cuadro con barra, todas las líneas ±20 de la principal, temporada primero y agregar solo con cuota', async () => {
+    const g = GRUPOS.find((x) => x.tg && U.filasTg(x.tg).length >= 20 && x.pasos.length >= 3 && !x.per && !x.est && x.L >= 8) || GRUPOS.find((x) => x.tg && U.filasTg(x.tg).length >= 20 && !x.per);
+    assert.ok(g, 'hace falta un mercado con registro');
     const q = await nuevaPagina(movil, errores, 'móvil-lc');
-    await ir(q, '#' + U.hrefJugador(g.id, g.m, g.per, null).slice(1)); await q.waitForSelector('#j-lc .lc-fila'); await esperar(q, 150);
-    const L0 = U.lineaInicial(g, null), esp = U.lineasCercanas(g, g.tg, { L: L0 });
-    assert.deepStrictEqual(await q.$$eval(LC_FILAS, (f) => f.map((x) => +x.dataset.lcL)), esp.filas.map((f) => f.L), 'las mismas líneas que la función pura');
-    assert.ok(esp.filas.length >= 4 && esp.filas.some((f) => f.L < L0) && esp.filas.some((f) => f.L > L0), 'hay líneas por debajo y por encima de la de Betano');
+    await ir(q, '#' + U.hrefJugador(g.id, g.m, g.per, null).slice(1)); await q.waitForSelector('#lc-barra'); await esperar(q, 150);
+    const L0 = U.lineaInicial(g, null), esp = lcRango(g, g.tg), filas = esp.filas;
     assert.strictEqual(await q.evaluate(() => document.querySelector('#j-linea > .jsel').nextElementSibling.id), 'j-lc', 'va debajo de la línea elegida');
-    assert.strictEqual(await q.textContent('#h-j-lc'), 'Líneas cercanas');
-    assert.match(await q.textContent('#j-lc .lc-ayuda'), /Solo historial: sin cuota no hay probabilidad del modelo/);
-    for (const f of esp.filas) {
-      const sel = `${LC_FILAS}[data-lc-l="${f.L}"]`;
-      assert.deepStrictEqual(await lcLeer(q, sel), U.VENTANAS.slice(0, 4).map((v) => textoTasa(f.tasas[v.id])), 'tasas de ' + f.L);
-      const tira = await lcTira(q, sel), ult = U.filasTg(g.tg).slice(-10);
-      assert.strictEqual(tira.length, 10);
+    assert.strictEqual(await q.textContent('#h-j-lc'), 'Líneas del partido');
+    assert.strictEqual(await q.locator('#j-lc .lc-panel').count(), 1, 'un solo cuadro, no una lista');
+    assert.strictEqual(await q.locator('#lc-in, [data-lc-form], .lc-fila').count(), 0, 'ya no hay «Probar otra línea» ni filas apiladas');
+    assert.strictEqual(+(await q.getAttribute('#lc-barra', 'max')), filas.length - 1, 'la barra recorre todas las líneas');
+    assert.strictEqual(filas[0].L, Math.max(0.5, g.L - 20)); assert.strictEqual(filas[filas.length - 1].L, g.L + 20);
+    const i0 = filas.findIndex((f) => f.L === L0);
+    assert.strictEqual(+(await q.inputValue('#lc-barra')), i0, 'arranca en la línea elegida');
+    assert.match(await q.textContent('#lc-cab'), new RegExp('Más de ' + U.fL(L0).replace('.', '\\.') + '.*Elegida'));
+    // tres lugares: una sin cuota por debajo, la principal y una sin cuota por encima
+    const sinAbajo = filas.findIndex((f) => f.cuota == null), sinArriba = filas.length - 1, iPrincipal = filas.findIndex((f) => f.principal);
+    for (const i of [sinAbajo, iPrincipal, sinArriba]) {
+      const f = filas[i]; await lcMover(q, i);
+      assert.match(await q.textContent('#lc-cab'), new RegExp('^Más de ' + U.fL(f.L).replace('.', '\\.')));
+      assert.deepStrictEqual(await lcLeer(q), ORDEN_LC.map((v) => textoTasa(f.tasas[v])), 'tasas de ' + f.L + ' (temporada, L20, L10, L5)');
+      assert.match(await q.textContent('#lc-det .lc-hits li:first-child .lc-hit-v'), /Temporada/);
+      assert.ok(await q.evaluate(() => { const l = document.querySelectorAll('#lc-det .lc-hits li b'); return parseFloat(getComputedStyle(l[0]).fontSize) > 1.5 * parseFloat(getComputedStyle(l[1]).fontSize); }), 'la temporada va más grande');
+      const tira = await lcTira(q), ult = U.filasTg(g.tg).slice(-10);
       assert.deepStrictEqual(tira.map((t) => t[0]), ult.map((r) => (r[0] > f.L ? 'si' : r[0] === f.L ? 'igual' : 'no')), 'tira de ' + f.L);
-      tira.forEach((t, i) => { assert.match(t[1], new RegExp((ult[i][0] > f.L ? '' : 'no ') + 'superó')); assert.strictEqual(t[1], t[2], 'title y texto para el lector coinciden'); assert.match(t[1], new RegExp(U.fL(ult[i][0]))); });
-      const txt = await lcFila(q, f.L).textContent();
-      if (f.cuota != null) {
-        assert.strictEqual(await lcFila(q, f.L).locator('.lc-add').count(), 1, 'con cuota: se puede agregar');
-        assert.match(txt, new RegExp(U.fC(f.cuota).replace('.', '\\.'))); assert.match(txt, /Modelo \d+%/);
-      } else {
-        assert.strictEqual(await lcFila(q, f.L).locator('.lc-add, button').count(), 0, 'sin cuota: no se puede agregar');
-        assert.match(txt, /Sin cuota/); assert.match(txt, /Solo historial · no se puede apostar: Betano no la publica/); assert.doesNotMatch(txt, /Modelo \d|ventaja/);
-      }
+      tira.forEach((t) => assert.strictEqual(t[1], t[2], 'title y texto para el lector coinciden'));
+      const txt = await q.textContent('#lc-panel');
+      assert.strictEqual(await q.getAttribute('#lc-barra', 'aria-valuetext'), 'Más de ' + U.fL(f.L) + (f.cuota != null ? ', cuota ' + U.fC(f.cuota) : ', sin cuota'));
+      if (f.cuota != null) { assert.strictEqual(await q.locator('#lc-det .lc-add').count(), 1, 'con cuota: se puede agregar'); assert.match(txt, /Modelo \d+%/); }
+      else { assert.strictEqual(await q.locator('#lc-det button').count(), 0, 'sin cuota: no se puede agregar'); assert.match(txt, /Sin cuota/); assert.match(txt, /Solo historial · no se puede apostar/); assert.doesNotMatch(txt, /Modelo \d|ventaja/); }
     }
-    assert.strictEqual(await lcFila(q, L0).getAttribute('class').then((c) => /lc-elegida/.test(c)), true);
-    await sinScrollHorizontal(q, 'Líneas cercanas'); await captura(q, 'm-lineas-cercanas');
-    // agregar la línea con cuota a la combinada, con el foco en su lugar, y quitarla
-    const n0 = ((await ticketGuardado(q)) || { legs: [] }).legs.length;
-    await q.click(`${LC_FILAS}[data-lc-l="${L0}"] .lc-add`); await esperar(q, 200);
-    const t1 = await ticketGuardado(q);
-    assert.strictEqual(t1.legs.length, n0 + 1); assert.ok(t1.legs.some((l) => l.id === g.id && l.m === g.m && l.L === L0 && l.lado === 'mas'));
-    assert.match(await lcFila(q, L0).locator('.lc-add').textContent(), /En tu combinada/);
-    assert.match(await q.textContent('#jugador .jsel-add'), /En tu combinada/);
-    assert.strictEqual(await q.evaluate(() => document.activeElement.dataset.f), 'lc-add-' + L0, 'el foco se queda en el botón');
-    await q.click(`${LC_FILAS}[data-lc-l="${L0}"] .lc-add`); await esperar(q, 200);
-    assert.strictEqual(((await ticketGuardado(q)) || { legs: [] }).legs.length, n0);
+    // botones − / +: un escalón por toque, y se apagan en los extremos
+    await lcMover(q, 0); assert.ok(await q.isDisabled('[data-f="lc-menos"]')); assert.ok(!(await q.isDisabled('[data-f="lc-mas"]')));
+    await q.click('[data-f="lc-mas"]'); assert.strictEqual(+(await q.inputValue('#lc-barra')), 1); assert.match(await q.textContent('#lc-cab'), new RegExp('^Más de ' + U.fL(filas[1].L).replace('.', '\\.')));
+    await lcMover(q, filas.length - 1); assert.ok(await q.isDisabled('[data-f="lc-mas"]'));
+    // teclado: la barra es un control nativo
+    await lcMover(q, iPrincipal); await q.focus('#lc-barra'); await q.keyboard.press('ArrowRight'); await esperar(q, 40);
+    assert.strictEqual(+(await q.inputValue('#lc-barra')), iPrincipal + 1);
+    // agregar desde la barra y que la línea de la barra se conserve al repintar
+    const conCuota = filas.findIndex((f) => f.cuota != null && f.L !== L0);
+    if (conCuota >= 0) {
+      await lcMover(q, conCuota); await q.click('#lc-det .lc-add'); await esperar(q, 150);
+      assert.strictEqual(+(await q.inputValue('#lc-barra')), conCuota, 'la barra sigue en la línea agregada');
+      assert.match(await q.textContent('#lc-det .lc-add'), /En tu combinada/);
+      const t = await q.evaluate(() => JSON.parse(localStorage.getItem('nba_semaforo_ticket_v2')));
+      assert.ok(JSON.stringify(t).includes(String(filas[conCuota].L)), 'la pata quedó en la combinada');
+    }
+    await sinScrollHorizontal(q, 'Líneas del partido'); await q.locator('#j-lc').scrollIntoViewIfNeeded(); await captura(q, 'm-lineas-partido');
     await q.evaluate(() => localStorage.clear());
+    // elegir otra línea arriba mueve la barra; otro mercado la reinicia
+    const otra = g.pasos.find((s) => s.L !== L0);
+    if (otra && await q.locator(`#jugador .lchip[data-l="${otra.L}"]`).count()) {
+      await q.click(`#jugador .lchip[data-l="${otra.L}"]`); await esperar(q, 150);
+      assert.strictEqual(+(await q.inputValue('#lc-barra')), filas.findIndex((f) => f.L === otra.L), 'la barra sigue a la línea elegida arriba');
+    }
     await q.close();
   });
 
-  await paso('móvil: probar otra línea: coma o punto, Enter, validación con mensajes, sin cuota ni modelo y accesible', async () => {
-    const g = GRUPOS.find((x) => x.tg && U.filasTg(x.tg).length >= 20 && x.pasos.length >= 2 && !x.per && x.L >= 8);
-    const q = await nuevaPagina(movil, errores, 'móvil-lc-probar');
-    await ir(q, '#' + U.hrefJugador(g.id, g.m, g.per, null).slice(1)); await q.waitForSelector('#j-lc .lc-fila'); await esperar(q, 150);
-    assert.strictEqual(await q.textContent('label[for="lc-in"]'), 'Probar otra línea', 'el campo tiene su label');
-    assert.strictEqual(await q.getAttribute('#lc-in', 'inputmode'), 'decimal');
-    assert.strictEqual(await q.getAttribute('#lc-msg', 'role'), 'status');
-    const L = Math.floor(g.L) - 4 + 0.5, filaEsp = U.filaLinea(g, g.tg, L);
-    const coma = U.fL(L);                                                      // «12,5»
-    assert.ok(!g.pasos.some((s) => s.L === L), 'una línea que Betano no publica');
-    await q.fill('#lc-in', coma); await esperar(q, 60);                          // al instante, sin Enter
-    assert.strictEqual(await q.locator('#lc-prueba .lc-fila').count(), 1);
-    assert.deepStrictEqual(await lcLeer(q, '#lc-prueba'), U.VENTANAS.slice(0, 4).map((v) => textoTasa(filaEsp.tasas[v.id])));
-    assert.deepStrictEqual((await lcTira(q, '#lc-prueba')).map((t) => t[0]), filaEsp.tira.map((t) => t.res));
-    const txt = await q.textContent('#lc-prueba');
-    assert.match(txt, /Sin cuota/); assert.doesNotMatch(txt, /Modelo \d|ventaja/); assert.strictEqual(await q.locator('#lc-prueba button').count(), 0, 'sin cuota no se agrega');
-    assert.strictEqual(await q.textContent('#lc-msg'), '', 'sin Enter no se anuncia nada');
-    // punto decimal + Enter: anuncia el resultado
-    await q.fill('#lc-in', String(L)); await q.press('#lc-in', 'Enter'); await esperar(q, 60);
-    assert.match(await q.textContent('#lc-msg'), new RegExp('^Más de ' + coma + ': superó ' + filaEsp.superoUlt.k + ' de ' + filaEsp.superoUlt.n));
-    assert.strictEqual(await q.getAttribute('#lc-in', 'aria-invalid'), 'false');
-    assert.strictEqual(await q.evaluate(() => document.activeElement.id), 'lc-in', 'el foco no se mueve');
-    // una línea que sí tiene cuota: se muestra la cuota y se puede agregar
-    const conCuota = g.pasos[0];
-    await q.fill('#lc-in', U.fL(conCuota.L)); await q.press('#lc-in', 'Enter'); await esperar(q, 60);
-    assert.match(await q.textContent('#lc-prueba'), new RegExp(U.fC(conCuota.cu).replace('.', '\\.'))); assert.strictEqual(await q.locator('#lc-prueba .lc-add').count(), 1);
-    // inválidas: mensaje claro, aria-invalid y sin resultado
-    const malas = [['abc', /No entiendo esa línea/], ['0', /mayor que 0/], ['-3', /mayor que 0/], ['12,25', /un decimal/], ['', /Escribí una línea/]];
-    for (const [v, re] of malas) {
-      await q.fill('#lc-in', v); await q.press('#lc-in', 'Enter'); await esperar(q, 60);
-      assert.match(await q.textContent('#lc-msg'), re, 'mensaje para «' + v + '»');
-      assert.strictEqual(await q.getAttribute('#lc-in', 'aria-invalid'), 'true'); assert.strictEqual(await q.locator('#lc-prueba .lc-fila').count(), 0);
-    }
-    // borrar el campo quita el resultado; el botón «Ver» también aplica; la línea probada sobrevive a repintar (agregar otra línea)
-    await q.fill('#lc-in', '9.5'); await q.click('#j-lc [type="submit"]'); await esperar(q, 60);
-    assert.strictEqual(await q.locator('#lc-prueba .lc-fila').count(), 1);
-    await q.click(`${LC_FILAS}[data-lc-l="${g.L}"] .lc-add`); await esperar(q, 200);
-    assert.strictEqual(await q.inputValue('#lc-in'), '9.5', 'el campo se conserva al repintar');
-    assert.strictEqual(await q.locator('#lc-prueba .lc-fila').count(), 1);
-    await q.fill('#lc-in', ''); await esperar(q, 60);
-    assert.strictEqual(await q.locator('#lc-prueba .lc-fila').count(), 0);
-    // objetivos táctiles de 44 px y sin desborde
-    const alto = await q.evaluate(() => ['#lc-in', '#j-lc [type="submit"]', `${'#j-lc .lc-lista .lc-add'}`].map((s) => document.querySelector(s).getBoundingClientRect().height));
-    alto.forEach((h) => assert.ok(h >= 43.5, 'objetivo táctil de 44 px: ' + h));
-    await q.fill('#lc-in', '12,5'); await q.press('#lc-in', 'Enter'); await esperar(q, 60);
-    await sinScrollHorizontal(q, 'Probar otra línea'); await captura(q, 'm-probar-linea');
-    await q.evaluate(() => localStorage.clear());
-    // otro mercado: el campo se vacía
-    const g2 = porJugador(g.id).find((x) => gkey(x) !== gkey(g));
-    if (g2) { await q.click(`#jugador .jtab[data-mk="${gkey(g2)}"]`); await esperar(q, 150); assert.strictEqual(await q.inputValue('#lc-in'), ''); assert.strictEqual(await q.locator('#lc-prueba .lc-fila').count(), 0); }
-    await q.close();
-  });
-
-  await paso('móvil: líneas cercanas en un mercado sin registro (solo últimos 10): lo que hay y el aviso; 320 px sin desborde', async () => {
+  await paso('móvil: líneas del partido en un mercado sin registro (solo últimos 10): lo que hay y el aviso; 320 px sin desborde', async () => {
     const g = GRUPOS.find((x) => !x.tg && x.pasos.length >= 1 && x.ult.length === 10 && !x.per && x.L >= 2);
     const ang = await browser.newContext({ viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true, locale: 'es-AR' }); await rutasBase(ang);
     const q = await nuevaPagina(ang, errores, 'móvil-320-lc');
-    await ir(q, '#' + U.hrefJugador(g.id, g.m, g.per, null).slice(1)); await q.waitForSelector('#j-lc .lc-fila'); await esperar(q, 150);
-    const esp = U.lineasCercanas(g, null, { L: U.lineaInicial(g, null) });
+    await ir(q, '#' + U.hrefJugador(g.id, g.m, g.per, null).slice(1)); await q.waitForSelector('#lc-barra'); await esperar(q, 150);
+    const esp = lcRango(g, null);
     assert.strictEqual(esp.fuente, 'ult');
     assert.match(await q.textContent('#j-lc .lc-aviso'), /solo guarda los últimos 10 partidos/);
-    for (const f of esp.filas) {
-      const sel = `${LC_FILAS}[data-lc-l="${f.L}"]`;
-      assert.deepStrictEqual(await lcLeer(q, sel), U.VENTANAS.slice(0, 4).map((v) => textoTasa(f.tasas[v.id])), 'tasas de ' + f.L);
-      assert.strictEqual((await lcTira(q, sel)).length, 10);
+    const iSin = esp.filas.findIndex((f) => f.cuota == null);
+    for (const i of [iSin, esp.filas.findIndex((f) => f.principal)].filter((x) => x >= 0)) {
+      await lcMover(q, i);
+      assert.deepStrictEqual(await lcLeer(q), ORDEN_LC.map((v) => textoTasa(esp.filas[i].tasas[v])), 'tasas de ' + esp.filas[i].L);
+      assert.strictEqual((await lcTira(q)).length, 10);
     }
-    assert.ok((await q.locator('#j-lc .lc-hit-n, #j-lc .lc-hits small').allTextContents()).some((t) => /sin dato/.test(t)), 'las líneas sin cuota no inventan L20 ni Temp');
-    await q.fill('#lc-in', '3,5'); await q.press('#lc-in', 'Enter'); await esperar(q, 60);
-    assert.strictEqual(await q.locator('#lc-prueba .lc-fila').count(), 1);
-    await sinScrollHorizontal320(q, 'Líneas cercanas a 320 px'); await captura(q, 's-lineas-cercanas-320');
+    if (iSin >= 0) { await lcMover(q, iSin); assert.ok((await q.locator('#lc-det .lc-hits small').allTextContents()).some((t) => /sin dato/.test(t)), 'las líneas sin cuota no inventan L20 ni Temporada'); }
+    await sinScrollHorizontal320(q, 'Líneas del partido a 320 px'); await captura(q, 's-lineas-partido-320');
     await ang.close();
   });
 
-  await paso('móvil: líneas cercanas mientras baja tg.json (carga) y si falla (aviso + Reintentar)', async () => {
+  await paso('móvil: líneas del partido mientras baja tg.json (carga) y si falla (aviso + Reintentar)', async () => {
     if (!conLateral) return console.log('      (se omite: hoy.json sin tg_hash)');
     const g = gConTg().find((x) => x.pasos.length >= 1), errs = []; let estado = 0, liberar; const puerta = new Promise((ok) => { liberar = ok; });
     const q = await nuevaPagina(movil, errs, 'móvil-lc-tg');
     await q.route('**/data/tg.json*', async (r) => { if (estado) return r.fulfill({ status: estado, body: 'no' }); await puerta; await r.continue(); });
     await ir(q, '#/lineas'); await irAlJugador(q, g);
     await q.waitForSelector('#j-lc [aria-busy="true"]');
-    assert.match(await q.textContent('#j-lc [aria-busy="true"]'), /Cargando las líneas cercanas/);
-    assert.strictEqual(await q.locator('#j-lc .lc-fila').count(), 0);
-    liberar(); await q.waitForSelector('#j-lc .lc-fila');
+    assert.match(await q.textContent('#j-lc [aria-busy="true"]'), /Cargando las líneas/);
+    assert.strictEqual(await q.locator('#lc-barra').count(), 0);
+    liberar(); await q.waitForSelector('#lc-barra');
     assert.strictEqual(await q.locator('#j-lc [aria-busy="true"]').count(), 0);
-    assert.strictEqual((await lcTira(q, `${LC_FILAS}[data-lc-l="${U.lineaInicial(g, null)}"]`)).length, 10);
+    assert.strictEqual((await lcTira(q)).length, 10);
     // falla: otro jugador con el archivo caído (no hay caché en memoria si el primer pedido falló)
     estado = 404;
     const q2 = await nuevaPagina(movil, errs, 'móvil-lc-tg-falla');
@@ -707,12 +669,12 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     await ir(q2, '#/lineas'); await irAlJugador(q2, g);
     await q2.waitForSelector('#j-lc .lc-aviso-error', { timeout: 8000 });
     assert.match(await q2.textContent('#j-lc .lc-aviso-error'), /No pude cargar el historial partido a partido \(no está data\/tg\.json\)/);
-    assert.ok(await q2.locator('#j-lc .lc-fila').count() >= 4, 'sigue mostrando lo que hay (últimos 10)');
+    assert.strictEqual(await q2.locator('#lc-barra').count(), 1, 'sigue mostrando lo que hay (últimos 10)');
     assert.match(await q2.textContent('#j-lc p.lc-aviso'), /últimos 10 partidos/);
-    await sinScrollHorizontal(q2, 'Líneas cercanas con tg.json caído'); await captura(q2, 'm-lineas-cercanas-error');
+    await sinScrollHorizontal(q2, 'Líneas del partido con tg.json caído'); await captura(q2, 'm-lineas-partido-error');
     estado = 0;
     await q2.click('#j-lc [data-tg-reintentar]');
-    await q2.waitForFunction(() => !document.querySelector('#j-lc .lc-aviso-error') && document.querySelector('#j-lc .lc-fila'));
+    await q2.waitForFunction(() => !document.querySelector('#j-lc .lc-aviso-error') && document.querySelector('#lc-barra'));
     assert.strictEqual(await q2.evaluate(() => document.activeElement.id), 'h-j-graf', 'el botón desapareció: el foco pasa al título del gráfico');
     assert.strictEqual(errs.filter((x) => !/Failed to load resource/.test(x)).length, 0, errs.join('\n'));
     await q.close(); await q2.close();
@@ -2876,17 +2838,18 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     await captura(e, 'd-sugeridas-cargada');
   });
 
-  await paso('escritorio: líneas cercanas en filas de tres columnas (línea · tasas · tira), sin desborde, y probar otra línea con teclado', async () => {
-    const g = GRUPOS.find((x) => x.tg && U.filasTg(x.tg).length >= 20 && x.pasos.length === 1 && !x.per) || GRUPOS.find((x) => x.tg && U.filasTg(x.tg).length >= 20);
-    await ir(e, '#' + U.hrefJugador(g.id, g.m, g.per, null).slice(1)); await e.waitForSelector('#j-lc .lc-fila'); await esperar(e, 150);
-    const cols = await e.evaluate(() => getComputedStyle(document.querySelector('#j-lc .lc-fila')).gridTemplateColumns.split(' ').length);
-    assert.strictEqual(cols, 3, 'con lugar, la fila va en tres columnas');
+  await paso('escritorio: líneas del partido en un solo cuadro (acierto a la izquierda, tira y agregar a la derecha), sin desborde, con teclado', async () => {
+    const g = GRUPOS.find((x) => x.tg && U.filasTg(x.tg).length >= 20 && x.pasos.length >= 3 && !x.per) || GRUPOS.find((x) => x.tg && U.filasTg(x.tg).length >= 20);
+    await ir(e, '#' + U.hrefJugador(g.id, g.m, g.per, null).slice(1)); await e.waitForSelector('#lc-barra'); await esperar(e, 150);
+    const cols = await e.evaluate(() => getComputedStyle(document.querySelector('#lc-det')).gridTemplateColumns.split(' ').length);
+    assert.strictEqual(cols, 2, 'con lugar, el detalle va en dos columnas');
     assert.strictEqual(await e.evaluate(() => document.querySelector('#j-linea > .jsel').nextElementSibling.id), 'j-lc');
     const sw = await e.evaluate(() => document.documentElement.scrollWidth); assert.ok(sw <= 1360, 'sin desborde horizontal: ' + sw);
-    await e.focus('#lc-in'); await e.keyboard.type('22.5'); await e.keyboard.press('Enter'); await esperar(e, 80);
-    assert.strictEqual(await e.locator('#lc-prueba .lc-fila').count(), 1);
-    assert.match(await e.textContent('#lc-msg'), /^Más de 22,5: superó \d+ de \d+/);
-    await e.locator('#j-lc').scrollIntoViewIfNeeded(); await captura(e, 'd-lineas-cercanas');
+    const i0 = +(await e.inputValue('#lc-barra'));
+    await e.focus('#lc-barra'); await e.keyboard.press('ArrowLeft'); await e.keyboard.press('ArrowLeft'); await esperar(e, 60);
+    assert.strictEqual(+(await e.inputValue('#lc-barra')), Math.max(0, i0 - 2));
+    assert.match(await e.getAttribute('#lc-barra', 'aria-valuetext'), /^Más de /);
+    await e.locator('#j-lc').scrollIntoViewIfNeeded(); await captura(e, 'd-lineas-partido');
   });
 
   await paso('escritorio: pestaña «Más» arriba, Resultados (fixture), Mis apuestas y Armá tu combinada', async () => {
