@@ -7,7 +7,7 @@
   'use strict';
 
   // ================================================================ núcleo: herramientas sobre los datos
-  var CUOTA_MIN = 1.30;
+  var CUOTA_MIN = 1.30, CUOTA_PREF = 1.40;      // CUOTA_PREF: cuota que se prioriza por defecto (0.14)
   var PRINCIPALES = ['pts', 'reb', 'ast', 'pra', 'pr', 'pa', 'ra'];
   var TIPOS_VALIDOS = ['pts', 'reb', 'ast', 'combos', 'otros'];
   var COLORES = ['verde', 'amarillo', 'rojo'];
@@ -119,7 +119,7 @@
     // ---------------------------------------------------------------- buscar_lineas
     function buscarLineas(a) {
       a = a || {};
-      var merc = mercadosPedidos(a), pmin = entre(num(a.prob_min, 0.55), 0, 0.99), cmin = Math.max(CUOTA_MIN, num(a.cuota_min, CUOTA_MIN)), cmax = num(a.cuota_max, Infinity);
+      var merc = mercadosPedidos(a), pmin = entre(num(a.prob_min, 0.55), 0, 0.99), cmin = Math.max(CUOTA_MIN, num(a.cuota_min, CUOTA_PREF)), cmax = num(a.cuota_max, Infinity);
       var colores = lista(a.colores).filter(function (c) { return COLORES.indexOf(c) >= 0; }); if (!colores.length) colores = ['verde', 'amarillo'];
       var orden = ORDENES.indexOf(a.orden) >= 0 ? a.orden : 'ventaja', lim = entre(Math.round(num(a.limite, 10)), 1, 25);
       var soloLibres = a.solo_no_empezados !== false, todas = !!a.todas_las_lineas, out = [];
@@ -229,7 +229,7 @@
       var libres = librePartido(a);
       if (!libres.length) return { ok: false, motivo: 'No hay líneas disponibles (todos los partidos empezaron o el equipo/partido pedido no juega hoy).' };
       var r = U.armarCombinada(libres, { T: T, n: n, pmin: pmin, colores: colores, porJuego: porJuego, tipos: tipos, excluidos: excl }, ctx.Sug);
-      var reglas = { prob_min: pmin, colores: colores, tipos: tipos, max_por_partido: porJuego, cuota_min_por_pata: CUOTA_MIN };
+      var reglas = { prob_min: pmin, colores: colores, tipos: tipos, max_por_partido: porJuego, cuota_min_por_pata: CUOTA_PREF };
       if (r.error === 'pocas') return { ok: false, motivo: 'No hay suficientes líneas que cumplan las reglas: alcanzan para ' + r.alcanza + ' de ' + n + ' patas.', reglas: reglas, sugerencia: 'Bajar prob_min, sumar colores/mercados, permitir más patas por partido o pedir menos patas.' };
       if (r.error === 'cuota') return { ok: false, motivo: 'Con ' + n + ' patas que cumplan las reglas no se llega a la cuota ' + T + (r.maxCuota ? ' (máximo alcanzable ≈ ' + r2(r.maxCuota) + ')' : '') + '.', reglas: reglas, sugerencia: 'Bajar la cuota objetivo, sumar patas o bajar prob_min.' };
       var out = describir(r.legs, 'Armada por la IA', T); out.ok = true; out.reglas_usadas = reglas; out.cuota_objetivo = T;
@@ -391,7 +391,7 @@
       description: 'Partidos de hoy con hora, estado (no empezó / en juego / final), spread, total, probabilidad de paliza, back-to-back, récords y lesionados (Out, Doubtful, Questionable). Incluye cuántos minutos tienen los datos. Usala para preguntas sobre el día, los partidos o las lesiones.',
       input_schema: { type: 'object', properties: {} } },
     { name: 'buscar_lineas',
-      description: 'Busca líneas «más de» de Betano con la probabilidad del modelo, la ventaja contra la casa y el acierto histórico. Por defecto solo mercados principales (pts, reb, ast, pra, pr, pa, ra), partidos que no empezaron, colores verde/amarillo, probabilidad ≥ 55% y cuota ≥ 1,30, y devuelve la línea más alta que cumple por jugador y mercado. Probabilidades y ventajas son fracciones (0.72 = 72%).',
+      description: 'Busca líneas «más de» de Betano con la probabilidad del modelo, la ventaja contra la casa y el acierto histórico. Por defecto solo mercados principales (pts, reb, ast, pra, pr, pa, ra), partidos que no empezaron, colores verde/amarillo, probabilidad ≥ 55% y cuota ≥ 1,40 (se priorizan cuotas más altas; con cuota_min se puede bajar hasta 1,30), y devuelve la línea más alta que cumple por jugador y mercado. Probabilidades y ventajas son fracciones (0.72 = 72%).',
       input_schema: { type: 'object', properties: {
         jugador: { type: 'string', description: 'Parte del nombre del jugador (sin tildes está bien).' },
         equipo: { type: 'string', description: 'Sigla del equipo (OKC, LAL…): trae jugadores de ese equipo y también los que lo enfrentan.' },
@@ -413,7 +413,7 @@
       description: 'Jugadores cuya línea mejora porque faltan compañeros hoy (por ejemplo, no juega la figura): quiénes faltan, cuánto sube la proyección y la mejor línea «más de» de cada beneficiado. Más los lesionados de cada partido que no empezó.',
       input_schema: { type: 'object', properties: { limite: { type: 'integer', description: '1 a 30 (por defecto 10).' }, prob_min: { type: 'number' } } } },
     { name: 'armar_combinada',
-      description: 'Arma la combinada de más probabilidad que llegue a una cuota objetivo con un número de patas (optimizador de la página; solo «más de», cuota ≥ 1,30 por pata, partidos que no empezaron, una pata por jugador). Devuelve cuota total y probabilidad conjunta con correlación. Si no se puede, explica por qué y qué aflojar. Muestra una tarjeta con botón para cargarla.',
+      description: 'Arma la combinada de más probabilidad que llegue a una cuota objetivo con un número de patas (optimizador de la página; solo «más de», cuota ≥ 1,40 por pata, partidos que no empezaron, una pata por jugador). Devuelve cuota total y probabilidad conjunta con correlación. Si no se puede, explica por qué y qué aflojar. Muestra una tarjeta con botón para cargarla.',
       input_schema: { type: 'object', properties: {
         cuota_objetivo: { type: 'number', description: 'Cuota total mínima, por ejemplo 3.5.' },
         patas: { type: 'integer', description: '2 a 10 (por defecto 3).' },

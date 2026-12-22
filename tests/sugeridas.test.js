@@ -69,8 +69,8 @@ test('descarta dudosos, modelo básico y líneas sin cuota', () => {
   [1, 2, 3].forEach((id) => assert.ok(!pool.some((x) => x.g.id === id), `no debería incluir al jugador ${id}`));
 });
 
-test('ninguna pata es de relleno: cada una cumple la cuota mínima de su nivel (1,30 en los tres)', () => {
-  S.NIVELES.forEach((n) => assert.strictEqual(n.cmin, 1.3, n.id));
+test('ninguna pata es de relleno: cada una cumple la cuota mínima de su nivel (1,40 en los tres desde la 0.14)', () => {
+  S.NIVELES.forEach((n) => assert.strictEqual(n.cmin, 1.4, n.id));
   S.todas(grupos()).forEach((c) => {
     const nivel = S.NIVELES.find((x) => x.id === c.id);
     c.legs.forEach((l) => assert.ok(l.cu >= nivel.cmin, `${c.nombre}: pata @${l.cu} < ${nivel.cmin}`));
@@ -85,10 +85,11 @@ test('con patas de 1,30 o más la Segura llega a 1,99 con 3 patas', () => {
 });
 
 test('con pocas candidatas encuentra la combinada que la voraz no ve (reglas por partido y por mercado)', () => {
-  // como el 13/11 con cuota mínima 1,30: las de cuota más alta comparten partido o mercado; la única Segura válida mezcla mercados
+  // como el 13/11 (con las cuotas corridas +0,10 para la cuota mínima de 1,40): las de cuota más alta comparten partido o mercado;
+  // la única Segura válida mezcla mercados
   const g = (id, gid, m, cu, p) => ({ id, j: 'J' + id, eq: 'E', riv: 'R', gid, m, mod: 'completo', est: null, pasos: [{ L: 9.5, cu, p, c: 'verde' }] });
-  const gs = [g(1, 'a', 'pts', 1.40, 0.725), g(2, 'b', 'pts', 1.39, 0.737), g(3, 'c', 'pts', 1.39, 0.727), g(4, 'b', 'pts', 1.36, 0.727),
-    g(5, 'a', 'ast', 1.32, 0.726), g(6, 'd', 'pts', 1.31, 0.746)];
+  const gs = [g(1, 'a', 'pts', 1.50, 0.725), g(2, 'b', 'pts', 1.49, 0.737), g(3, 'c', 'pts', 1.49, 0.727), g(4, 'b', 'pts', 1.46, 0.727),
+    g(5, 'a', 'ast', 1.42, 0.726), g(6, 'd', 'pts', 1.41, 0.746)];
   const segura = S.todas(gs).filter((c) => c.id === 'segura');
   assert.strictEqual(segura.length, 1, 'una Segura de 3 patas (no alcanzan para 4)');
   const c = segura[0], cuota = c.legs.reduce((a, l) => a * l.cu, 1);

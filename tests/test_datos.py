@@ -323,7 +323,8 @@ class CorridaCompletaSinRed(CrudoSintetico, unittest.TestCase):
         self.assertEqual(ps, sorted(ps, reverse=True))
         self.assertLessEqual(max(ps), act.P_MAX)
         self.assertEqual(pts["mejor"]["rec"], pts["rec"])
-        self.assertEqual(pts["mejor"]["segura"], 17.5)
+        self.assertEqual(pts["mejor"]["segura"], 18.5)          # 0.14: la más segura entre las que pagan ≥ 1,40
+        self.assertGreaterEqual(next(s for s in pts["pasos"] if s["L"] == 18.5)["cu"], act.CUOTA_PREF)
         self.assertEqual(pts["pasos"][0]["n"], {"l5": 5, "l10": 10, "l20": 16, "t": 14, "u50": 16})
 
     def test_foto_del_historial(self):

@@ -40,6 +40,7 @@ const GRUPOS_K = Object.fromEntries(GRUPOS.map((g) => [g.id + '|' + g.m + '|' + 
 const porJugador = (id) => U.ordenarMercados(GRUPOS.filter((g) => g.id === id));
 const numSigno = (t) => { const x = numAR(t); return /−|-/.test(t) ? -x : x; };   // «−1,2» → -1.2
 const MIN_P = 0.6;                                                                 // probabilidad mínima por defecto
+const CUOTA_DEF = 1.4;                                                             // cuota mínima por defecto de Líneas (0.14)
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 const numAR = (t) => parseFloat(String(t).replace(/[^\d,]/g, '').replace(',', '.'));
 const clon = () => JSON.parse(JSON.stringify(DATOS));
@@ -61,8 +62,8 @@ const esPrincipal = (g) => PRINCIPALES.includes(g.m) && !g.per;
 const TODOS = () => true;
 // cantidad esperada de jugadores con probabilidad mínima numérica (la misma regla que elegirPaso), con el chip de mercado «grupo»
 // F-flujo: la lista agrupa por jugador (una fila por jugador, el resto de sus líneas en «+N líneas»): el contador cuenta jugadores
-const esperados = (minP, colores = ['verde', 'amarillo'], filtro = () => true, grupo = esPrincipal) =>
-  new Set(GRUPOS.filter(grupo).filter(filtro).filter((g) => g.pasos.some((s) => colores.includes(s.c) && s.p >= minP)).map((g) => g.id)).size;
+const esperados = (minP, colores = ['verde', 'amarillo'], filtro = () => true, grupo = esPrincipal, cuota = CUOTA_DEF) =>
+  new Set(GRUPOS.filter(grupo).filter(filtro).filter((g) => g.pasos.some((s) => colores.includes(s.c) && s.p >= minP && s.cu >= cuota - 1e-9)).map((g) => g.id)).size;
 // filas «líder» (visibles) de Líneas, sin las que están plegadas en «+N líneas»
 const LID = '#lineas .linea:not(.jug-resto .linea)';
 // pata N (1, 2…) de Líneas entre las filas visibles
@@ -227,6 +228,21 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     assert.strictEqual(numContador(s), esperados(MIN_P));
   });
 
+  await paso('móvil: cuota mínima de Líneas (1,40 de arranque, 1,30 las trae todas, sube y se limpia)', async () => {
+    await ir(p, '#/lineas');
+    assert.strictEqual(await p.inputValue('#f-cuota'), '1.40');
+    assert.strictEqual(numContador(await st(p)), esperados(MIN_P));
+    const cuotas = await p.$$eval('#lineas .pill-cuota b', (b) => b.map((x) => x.textContent));
+    assert.ok(cuotas.length > 0); cuotas.forEach((c) => assert.ok(numAR(c) >= 1.4, 'cuota ' + c));
+    await selMas(p, '#f-cuota', '1.30'); await esperar(p);
+    assert.strictEqual(numContador(await st(p)), esperados(MIN_P, undefined, undefined, undefined, 1.3));
+    assert.match(await p.textContent('#mas-filtros-n'), /1 activo/);
+    await selMas(p, '#f-cuota', '2.00'); await esperar(p);
+    assert.strictEqual(numContador(await st(p)), esperados(MIN_P, undefined, undefined, undefined, 2));
+    await selMas(p, '#f-cuota', '1.40'); await esperar(p);
+    assert.strictEqual(numContador(await st(p)), esperados(MIN_P));
+  });
+
   await paso('móvil: filtros (probabilidad, semáforo, grupos, búsqueda con tildes, partido, más filtros)', async () => {
     await ir(p, '#/lineas');
     assert.strictEqual(numContador(await st(p)), esperados(MIN_P));
@@ -238,8 +254,9 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     // Recomendada: contadores = lista (cada jugador cuenta una vez, por el color de su línea recomendada)
     await selMas(p, '#f-prob', 'rec'); await esperar(p);
     const n = await p.evaluate(() => ['verde', 'amarillo', 'rojo'].map((c) => +document.querySelector('#n-' + c).textContent));
-    assert.strictEqual(n[0] + n[1] + n[2], GRUPOS.filter(esPrincipal).length);
-    assert.strictEqual(numContador(await st(p)), new Set(GRUPOS.filter(esPrincipal).map((g) => g.id)).size, 'el contador cuenta jugadores');
+    const conRec = GRUPOS.filter(esPrincipal).filter((g) => { const r = U.recPaso(g); return r && r.cu >= CUOTA_DEF - 1e-9; });   // la recomendada también tiene que cumplir la cuota mínima (1,40)
+    assert.strictEqual(n[0] + n[1] + n[2], conRec.length);
+    assert.strictEqual(numContador(await st(p)), new Set(conRec.map((g) => g.id)).size, 'el contador cuenta jugadores');
     await p.click('#f-color [data-c="verde"]'); await p.click('#f-color [data-c="amarillo"]'); await esperar(p);
     assert.ok(numContador(await st(p)) > 0 && numContador(await st(p)) <= n[2], 'solo rojo: jugadores con una línea recomendada roja (≤ filas rojas)');
     assert.ok(await p.evaluate(() => [...document.querySelectorAll('#lineas .linea')].every((e) => e.classList.contains('c-rojo'))));
@@ -1051,7 +1068,7 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     const g = await q.evaluate(() => ({ fila: document.querySelector('#lineas .linea').getBoundingClientRect().top - (() => { const n = document.querySelector('#real-semaforo'); return n && !n.hidden ? n.getBoundingClientRect().height + 6 : 0; })(), ayuda: document.querySelector('#ayuda-lineas').open, mas: document.querySelector('#mas-filtros').open }));
     assert.ok(g.fila < 360, 'primera fila de datos en ' + Math.round(g.fila) + ' px');
     assert.deepStrictEqual([g.ayuda, g.mas, await q.isVisible('#f-prob'), await q.isVisible('#f-partido'), await q.isVisible('#f-q')], [false, false, false, false, true]);
-    await q.click('#ayuda-lineas summary'); assert.match(await q.textContent('#ayuda-lineas .ayuda'), /Cuota de Betano ≥ 1,30/);
+    await q.click('#ayuda-lineas summary'); assert.match(await q.textContent('#ayuda-lineas .ayuda'), /Cuota de Betano ≥ 1,40/);
     await q.click('#ayuda-lineas summary');
     // con un partido elegido, «Más filtros» lo dice y el contador también
     await q.click('#mas-filtros summary'); await selMas(q, '#f-partido', DATOS.partidos[0].gid); await esperar(q);
@@ -1540,7 +1557,7 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     assert.ok(e.length >= 10 && bajaTramos(e), 'ventaja de mayor a menor, las «revisá» al final: ' + e.slice(0, 12));
     assert.ok(e.slice(0, 5).every((x) => x <= 15), 'arriba no hay filas «revisá»: ' + e.slice(0, 5));
     // la misma lista que ordena la página con los datos: los primeros 10 jugadores coinciden
-    const res = GRUPOS.filter(esPrincipal).filter((g) => g.pasos.some((s) => ['verde', 'amarillo'].includes(s.c) && s.p >= MIN_P)).map((g) => ({ g, s: g.pasos.filter((s) => ['verde', 'amarillo'].includes(s.c) && s.p >= MIN_P).reduce((a, b) => (b.L > a.L ? b : a)) }));
+    const res = GRUPOS.filter(esPrincipal).filter((g) => g.pasos.some((s) => ['verde', 'amarillo'].includes(s.c) && s.p >= MIN_P && s.cu >= CUOTA_DEF)).map((g) => ({ g, s: g.pasos.filter((s) => ['verde', 'amarillo'].includes(s.c) && s.p >= MIN_P && s.cu >= CUOTA_DEF).reduce((a, b) => (b.L > a.L ? b : a)) }));
     assert.deepStrictEqual(await q.$$eval(LID, (r) => r.slice(0, 10).map((x) => x.dataset.k)), U.agruparPorJugador(U.ordenarLista(res, 'edge', 'l10')).slice(0, 10).map((o) => gkey(o.lider.g)));
     await q.click('.cab-tabla [data-orden="p"]'); await esperar(q);
     assert.strictEqual(await q.inputValue('#f-orden'), 'p');
@@ -1718,7 +1735,7 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     const q = await nuevaPagina(movil, errores, 'móvil-cuota-min');
     await ir(q); await q.evaluate(() => localStorage.clear());
     await ir(q, '#/lineas');
-    await selMas(q, '#f-prob', '0.55'); await q.click('#f-color [data-c="rojo"]'); await q.selectOption('#f-orden', 'p'); await esperar(q);   // las más probables son las de cuota más baja
+    await selMas(q, '#f-prob', '0.55'); await selMas(q, '#f-cuota', '1.30'); await q.click('#f-color [data-c="rojo"]'); await q.selectOption('#f-orden', 'p'); await esperar(q);   // las más probables son las de cuota más baja (con la cuota mínima de Líneas en 1,30)
     const cuotas = await q.$$eval('#lineas .pill-cuota b', (b) => b.map((x) => x.textContent));
     assert.ok(cuotas.length >= 20, 'filas: ' + cuotas.length);
     cuotas.forEach((c) => assert.ok(numAR(c) >= 1.3, 'cuota ' + c));
@@ -1740,11 +1757,11 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     await ir(q, '#/sugeridas');
     const sug = await q.$$eval('#sug-dia .cx-pata [data-t="cu"]', (e) => e.map((x) => x.textContent.match(/@([\d,]+)/)[1]));
     assert.ok(sug.length >= 3);
-    sug.forEach((c) => assert.ok(numAR(c) >= 1.3, 'sugerida @' + c));
+    sug.forEach((c) => assert.ok(numAR(c) >= 1.4, 'sugerida @' + c));
     await q.fill('#a-cuota', '2'); await q.selectOption('#a-n', '2'); await q.selectOption('#a-pmin', '0.7'); await q.click('#armar .armar-btn'); await esperar(q, 300);
     const arm = await q.$$eval('#armar-res .cx-pata [data-t="cu"]', (e) => e.map((x) => x.textContent.match(/@([\d,]+)/)[1]));
-    if (arm.length) arm.forEach((c) => assert.ok(numAR(c) >= 1.3, 'armá @' + c));
-    assert.match(await q.textContent('#armar-res'), /cuota de cada pata ≥ 1,30/);
+    if (arm.length) arm.forEach((c) => assert.ok(numAR(c) >= 1.4, 'armá @' + c));
+    assert.match(await q.textContent('#armar-res'), /cuota de cada pata ≥ 1,40/);
     await q.evaluate(() => localStorage.clear());
     await q.close();
   });
@@ -2061,7 +2078,7 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
 
   await paso('móvil: estado del jugador visible en cada fila, en español (diccionario único), y «Ocultar dudosos y bajas»', async () => {
     const d = clon();
-    const ps = distintos(GRUPOS.filter(esPrincipal)).filter((g) => g.pasos.some((s) => ['verde', 'amarillo'].includes(s.c) && s.p >= MIN_P)).slice(0, 4);
+    const ps = distintos(GRUPOS.filter(esPrincipal)).filter((g) => g.pasos.some((s) => ['verde', 'amarillo'].includes(s.c) && s.p >= MIN_P && s.cu >= CUOTA_DEF)).slice(0, 4);
     d.grupos.forEach((g) => { delete g.est; });
     const marcar = (j, est) => d.grupos.forEach((g) => { if (g.id === j.id) g.est = est; });
     marcar(ps[0], 'Questionable'); marcar(ps[1], 'Out'); marcar(ps[2], 'Probable');
@@ -2325,7 +2342,7 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     const d = clon(), libres = d.partidos.filter((p) => +p.estado === 1);
     assert.ok(libres.length > 0, 'hace falta un partido sin empezar en los datos');
     const gids = new Set(libres.map((p) => p.gid));
-    const aptos = d.grupos.filter((g) => !g.per && ['pts', 'reb', 'ast'].includes(g.m) && gids.has(g.gid) && !g.est && g.pasos.some((s) => s.c !== 'rojo' && s.p >= 0.6 && s.cu >= 1.3));
+    const aptos = d.grupos.filter((g) => !g.per && ['pts', 'reb', 'ast'].includes(g.m) && gids.has(g.gid) && !g.est && g.pasos.some((s) => s.c !== 'rojo' && s.p >= 0.6 && s.cu >= 1.4));
     const vistos = new Set(), elegidos = [];
     aptos.forEach((g) => { if (!vistos.has(g.id) && elegidos.length < 3) { vistos.add(g.id); elegidos.push(g); } });
     assert.strictEqual(elegidos.length, 3, 'hacen falta 3 jugadores aptos');

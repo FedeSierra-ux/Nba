@@ -90,7 +90,7 @@ test('filtrarCuotaMin saca las líneas que pagan menos de 1,30, descarta grupos 
   assert.strictEqual(U.CUOTA_MIN, 1.3);
   const paso = (L, cu, p, c) => ({ L, cu, p, c, r10: 0.5, rt: 0.5, fl: [] });
   const original = [
-    // la verde más alta (7,5 @1,20) se va: la recomendada pasa a la verde que queda (8,5 @1,30, el borde se queda)
+    // la verde más alta (7,5 @1,20) se va; la recomendada prioriza las cuotas ≥ 1,40 (0.14): la amarilla 10,5 @1,60 gana a la verde 8,5 @1,30
     grupo({ id: 1, rec: 9.5, pasos: [paso(6.5, 1.12, 0.9, 'verde'), paso(9.5, 1.25, 0.82, 'verde'), paso(8.5, 1.3, 0.78, 'verde'), paso(10.5, 1.6, 0.6, 'amarillo')] }),
     // sin verdes con cuota: la amarilla más alta
     grupo({ id: 2, rec: 4.5, pasos: [paso(4.5, 1.2, 0.85, 'verde'), paso(5.5, 1.4, 0.7, 'amarillo'), paso(6.5, 1.7, 0.62, 'amarillo'), paso(7.5, 2.1, 0.5, 'rojo')] }),
@@ -110,17 +110,37 @@ test('filtrarCuotaMin saca las líneas que pagan menos de 1,30, descarta grupos 
   const por = Object.fromEntries(r.map((g) => [g.id, g]));
   r.forEach((g) => g.pasos.forEach((s) => assert.ok(s.cu >= 1.3, `grupo ${g.id}: línea ${s.L} @${s.cu}`)));
   assert.deepStrictEqual(por[1].pasos.map((s) => s.L), [8.5, 10.5]);
-  assert.strictEqual(por[1].rec, 8.5);
+  assert.strictEqual(por[1].rec, 10.5);
   assert.strictEqual(por[2].rec, 6.5);
   assert.strictEqual(por[3].rec, 2.5);
   assert.strictEqual(por[5], original[4]);
   assert.strictEqual(por[6].menos, null);
-  assert.strictEqual(U.recPaso(por[1]).L, 8.5, 'recPaso usa la recomendada recalculada');
+  assert.strictEqual(U.recPaso(por[1]).L, 10.5, 'recPaso usa la recomendada recalculada');
   // otra cuota mínima, entradas raras y líneas sin cuota (se dejan: no pagan menos, no tienen cuota publicada)
   assert.deepStrictEqual(U.filtrarCuotaMin([original[0]], 1.5)[0].pasos.map((s) => s.L), [10.5]);
   assert.deepStrictEqual(U.filtrarCuotaMin(null), []);
   assert.deepStrictEqual(U.filtrarCuotaMin([null, 3, { pasos: 'x' }, { pasos: [] }]), []);
   assert.strictEqual(U.filtrarCuotaMin([grupo({ pasos: [paso(3.5, null, 0.7, 'verde')] })])[0].pasos.length, 1);
+});
+test('cuota prioritaria 1,40 (0.14): recLinea, filtro de Líneas, armá tu combinada y bajas', () => {
+  assert.strictEqual(U.CUOTA_PREF, 1.4);
+  assert.deepStrictEqual(U.CUOTAS_FILTRO, [1.3, 1.4, 1.5, 1.6, 1.8, 2]);
+  assert.strictEqual(U.leerCuotaMin('1.50'), 1.5); assert.strictEqual(U.leerCuotaMin('1,6'), 1.6); assert.strictEqual(U.leerCuotaMin(1.3), 1.3);
+  ['x', null, undefined, '', 0, 9, '1.45'].forEach((v) => assert.strictEqual(U.leerCuotaMin(v), 1.4, String(v)));
+  // la recomendada sale de las ≥ 1,40 si hay alguna verde o amarilla ahí; si no, de todas
+  const P = (L, cu, c, p) => ({ L, cu, c, p });
+  assert.strictEqual(U.recLinea([P(1, 1.32, 'verde', 0.8), P(3, 1.45, 'amarillo', 0.6), P(5, 2.1, 'rojo', 0.4)]), 3);
+  assert.strictEqual(U.recLinea([P(1, 1.32, 'verde', 0.8), P(3, 1.35, 'verde', 0.7), P(5, 2.1, 'rojo', 0.4)]), 3, 'ninguna verde/amarilla ≥ 1,40: la de siempre');
+  assert.strictEqual(U.recLinea([P(1, 1.32, 'verde', 0.8), P(3, 1.5, 'verde', 0.7)]), 3);
+  // armá tu combinada: ninguna pata paga menos de 1,40 salvo que se pida
+  const g = (id, gid, cu) => ({ id, gid, j: 'J' + id, eq: 'A', riv: 'B', m: 'pts', mod: 'completo', est: null, pasos: [{ L: 10.5, p: 0.8, cu, c: 'verde' }] });
+  const grupos = [g(1, 'x', 1.35), g(2, 'y', 1.45), g(3, 'z', 1.5)];
+  const op = { T: 2, n: 2, pmin: 0.6, colores: ['verde'], porJuego: 1, tipos: ['pts'], excluidos: {} };
+  const r = U.armarCombinada(grupos, op, Sug);
+  assert.deepStrictEqual(r.legs.map((l) => l.g.id).sort(), [2, 3]);
+  const baja = U.armarCombinada(grupos, Object.assign({}, op, { n: 3, T: 2.5 }), Sug);
+  assert.strictEqual(baja.error, 'pocas'); assert.strictEqual(baja.alcanza, 2);
+  assert.strictEqual(U.armarCombinada(grupos, Object.assign({}, op, { n: 3, T: 2.5, cuotaMin: 1.3 }), Sug).legs.length, 3);
 });
 test('recLinea: verde más alta, si no amarilla más alta, si no la de mayor probabilidad', () => {
   assert.strictEqual(U.recLinea([]), null);
@@ -206,12 +226,12 @@ test('armarCombinada: ninguna pata paga menos de 1,30 aunque los datos la traiga
 });
 test('armarCombinada: explica por qué no se puede (pocas líneas o cuota inalcanzable)', () => {
   const g = (id, gid, p, cu, c = 'verde') => ({ id, gid, j: 'J' + id, eq: 'A', riv: 'B', m: 'pts', mod: 'completo', est: null, pasos: [{ L: 10.5, p, cu, c }] });
-  const grupos = [g(1, 'x', 0.8, 1.3), g(2, 'y', 0.75, 1.4), g(3, 'z', 0.5, 2.5)];
+  const grupos = [g(1, 'x', 0.8, 1.45), g(2, 'y', 0.75, 1.4), g(3, 'z', 0.5, 2.5)];
   const op = { T: 3, n: 3, pmin: 0.65, colores: ['verde'], porJuego: 1, tipos: ['pts'], excluidos: {} };
   const pocas = U.armarCombinada(grupos, op, Sug);
   assert.strictEqual(pocas.error, 'pocas'); assert.strictEqual(pocas.alcanza, 2);
   const cuota = U.armarCombinada(grupos, Object.assign({}, op, { n: 2 }), Sug);
-  assert.strictEqual(cuota.error, 'cuota'); assert.ok(Math.abs(cuota.maxCuota - 1.82) < 1e-9);
+  assert.strictEqual(cuota.error, 'cuota'); assert.ok(Math.abs(cuota.maxCuota - 2.03) < 1e-9);
   const ok = U.armarCombinada(grupos, Object.assign({}, op, { n: 2, T: 1.8 }), Sug);
   assert.deepStrictEqual(ok.legs.map((l) => l.g.id).sort(), [1, 2]);
   assert.strictEqual(U.armarCombinada(grupos, Object.assign({}, op, { n: 2, T: 1.8, porJuego: 1, excluidos: { 1: true } }), Sug).error, 'pocas');
