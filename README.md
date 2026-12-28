@@ -2,7 +2,63 @@
 
 Página que toma las líneas de jugadores NBA del día, las cruza con spread, riesgo de blowout, back-to-back y lesiones, y les pone un **semáforo de riesgo**. Permite armar combinadas pata por pata viendo la cuota y la probabilidad en vivo.
 
-**Versión 0.15.0**
+**Versión 0.16.0**
+
+## Novedades de la 0.16.0: «Las 10 que más vienen saliendo» en el inicio, modelo revisado y una baja reciente que no se marcaba
+
+### En el inicio: las 10 que más vienen saliendo
+
+- Arriba de los partidos, **las 10 líneas «más de» con cuota de 1,40 o más que más se vienen cumpliendo**, mirando los **últimos 10, 15 o 20 partidos** del jugador (tres botones; se recuerda el elegido). Cada fila: puesto, jugador, línea y mercado, cuota de Betano, cuántas se cumplieron («9 de 10», y más chico el acierto de las otras dos ventanas), la probabilidad del modelo con su semáforo y el botón para sumarla a la combinada; con lugar (escritorio) también el gráfico de los últimos 10 y la ventaja. Tocar la fila abre al jugador en esa línea. Un segundo control elige **Principales** (de arranque) o **Todos los mercados**.
+- Reglas (iguales en la página y en la foto del historial, `docs/top.js`): solo partidos que no empezaron; **una línea por jugador** (la de mejor acierto; si no, 10 filas podían ser el mismo jugador en pts, PRA y PR); el jugador tiene que tener la ventana **completa** (10, 15 o 20 partidos jugados); a igual acierto gana la de **mayor probabilidad del modelo**; los mercados de un cuarto no entran, ni los jugadores descartados o dudosos (los «cuestionables» quedan, con su etiqueta). Por defecto **mercados principales** (puntos, rebotes, asistencias y sus combos); «Todos» suma triples, robos, tapones, etc.
+- **Es un filtro, no una recomendación.** Reconstruido día por día con el historial (18 días, cuota ≥ 1,40):
+
+| Las 10 del día según… | Se cumplieron | Cuota media | Hacía falta | ROI |
+|---|---|---|---|---|
+| Acierto en los últimos 10 | 62,2 % (180) | 1,51 | 66,2 % | −5,9 % |
+| Acierto en los últimos 15 | 64,0 % (172) | 1,52 | 65,8 % | −3,6 % |
+| Acierto en los últimos 20 | 62,9 % (167) | 1,52 | 65,8 % | −5,5 % |
+| Probabilidad de la casa | 60,6 % (180) | | | |
+| Probabilidad del modelo | 70,0 % (180) | 1,42 | 70,4 % | −0,8 % [−11,3; +9,5] |
+
+  Las líneas que vienen 8 o 9 de 10 se cumplen casi exactamente lo que dice la cuota (55,1 % contra 55,5 %); las que vienen **10 de 10**, 54,1 % (37 líneas). La racha ya está en el precio. Lo que mejor ordenó fue la probabilidad del modelo; por eso desempata. Son 18 días: sirve para elegir, no para esperar ganancia.
+- **Se mide solo.** La foto pre-partido guarda las tres listas (`top` en `historial/<fecha>.json`; se renueva en cada corrida completa **hasta que empieza el primer partido** y ahí queda fija, porque la primera foto del día sale cuando Betano todavía no publicó la mitad de los partidos) y `resultados.py` las califica: `calibracion.json` trae `top.ventanas.{l10,l15,l20}` con líneas, acierto, lo que esperaba la casa, cuota media y ROI. La nota al pie de la sección muestra ese récord en cuanto junta 30 líneas; hasta entonces muestra la reconstrucción de la tabla. «Cómo se calcula» tiene un apartado nuevo.
+
+### El modelo, revisado otra vez con resultados reales
+
+Con 23 días y 59.523 líneas (18 días de prueba, 49.986 líneas, *walk-forward* por día):
+
+- **La calibración vigente sigue siendo la mejor de todo lo probado** y sigue empatando con la casa: Brier 0,2071 contra 0,2078 (−6,5e-4, intervalo por días [−12,0; −0,6], mejor 13 de 18 días). En la zona que se juega (cuota ≥ 1,40 y probabilidad de la casa ≥ 45 %, 24.367 líneas) la diferencia es −4,4e-4 [−10,4; +2,6]: no se distingue de cero.
+- **Se probaron unas 25 variantes y ninguna mejoró** (diferencias de 1e-4 o menos, casi todas en contra): pesos separados para el acierto y la proyección, solo proyección, quiebre en los favoritos, términos por altura de la línea, interceptos por mercado, racha de 10 y de 20, tendencia de minutos, ventanas más cortas, menos regularización, dos regímenes según la probabilidad de la casa y confiar distinto cuando el modelo está por encima o por debajo de la casa. No se cambió ningún parámetro.
+- **Sigue algo optimista arriba**: las líneas de cuota ≥ 1,40 y probabilidad ≥ 60 % prometían 63,0 % y se cumplieron 60,6 % (3.070 líneas; la casa esperaba 62,8 %). El ajuste de las sugeridas de la 0.15 ya lo corrige.
+- Cuando el modelo está **por encima** de la casa se pierde menos (−6,5 % con 3 puntos o más a favor, 367 líneas) que cuando está por debajo (−15,3 %), pero nunca se gana.
+
+### Corregido: la baja reciente no se marcaba antes del partido
+
+La marca «Sin Apellido» y la tabla «Bajas recientes avisadas antes del partido» dependían del estado de lesión del tablero de LudoProps, pero **el tablero no trae filas de los jugadores que están descartados**: la lista de ausentes salía siempre vacía y `br` valía 0 en las ≈ 11.800 líneas de los 6 días guardados. Ahora los descartados se toman por nombre de las lesiones de ESPN (estado «Out») y del texto de ajuste de LudoProps («Sin X, …»), y se cruzan con el plantel de los box scores (que ahora toma equipo y nombre de la foto completa de cada día: con la liviana, 33 de 137 titulares quedaban sin identificar). Quien figura en el tablero sin estado de baja no cuenta como ausente. Con los datos del 28/12: 213 de 1.072 jugador-mercado marcados (compañeros de Stephen Curry y de Jonathan Kuminga, descartados ese día). La tabla honesta empieza a juntar días desde esta versión.
+
+### Datos
+
+- **`hoy.json`**: `h` y `n` de cada paso traen la ventana nueva `l15`.
+- **`historial/<fecha>.json`**: `top` (`{l10, l15, l20}`, cada una una lista de `{id, gid, m, per, L, cu, p, pi, h, n}`); en cada línea principal `ap: [L, cuota más, cuota menos, p]` (**apertura**: la primera foto del día, para medir cuánto se mueve la línea hasta el partido) y `partidos: {gid: {sp, fav, tot}}` (spread, favorito y total pre-partido).
+- **`calibracion.json`**: `top: {desde, ventanas: {l10|l15|l20: {dias, n, ganadas, anuladas, tasa, casa, p_media, cuota_media, roi}}}`.
+
+### Lo que dejó la investigación
+
+Se revisaron los modelos caseros publicados (X, GitHub, Reddit), las páginas conocidas (Props.cash, Outlier, PropsHawk, PropAnalytix, RotoWire, LudoProps) y lo publicado sobre mercados de apuestas:
+
+- **Nadie que publique números con muestra grande le gana a su propia casa con datos públicos.** Lo que sobrevive fuera de muestra es comparar casas entre sí, apostar temprano (antes de que la línea se mueva) y evitar las líneas altas de la escalera. Los filtros por racha y la defensa por posición no muestran valor.
+- **LudoProps dice lo mismo de su propio modelo**: en su página, «en las líneas de Betano el modelo todavía no le viene ganando a la casa: no cuenta como ventaja». En su tablero del 28/12, 10 puntos más de acierto en los últimos 10 partidos le suben la probabilidad apenas 1 punto.
+- **Las combinadas son donde la casa más gana**: en Nueva Jersey se queda con 17 a 19 % en combinadas contra 3 a 5 % en simples (Whelan, 2026). Con patas de cuota 1,40 a 1,50 y el margen de Betano, 3 patas ya cargan unos 20 a 25 puntos de margen.
+- **Las páginas de «hit rate»** (PropsHawk, PropAnalytix, Props.cash) no tienen modelo de probabilidad ni publican récord; trabajan con casas de EE. UU. (ninguna trae Stake ni Betano). PropAnalytix aclara que sus tarjetas son «filtros automáticos, no recomendaciones»: la sección nueva sigue ese criterio y además publica su récord.
+- **Cuotas de bet365 ya vienen en los datos de LudoProps** y hoy no se usan: la cuota de la línea principal en el tablero (`b365`) y una escalera en las líneas redondas de la ficha (`b365.escalera`). En 28 líneas comparadas, bet365 pagó en mediana 6 % más que Betano.
+- **Segunda referencia gratis y sin clave** (comprobado que responden; no se sumaron): Pinnacle (línea principal), Bovada (escaleras completas), ESPN `propBets` (DraftKings, el mismo servidor que ya se usa).
+- **Stake**: no tiene API pública. Sus props los arma Swish Analytics; la línea principal coincide con la de Betano en 98 % de los casos pero el precio no (mediana 3,8 % de diferencia entre 1,40 y 2,00; Stake paga algo más entre 1,30 y 1,70 y bastante menos arriba de 2,50). Los proveedores que la traen son de pago (odds-api.io, SportsGameOdds). Los términos de Stake prohíben la captura automática, así que no se consulta desde el workflow.
+
+- **Lesiones al instante (Underdog NBA en X)**: la cuenta ahora es `@UnderdogNBA`. Leerla completa y al segundo solo se puede con la API oficial de X, que es paga por uso (0,005 USD por posteo leído; estimado 9 a 30 USD por mes). Los espejos gratis (Nitter, RSSHub, Bluesky, Telegram) están caídos, bloqueados o incompletos. Lo que sí responde gratis y sin clave: el **reporte oficial de lesiones de la NBA** (un PDF nuevo cada 15 minutos; los posteos «listed out/questionable» de Underdog salen de ahí, segundos después), el JSON de **quintetos e inactivos** de NBA.com con id de jugador, y el feed de noticias de la app de Underdog (RotoWire, 5 a 10 minutos de atraso). Las lesiones de ESPN que usa hoy la app llegan 10 a 15 minutos después o más. No se sumó nada de esto en esta versión.
+
+### Pruebas
+
+`tests/top.test.js` (nuevo, 19 pruebas), 9 pruebas nuevas en `test_resultados.py`, `test_datos.py`, `test_calibracion.py` y `test_cumple.py`, y un paso nuevo en `tests/e2e.js`. Suites: 233 pruebas de Python y 172 de Node (3 salteadas: piden datos reales). El e2e completo con los datos del 28/12 (4 partidos): 83 pasos bien y 3 que fallan igual sin este cambio. La sección se revisó en Chromium a 320, 390 y 1360 px (teclado, lector de pantalla, sin desborde entre 320 y 1600 px).
 
 ## Novedades de la 0.15.0: bajas recientes, «qué se cumple más», líneas con barra y sugeridas más honestas
 
@@ -229,7 +285,7 @@ La escalera de cuotas de Betano se baja para **puntos, rebotes y asistencias** (
 - **Jugadores con pocos minutos:** Betano publica props sobre todo para titulares y rotación fija (≈ 28 min de promedio). Los que no tienen cuota juegan ≈ 21 min. En puntos hay 118 de 153 jugadores con cuota.
 - **Líneas muy bajas:** Betano publica unas 6 líneas por jugador alrededor de la principal. Una línea muy segura (por ejemplo +2,5 rebotes cuando el promedio es 6) suele no estar porque pagaría menos de ~1,15, y las que Betano publica por debajo de **1,30** no se muestran (no aportan a una combinada).
 
-**Stake** no tiene API pública (el sitio bloquea consultas automáticas) y los proveedores que la ofrecen son de pago. Por eso la cuota de Stake se escribe a mano en cada pata de la combinada.
+**Stake** no tiene API pública y sus términos prohíben la captura automática; los proveedores que la ofrecen son de pago (ver «Lo que dejó la investigación» en la 0.16.0). Por eso la cuota de Stake se escribe a mano en cada pata de la combinada, o se carga con la foto del cupón desde la IA.
 
 ## Uso
 
@@ -237,7 +293,7 @@ La escalera de cuotas de Betano se baja para **puntos, rebotes y asistencias** (
 python3 scripts/resultados.py          # califica los días anteriores y recalcula docs/data/calibracion.json
 python3 scripts/actualizar.py          # corrida COMPLETA: baja los datos de hoy (≈3 min) y escribe docs/data/hoy.json
 python3 scripts/actualizar.py --liviano   # corrida LIVIANA (≈17 consultas, segundos): refresca lo que cambia rápido; ver más abajo
-node scripts/foto_sugeridas.js         # guarda las combinadas sugeridas pre-partido en el historial del día
+node scripts/foto_sugeridas.js         # guarda las combinadas sugeridas y el top 10 pre-partido en el historial del día
 python3 -m http.server -d docs 8000    # abrir http://localhost:8000
 ```
 
@@ -319,9 +375,9 @@ Para volver atrás, Source → «Deploy from a branch» y `git add -f docs/data/
 | Archivo | Qué guarda |
 |---|---|
 | `hoy.json` | Partidos (`partidos[]`, con `espn`: id del partido en ESPN) y jugador-mercado (`grupos[]`) con su escalera de líneas (`pasos[]`, solo cuotas ≥ 1,30) y su registro de partidos (`tg`). Detalle abajo. Con Pages por workflow **no está en git** (está en `.gitignore`): lo genera cada corrida y se despliega directo; para desarrollar, `python3 scripts/actualizar.py`. |
-| `historial/<fecha>.json` | Foto pre-partido del día (solo partidos que no empezaron; las corridas tardías no pisan lo anterior): `lineas` (línea principal, con `p` del modelo y `pk` de la casa sin margen), `escalera` (todas las líneas `{id, gid, m, per, L, cu, p, pi, pe, pp, c}`; `pi`, `pe` y `pp` desde la 0.7, para poder calibrar la mezcla) y `sugeridas` (las combinadas del día, la primera foto pre-partido gana). |
+| `historial/<fecha>.json` | Foto pre-partido del día (solo partidos que no empezaron; las corridas tardías no pisan lo anterior): `lineas` (línea principal, con `p` del modelo y `pk` de la casa sin margen), `escalera` (todas las líneas `{id, gid, m, per, L, cu, p, pi, pe, pp, c}`; `pi`, `pe` y `pp` desde la 0.7, para poder calibrar la mezcla) `sugeridas` (las combinadas del día, la primera foto pre-partido gana) y, desde la 0.16, `top` (las 10 que más vienen saliendo por ventana; fijo desde que empieza el primer partido), `ap` en cada línea (apertura) y `partidos` (spread y total). |
 | `resultados/<fecha>.json` | Box score de los días terminados: `partidos` (estado y marcador) y `jugadores` (minutos y estadísticas; 0 minutos = no jugó). `completo` es falso hasta que terminan todos los partidos; se reintenta (últimos 7 días). |
-| `calibracion.json` | Acierto esperado vs. observado por color y por tramo de probabilidad (líneas principales y escalera), Brier del modelo vs. la casa, ROI de apuesta plana por color y récord de las combinadas sugeridas por nivel. |
+| `calibracion.json` | Acierto esperado vs. observado por color y por tramo de probabilidad (líneas principales y escalera), Brier del modelo vs. la casa, ROI de apuesta plana por color, récord de las combinadas sugeridas por nivel y, desde la 0.16, récord del top 10 por ventana (`top`). |
 
 #### `hoy.json` en detalle
 
@@ -334,7 +390,7 @@ Para volver atrás, Source → «Deploy from a branch» y `git add -f docs/data/
     - Ya avanzada la temporada (más de 50 partidos), «esta temporada» en las tasas son los partidos de esta temporada que están entre esos 50.
   - `temp`: los valores de esta temporada (las filas de `tg` con temporada = 1). Se mantiene porque la página lo muestra.
   - `mejor` = `{"segura": línea de mayor probabilidad con cuota ≥ 1,40 (o ≥ 1,30 si ninguna llega), "valor": línea de mayor valor esperado entre las de probabilidad ≥ 55 % y valor esperado positivo (o null), "rec": la recomendada}`.
-- **Paso** (`pasos[]`, solo cuotas ≥ 1,30, de la línea más baja a la más alta): `L`, `cu` (cuota de Betano), `p` (probabilidad final), `c` (semáforo), `ju` (1/p), `r10` y `rt` (acierto en los últimos 10 y en la temporada; `rt` es null con menos de 6 partidos en la temporada), `pi` (probabilidad de Betano sin margen), `pe` (acierto ponderado con la cuota como punto de partida), `pp` (proyección), `edge` (p − pi), `ev` (p × cu − 1), `h` (acierto por ventana: `l5`, `l10`, `l20`, `t`, `u50`; null si no hay partidos), `n` (partidos de cada ventana, mismas claves) y `fl` (avisos de esa línea, si hay).
+- **Paso** (`pasos[]`, solo cuotas ≥ 1,30, de la línea más baja a la más alta): `L`, `cu` (cuota de Betano), `p` (probabilidad final), `c` (semáforo), `ju` (1/p), `r10` y `rt` (acierto en los últimos 10 y en la temporada; `rt` es null con menos de 6 partidos en la temporada), `pi` (probabilidad de Betano sin margen), `pe` (acierto ponderado con la cuota como punto de partida), `pp` (proyección), `edge` (p − pi), `ev` (p × cu − 1), `h` (acierto por ventana: `l5`, `l10`, `l15` (0.16), `l20`, `t`, `u50`; null si no hay partidos), `n` (partidos de cada ventana, mismas claves) y `fl` (avisos de esa línea, si hay).
 - Sin registro de la ficha (mercados sin escalera, o si la ficha falló), las tasas salen de los últimos 20 valores del tablero (`ult20`); `h.t` se conoce solo si esos 20 cubren toda la temporada (si no, en la línea principal se usa el acierto de temporada del tablero).
 - **Claves que no se publican** (nadie las lee en `hoy.json`; `aj` es el texto del ajuste por ausentes, que se publica estructurado en `bj`): `aj`, `min_ult`, `dvp`, `sd`, `cu_mas` y `cu_menos` (las cuotas están en `pasos` y en `menos`); y en cada paso `pm` y `pk` pasaron a llamarse `pp` y `pi`. La foto del historial conserva `sd`, `cu_mas`, `cu_menos` y `pk`.
 - Tamaño: con `tg` en cada grupo, un día de 11 partidos pesa unos 3,8 MB (≈ 0,5 MB comprimido con gzip, que es lo que viaja: GitHub Pages lo sirve comprimido).
@@ -367,6 +423,7 @@ La prueba de punta a punta lee `docs/data/hoy.json`: si ya no está en git, gene
 | `nba_semaforo_apuestas_v1` | Mis apuestas (se validan al leer; exportalas para no perderlas al borrar los datos del navegador). |
 | `nba_semaforo_nombres_v1` | Nombres de jugadores por id: el historial y los resultados solo guardan ids, y no todos los jugadores juegan hoy. |
 | `nba_semaforo_acierto_v1` | La ventana de la columna de acierto de Líneas: `"l5"`, `"l10"`, `"l20"`, `"t"` (temporada) o `"u50"` (los `"r10"` / `"rt"` de la 0.6 se leen como `"l10"` / `"t"`). |
+| `nba_semaforo_top_v1` | Lo elegido en «Las 10 que más vienen saliendo»: `{ventana: "l10" \| "l15" \| "l20", mercados: "principales" \| "todos"}`. |
 
 ## Cómo funciona el semáforo
 

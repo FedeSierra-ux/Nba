@@ -988,11 +988,76 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     assert.ok(!(await q.isVisible('.bajas-como .ayuda')));
     await q.click('.bajas-como summary'); assert.ok(await q.isVisible('.bajas-como .ayuda'));
     assert.match(await q.textContent('#info-hoy'), /^Datos del \d\d\/\d\d\/\d{4} · actualizado hace 8 min/);
-    // el resumen va arriba de la lista de partidos: la primera tarjeta empieza antes de los 800 px
+    // el resumen va arriba de «Las 10 que más vienen saliendo» y esta, arriba de la lista de partidos: lo primero que sigue al resumen empieza
+    // antes de los 800 px (sin top que mostrar, la primera tarjeta)
     await q.click('#onboard-ok');
-    assert.ok(await q.evaluate(() => document.querySelector('.partido').getBoundingClientRect().top < 800));
+    assert.ok(await q.evaluate(() => { const t = document.querySelector('#top'), c = document.querySelector('.partido').getBoundingClientRect().top;
+      return t.hidden ? c < 800 : t.getBoundingClientRect().top < 800 && t.getBoundingClientRect().bottom <= c; }));
     await sinScrollHorizontal(q, 'Partidos con franja'); await captura(q, 'm-partidos-franja');
     await q.close();
+  });
+
+  await paso('móvil: «Las 10 que más vienen saliendo» en Partidos (cuota ≥ 1,40, una por jugador, ventanas de 10/15/20, mercados, agregar, se recuerda)', async () => {
+    const Top = require('../docs/top.js'), CL_TOP = 'nba_semaforo_top_v1';
+    const q = await nuevaPagina(movil, errores, 'móvil-top');
+    await ir(q); await q.evaluate((k) => { localStorage.removeItem(k[0]); localStorage.removeItem(k[1]); }, [CL_TOP, CL_TICKET]); await ir(q, '#/partidos');
+    const esp = (v, m) => Top.lista(GRUPOS, { ventana: v, mercados: m });          // rutasBase: todos los partidos «por empezar»
+    const filas = () => q.$$eval('#top-lista .linea', (els) => els.map((e) => ({ k: e.dataset.k, pos: e.querySelector('.col-pos').textContent.replace(/\D/g, ''), hit: e.querySelector('.hit-top b').textContent,
+      cuota: e.querySelector('.pill-cuota b').textContent, href: e.dataset.href, pres: e.querySelector('.add').getAttribute('aria-pressed') })));
+    const disp = Top.disponibles(GRUPOS), e10 = esp('l10', 'principales');
+    if (!e10.length) { assert.strictEqual((await filas()).length, 0); await q.close(); return; }      // datos sin líneas que cumplan: nada que mirar
+    assert.match(await q.textContent('#h-top'), /^Las 10 que más vienen saliendo$/);
+    let f = await filas();
+    assert.deepStrictEqual(f.map((x) => x.k), e10.map((x) => gkey(x.g)));
+    assert.ok(f.length <= 10 && new Set(e10.map((x) => x.g.id)).size === f.length, 'una línea por jugador, 10 como mucho');
+    f.forEach((x, i) => {
+      assert.strictEqual(x.pos, String(i + 1)); assert.strictEqual(x.cuota, U.fC(e10[i].s.cu)); assert.ok(e10[i].s.cu >= 1.4);
+      assert.strictEqual(x.hit, Math.round(e10[i].h * 10) + ' de 10'); assert.strictEqual(x.href, U.hrefJugador(e10[i].g.id, e10[i].g.m, e10[i].g.per, e10[i].s.L));
+    });
+    assert.strictEqual(await q.getAttribute('#top-ventana [data-v="l10"]', 'aria-checked'), 'true');
+    assert.strictEqual(await q.getAttribute('#top-mercados [data-m="principales"]', 'aria-checked'), 'true');
+    assert.match(await q.textContent('#top-nota'), /no asegura que siga/);
+    assert.strictEqual(await q.getAttribute('#top-nota a', 'href'), '#/resultados');
+    // datos anteriores a l15: esa opción queda apagada; si está, las tres ventanas listan lo que corresponde
+    assert.strictEqual(await q.isDisabled('#top-ventana [data-v="l15"]'), !disp.l15);
+    for (const v of ['l15', 'l20']) {
+      if (!disp[v]) continue;
+      await q.click(`#top-ventana [data-v="${v}"]`);
+      f = await filas(); const e = esp(v, 'principales'), n = +v.slice(1);
+      assert.deepStrictEqual(f.map((x) => x.k), e.map((x) => gkey(x.g)), v);
+      f.forEach((x, i) => assert.strictEqual(x.hit, Math.round(e[i].h * n) + ' de ' + n));
+    }
+    // teclado: flechas dentro del grupo; «Todos los mercados»
+    await q.focus('#top-mercados [data-m="principales"]'); await q.keyboard.press('ArrowRight');
+    assert.strictEqual(await q.evaluate(() => document.activeElement.dataset.m + '|' + document.activeElement.getAttribute('aria-checked')), 'todos|true');
+    const ult = disp.l20 ? 'l20' : 'l10';
+    assert.deepStrictEqual((await filas()).map((x) => x.k), esp(ult, 'todos').map((x) => gkey(x.g)));
+    // se recuerda al recargar
+    assert.deepStrictEqual(await q.evaluate((k) => JSON.parse(localStorage.getItem(k)), CL_TOP), { ventana: ult, mercados: 'todos' });
+    await ir(q, '#/partidos');
+    assert.strictEqual(await q.getAttribute(`#top-ventana [data-v="${ult}"]`, 'aria-checked'), 'true');
+    assert.strictEqual(await q.getAttribute('#top-mercados [data-m="todos"]', 'aria-checked'), 'true');
+    // «+» agrega la pata a Mi combinada y la fila lo refleja; tocar de nuevo la quita
+    const k0 = (await filas())[0].k, sel = `#top-lista .linea[data-k="${k0}"] .add`;
+    await q.click(sel);
+    assert.strictEqual(await q.getAttribute(sel, 'aria-pressed'), 'true');
+    assert.strictEqual(await q.textContent('#ticket-n'), '1');
+    assert.strictEqual((await q.evaluate((k) => JSON.parse(localStorage.getItem(k)).legs, CL_TICKET))[0].gkey, k0);
+    await q.click(sel);
+    assert.strictEqual(await q.getAttribute(sel, 'aria-pressed'), 'false');
+    assert.strictEqual(await q.textContent('#ticket-n'), '0');
+    await sinScrollHorizontal(q, 'Partidos con el top'); await captura(q, 'm-top');
+    await q.setViewportSize({ width: 320, height: 640 }); await sinScrollHorizontal320(q, 'Partidos con el top a 320');
+    await q.setViewportSize({ width: 390, height: 844 });
+    await q.evaluate((k) => localStorage.removeItem(k), CL_TOP);
+    await q.close();
+    // con todos los partidos empezados la sección no aparece
+    const d = clon(); d.partidos.forEach((x) => { x.estado = 3; x.estado_texto = 'Final'; });
+    const q2 = await nuevaPagina(movil, errores, 'móvil-top-empezados');
+    await q2.route('**/data/hoy.json', (r) => r.fulfill({ json: d }));
+    await ir(q2, '#/partidos');
+    assert.ok(await q2.isHidden('#top'));
+    await q2.close();
   });
 
   await paso('móvil (#13): tarjeta con líneas verdes y paliza explicada; toda la tarjeta lleva a Líneas (mouse y teclado) sin interactivos anidados', async () => {

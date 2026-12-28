@@ -158,6 +158,31 @@ class Foto(unittest.TestCase):
         self.assertEqual(sorted((x["id"], x["L"]) for x in f["escalera"]), [(1, 8.5), (1, 10.5), (2, 8.5), (2, 10.5)])
         self.assertEqual(f["sugeridas"], [{"id": "segura"}])
 
+    def test_conserva_el_top_guarda_la_apertura_y_el_spread(self):
+        antes = [{"gid": "g1", "estado": 1, "spread": 6.5, "fav": "AAA", "total": 228.5}, {"gid": "g2", "estado": 1, "spread": 2.0, "fav": "DDD", "total": 220}]
+        previa = act.foto_del_dia("2026-11-12", "t0", antes, [self.grupo(1, "g1", 9.5), self.grupo(2, "g2")])
+        # primera foto: la apertura es la propia línea
+        self.assertEqual({x["id"]: x["ap"][0] for x in previa["lineas"]}, {1: 9.5, 2: 10.5})
+        self.assertEqual(previa["partidos"], {"g1": {"sp": 6.5, "fav": "AAA", "tot": 228.5}, "g2": {"sp": 2.0, "fav": "DDD", "tot": 220}})
+        self.assertNotIn("top", previa)
+        previa["top"] = {"l10": [{"id": 1}], "l15": [], "l20": []}
+        ahora = [{"gid": "g1", "estado": 1, "spread": 8.5, "fav": "AAA", "total": 230}, {"gid": "g2", "estado": 2, "spread": 9.0, "fav": "DDD", "total": 221}]
+        f = act.foto_del_dia("2026-11-12", "t1", ahora, [self.grupo(1, "g1"), self.grupo(2, "g2", 30.5)], previa)
+        self.assertEqual(f["top"], {"l10": [{"id": 1}], "l15": [], "l20": []})          # la primera foto del top no se pisa
+        l1 = next(x for x in f["lineas"] if x["id"] == 1)
+        self.assertEqual((l1["L"], l1["ap"][0]), (10.5, 9.5))                           # línea de ahora y línea de apertura
+        self.assertEqual(len(l1["ap"]), 4)                                              # [L, cuota más, cuota menos, p]
+        # el partido que sigue sin empezar actualiza su spread; el que ya empezó conserva el de antes
+        self.assertEqual(f["partidos"], {"g1": {"sp": 8.5, "fav": "AAA", "tot": 230}, "g2": {"sp": 2.0, "fav": "DDD", "tot": 220}})
+
+    def test_apertura_de_una_foto_vieja_sin_ap(self):
+        previa = act.foto_del_dia("2026-11-12", "t0", [{"gid": "g1", "estado": 1}], [self.grupo(1, "g1", 9.5)])
+        for x in previa["lineas"]:
+            del x["ap"]                                                                  # foto de una versión anterior
+        f = act.foto_del_dia("2026-11-12", "t1", [{"gid": "g1", "estado": 1}], [self.grupo(1, "g1")], previa)
+        self.assertEqual(f["lineas"][0]["ap"][0], 9.5)
+        self.assertNotIn("partidos", f)                                                 # sin spread no se escribe nada
+
 
 class CrudoSintetico:
     """Copia local mínima de las respuestas (formato de --repetir) de un día con un partido y tres jugador-mercado:
@@ -325,7 +350,7 @@ class CorridaCompletaSinRed(CrudoSintetico, unittest.TestCase):
         self.assertEqual(pts["mejor"]["rec"], pts["rec"])
         self.assertEqual(pts["mejor"]["segura"], 18.5)          # 0.14: la más segura entre las que pagan ≥ 1,40
         self.assertGreaterEqual(next(s for s in pts["pasos"] if s["L"] == 18.5)["cu"], act.CUOTA_PREF)
-        self.assertEqual(pts["pasos"][0]["n"], {"l5": 5, "l10": 10, "l20": 16, "t": 14, "u50": 16})
+        self.assertEqual(pts["pasos"][0]["n"], {"l5": 5, "l10": 10, "l15": 15, "l20": 16, "t": 14, "u50": 16})
 
     def test_foto_del_historial(self):
         with open(os.path.join(self.salida, "historial", self.FECHA + ".json"), encoding="utf-8") as fh:

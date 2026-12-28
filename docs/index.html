@@ -15,7 +15,7 @@ window.__hoy.catch(function () {});</script>
 <link rel="preconnect" href="https://cdn.nba.com">
 <!-- Barlow 500/700 + Barlow Condensed 700 (números grandes): 3 archivos. El 600 se resuelve con el 700 y el 400 no se usa. No bloquea el primer pintado: se aplica cuando llega; sin red, quedan las fuentes del sistema -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700&amp;family=Barlow:wght@500;700&amp;display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="estilos.css?v=0.15.0">
+<link rel="stylesheet" href="estilos.css?v=0.16.0">
 </head>
 <body data-seccion="partidos" data-ticket="vacio">
 <a class="saltar" id="saltar" href="#contenido">Saltar al contenido</a>
@@ -109,6 +109,31 @@ window.__hoy.catch(function () {});</script>
           <ol class="franja-top" id="franja-top" aria-labelledby="franja-lab"></ol>
         </div>
         <p class="franja-datos" id="info-hoy"></p>
+      </section>
+      <!-- «Las 10 que más vienen saliendo» (docs/top.js arma la lista; app.js la pinta al llegar hoy.json) -->
+      <section class="top" id="top" aria-labelledby="h-top" hidden>
+        <div class="top-cab">
+          <h3 id="h-top">Las 10 que más vienen saliendo</h3>
+          <p class="top-sub">«Más de» con cuota de Betano de 1,40 o más · una línea por jugador</p>
+        </div>
+        <div class="top-ctl">
+          <div class="seg-v top-seg" id="top-ventana" role="radiogroup" aria-label="Partidos que se miran">
+            <button type="button" role="radio" aria-checked="true" data-v="l10">Últimos 10</button>
+            <button type="button" role="radio" aria-checked="false" data-v="l15" tabindex="-1">Últimos 15</button>
+            <button type="button" role="radio" aria-checked="false" data-v="l20" tabindex="-1">Últimos 20</button>
+          </div>
+          <div class="seg-v top-seg" id="top-mercados" role="radiogroup" aria-label="Mercados">
+            <button type="button" role="radio" aria-checked="true" data-m="principales" title="Puntos, rebotes, asistencias y combos">Principales</button>
+            <button type="button" role="radio" aria-checked="false" data-m="todos" tabindex="-1">Todos los mercados</button>
+          </div>
+        </div>
+        <p class="top-aviso" id="top-aviso" hidden></p>
+        <div class="tabla tabla-top" id="top-tabla">
+          <!-- cabecera de columnas (solo con lugar; cada celda de las filas ya lleva su rótulo para el lector de pantalla) -->
+          <div class="cab-top" aria-hidden="true"><span></span><span>Jugador</span><span class="cab-top-barras">Últimos 10</span><span class="cab-num">Acierto</span><span class="cab-num">Modelo</span><span class="cab-num">Ventaja</span><span></span></div>
+          <ol class="lineas top-lista" id="top-lista" role="list" aria-labelledby="h-top"></ol>
+        </div>
+        <p class="real-nota top-nota" id="top-nota"></p>
       </section>
       <p class="ayuda ayuda-partidos">Tocá un partido para ver sus líneas «más de». <a href="#/metodo">Cómo se calcula el semáforo</a></p>
       <h3 class="sub-partidos sr-only">Partidos</h3>
@@ -365,19 +390,20 @@ window.__hoy.catch(function () {});</script>
     </div>
   </aside>
 </main>
-<footer class="pie">NBA Semáforo v0.15.0 · <a href="#/metodo">Cómo se calcula</a> · Análisis estadístico, no garantiza resultados. Apostá con responsabilidad.</footer>
+<footer class="pie">NBA Semáforo v0.16.0 · <a href="#/metodo">Cómo se calcula</a> · Análisis estadístico, no garantiza resultados. Apostá con responsabilidad.</footer>
 <div class="sr-only" id="anuncio" aria-live="polite"></div>
-<script src="correlacion.js?v=0.15.0"></script>
-<script src="sugeridas.js?v=0.15.0"></script>
-<script src="calificar.js?v=0.15.0"></script>
-<script src="resultados.js?v=0.15.0"></script>
-<script src="apuestas.js?v=0.15.0"></script>
-<script src="vivo.js?v=0.15.0"></script>
-<script src="jugador.js?v=0.15.0"></script>
-<script src="tarjeta.js?v=0.15.0"></script>
-<script src="asistente.js?v=0.15.0"></script>
-<script src="pantallas.js?v=0.15.0"></script>
-<script src="filtros.js?v=0.15.0"></script>
-<script src="app.js?v=0.15.0"></script>
+<script src="correlacion.js?v=0.16.0"></script>
+<script src="sugeridas.js?v=0.16.0"></script>
+<script src="top.js?v=0.16.0"></script>
+<script src="calificar.js?v=0.16.0"></script>
+<script src="resultados.js?v=0.16.0"></script>
+<script src="apuestas.js?v=0.16.0"></script>
+<script src="vivo.js?v=0.16.0"></script>
+<script src="jugador.js?v=0.16.0"></script>
+<script src="tarjeta.js?v=0.16.0"></script>
+<script src="asistente.js?v=0.16.0"></script>
+<script src="pantallas.js?v=0.16.0"></script>
+<script src="filtros.js?v=0.16.0"></script>
+<script src="app.js?v=0.16.0"></script>
 </body>
 </html>

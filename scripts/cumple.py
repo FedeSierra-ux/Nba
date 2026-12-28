@@ -303,7 +303,9 @@ def ajuste_sugeridas(filas):
 
 def cargar_plantel(dir_datos, antes_de, leer):
     """Plantel con los resultados guardados en dir_datos/resultados anteriores a `antes_de` (AAAA-MM-DD). Los equipos y nombres salen
-    de la foto liviana de cada día (o de la completa si no está). leer(ruta) → dict o None. Sin carpeta de resultados, queda vacío."""
+    de la foto COMPLETA de cada día (o de la liviana si no está): la liviana solo trae las líneas verdes y las patas sugeridas, y con ella
+    1 de cada 4 titulares quedaba sin equipo ni nombre (no se lo podía reconocer cuando era baja). leer(ruta) → dict o None.
+    Sin carpeta de resultados, queda vacío."""
     import glob, os
     dias = []
     for ruta in sorted(glob.glob(os.path.join(dir_datos, "resultados", "*.json"))):
@@ -313,6 +315,6 @@ def cargar_plantel(dir_datos, antes_de, leer):
         res = leer(ruta)
         if not res:
             continue
-        foto = leer(os.path.join(dir_datos, "historial", fecha + ".lite.json")) or leer(os.path.join(dir_datos, "historial", fecha + ".json"))
+        foto = leer(os.path.join(dir_datos, "historial", fecha + ".json")) or leer(os.path.join(dir_datos, "historial", fecha + ".lite.json"))
         dias.append((fecha, foto, res))
     return plantel_de(dias)

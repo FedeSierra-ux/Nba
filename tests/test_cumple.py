@@ -80,6 +80,51 @@ class MarcarEnDatosDeHoy(unittest.TestCase):
         self.assertEqual(grupos[0]["br"]["q"][0]["id"], 1)
         self.assertTrue(grupos[0]["br"]["q"][0]["fig"])
 
+    def test_titular_sin_linea_se_encuentra_por_nombre(self):
+        # el caso real: el titular que es baja NO figura en el tablero (no tiene línea); se lo reconoce por nombre (ESPN / LudoProps)
+        grupos = [{"id": 2, "eq": "BOS", "m": "pts"}, {"id": 9, "eq": "NYK", "m": "pts"}]
+        tab = {"filas": [{"id": x["id"], "equipo": x["eq"], "nombre": x["j"]} for x in LINEAS if x["id"] != 1]}
+        bajas = act.marcar_bajas_recientes(grupos, tab, {}, None, "2026-11-20", plantel=plantel(), nombres={"BOS": {"astro uno"}})
+        self.assertEqual([b["id"] for b in bajas["BOS"]], [1])
+        self.assertEqual([("br" in g) for g in grupos], [True, False])
+
+    def test_quien_tiene_linea_y_no_figura_de_baja_no_cuenta_como_ausente(self):
+        grupos = [{"id": 2, "eq": "BOS", "m": "pts"}]
+        tab = {"filas": [{"id": x["id"], "equipo": x["eq"], "nombre": x["j"], "estado": None} for x in LINEAS]}
+        self.assertEqual(act.marcar_bajas_recientes(grupos, tab, {}, None, "2026-11-20", plantel=plantel(), nombres={"BOS": {"astro uno"}}), {})
+        self.assertNotIn("br", grupos[0])
+
+    def test_nombres_de_baja_junta_espn_y_el_ajuste_de_ludoprops(self):
+        esp = {("BOS", "astro uno"): {"estado": "Out", "fecha": "x"}, (None, "astro uno"): {"estado": "Out", "fecha": "x"},
+               ("BOS", "titular dos"): {"estado": "Day-To-Day", "fecha": "x"}}
+        filas = [{"equipo": "NYK", "ajuste_texto": "Sin Rival Nueve, Otro Más Jr. se proyecta +0,4 en puntos (estimado)."}, {"equipo": "NYK"}]
+        self.assertEqual(act.nombres_de_baja(filas, esp), {"BOS": {"astro uno"}, "NYK": {"rival nueve", "otro mas"}})
+        # un ajuste que no es texto (o una fila rara) no tira la corrida
+        self.assertEqual(act.nombres_de_baja([{"equipo": "NYK", "ajuste_texto": 5}, None, "x"], {}), {})
+
+    def test_el_plantel_se_arma_con_la_foto_completa_antes_que_con_la_liviana(self):
+        # la liviana solo trae líneas verdes: un titular que nunca tuvo una quedaba sin equipo ni nombre y no se lo reconocía de baja
+        import json, os, tempfile
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "resultados")); os.makedirs(os.path.join(d, "historial"))
+            for i in range(1, 7):
+                f = "2026-11-%02d" % i
+                res = {"partidos": {"g%d" % i: {"local": "BOS", "visita": "NYK"}}, "jugadores": {"1": {"min": 34, "pts": 25}, "2": {"min": 30, "pts": 12}}}
+                json.dump(res, open(os.path.join(d, "resultados", f + ".json"), "w"))
+                json.dump({"lineas": [{"id": 1, "eq": "BOS", "j": "Astro Uno"}, {"id": 2, "eq": "BOS", "j": "Titular Dos"}]}, open(os.path.join(d, "historial", f + ".json"), "w"))
+                json.dump({"lineas": [{"id": 2, "eq": "BOS", "j": "Titular Dos"}]}, open(os.path.join(d, "historial", f + ".lite.json"), "w"))
+            leer = lambda r: json.load(open(r)) if os.path.exists(r) else None
+            pl = cumple.cargar_plantel(d, "2026-11-20", leer)
+            self.assertEqual((pl.eq.get(1), pl.nombre.get(1)), ("BOS", "Astro Uno"))
+            grupos = [{"id": 2, "eq": "BOS", "m": "pts"}]
+            bajas = act.marcar_bajas_recientes(grupos, {"filas": []}, {}, d, "2026-11-20", nombres={"BOS": {"astro uno"}})
+            self.assertEqual([b["id"] for b in bajas["BOS"]], [1])
+            self.assertEqual(grupos[0]["br"]["q"][0]["j"], "Astro Uno")
+            # sin la completa se usa la liviana (no se rompe)
+            for i in range(1, 7):
+                os.remove(os.path.join(d, "historial", "2026-11-%02d.json" % i))
+            self.assertEqual(cumple.cargar_plantel(d, "2026-11-20", leer).eq, {2: "BOS"})
+
     def test_sin_resultados_guardados_no_marca_nada(self):
         grupos = [{"id": 2, "eq": "BOS", "m": "pts"}]
         self.assertEqual(act.marcar_bajas_recientes(grupos, {"filas": []}, {"BOS": {1}}, None, "2026-11-20", plantel=cumple.Plantel()), {})

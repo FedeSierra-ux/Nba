@@ -52,7 +52,7 @@ PESO_ANTERIOR = 0.6      # peso de un partido de la temporada pasada frente a un
 K_PRIOR = 6.0            # partidos «virtuales» que aporta la cuota de Betano (prior del acierto empírico)
 MEZCLA_EMP = 0.30        # p = 0,30 · acierto empírico con prior + 0,70 · proyección del modelo (backtest: la proyección aporta más que el acierto histórico)
 OVERROUND_DEF = 1.05     # sobreprecio supuesto si la línea principal no tiene cuota de «menos»
-VENTANAS = (("l5", 5), ("l10", 10), ("l20", 20))
+VENTANAS = (("l5", 5), ("l10", 10), ("l15", 15), ("l20", 20))
 COMBOS = {"pts": ("pts",), "reb": ("reb",), "ast": ("ast",), "pra": ("pts", "reb", "ast"),
           "pr": ("pts", "reb"), "pa": ("pts", "ast"), "ra": ("reb", "ast")}
 ESTADOS_ROJO = {"Questionable", "Doubtful", "Out", "Suspension", "Suspended", "Inactive", "Day-To-Day"}
@@ -724,7 +724,7 @@ def posterior(sw_hit, sw, pi, k=K_PRIOR):
 
 
 def tasas(filas, L, temporada_completa=True):
-    """Tasas de acierto (valor > L) por ventana: últimos 5, 10 y 20, esta temporada y todo el registro (hasta 50).
+    """Tasas de acierto (valor > L) por ventana: últimos 5, 10, 15 y 20, esta temporada y todo el registro (hasta 50).
     Devuelve (h, n): h con la tasa (None sin partidos) y n con la cantidad de partidos."""
     def tasa(x):
         return (round(sum(1 for f in x if f[0] > L) / len(x), 3) if x else None), len(x)
@@ -1053,15 +1053,44 @@ def _leer_json(ruta):
         return None
 
 
-def marcar_bajas_recientes(grupos, tab, ausentes, dir_datos, fecha, plantel=None):
+def nombres_de_baja(filas, esp):
+    """{equipo: {clave_nombre}} de quienes hoy son baja, por NOMBRE. El tablero de LudoProps solo trae filas de quienes tienen línea, así
+    que un titular que es baja casi nunca figura en él con su id (hasta la 0.15 se buscaba ahí y el aviso de «baja reciente» no se marcó
+    nunca). Dos fuentes: ESPN /injuries (estado «Out») y el texto del ajuste de LudoProps («Sin X, Y se proyecta…», del reporte oficial)."""
+    out = {}
+    for (eq, nom), reg in (esp or {}).items():
+        if eq and nom and isinstance(reg, dict) and reg.get("estado") == "Out":
+            out.setdefault(eq, set()).add(nom)
+    for f in filas or []:
+        t = f.get("ajuste_texto") if isinstance(f, dict) else None
+        m = _RE_SIN.match(t) if isinstance(t, str) else None       # una fila rara no debe tirar la corrida entera
+        if not m or not f.get("equipo"):
+            continue
+        for x in m.group(1).split(","):
+            if clave_nombre(x):
+                out.setdefault(f["equipo"], set()).add(clave_nombre(x))
+    return out
+
+
+def marcar_bajas_recientes(grupos, tab, ausentes, dir_datos, fecha, plantel=None, nombres=None):
     """Marca con «br» a los compañeros de un titular que hoy es baja y hasta ahora se perdió como mucho 1 partido (definiciones en
     scripts/cumple.py; los promedios salen de los resultados guardados en dir_datos/resultados). En los resultados reales, el «más de» de
     esos compañeros se cumplió más seguido que el del resto. g["br"] = {"q": [{id, j, min, pts, perdidos, fig}]} (sin la clave si no hay).
+    `ausentes` = {equipo: ids} (filas del tablero con estado de baja); `nombres` = {equipo: claves de nombre} (ver nombres_de_baja), que
+    se resuelven a ids con el plantel: es lo que encuentra a los titulares que no tienen línea hoy. Quien figura en el tablero con línea y
+    sin estado de baja no se cuenta como ausente aunque su nombre esté en `nombres` (LudoProps lo da por disponible).
     Devuelve {equipo: [bajas recientes]} para publicar en cada partido. Sin resultados guardados no marca nada."""
     pl = plantel or cumple.cargar_plantel(dir_datos, fecha, _leer_json)
     if not pl.hist:
         return {}
-    pl.ubicar([{"id": f.get("id"), "eq": f.get("equipo"), "j": f.get("nombre")} for f in tab.get("filas", [])])
+    filas = tab.get("filas", [])
+    pl.ubicar([{"id": f.get("id"), "eq": f.get("equipo"), "j": f.get("nombre")} for f in filas])
+    ausentes = {eq: set(ids) for eq, ids in (ausentes or {}).items()}
+    if nombres:
+        disponibles = {f.get("id") for f in filas if f.get("estado") not in ESTADOS_BAJA}
+        for pid, eq in pl.eq.items():
+            if pid not in disponibles and clave_nombre(pl.nombre.get(pid)) in nombres.get(eq, ()):
+                ausentes.setdefault(eq, set()).add(pid)
     bajas_eq = {eq: pl.bajas_recientes(eq, ids) for eq, ids in ausentes.items()}
     bajas_eq = {eq: bs for eq, bs in bajas_eq.items() if bs}
     for g in grupos:
@@ -1080,6 +1109,8 @@ def foto_del_dia(fecha, generado_en, partidos, grupos, previa=None):
       escalera : todas las líneas de la escalera {id, gid, m, per, L, cu, p, pi, pe, pp, c} (pi = probabilidad de Betano
                  sin margen; pe y pp = las dos partes de p, para poder calibrar la mezcla con los resultados)
       sugeridas: la escribe scripts/foto_sugeridas.js; acá solo se conserva.
+      top      : «las 10 que más vienen saliendo» por ventana ({l10, l15, l20}); también la escribe foto_sugeridas.js y acá se conserva.
+      partidos : {gid: {sp, fav, tot}} spread, favorito y total pre-partido. Cada línea principal lleva además «ap» (apertura).
     Solo partidos que no empezaron (estado 1): después del inicio las líneas ya no son pre-partido.
     Se combina con la foto anterior del mismo día (por jugador + mercado + período) para no perder
     la de los partidos que ya arrancaron."""
@@ -1106,11 +1137,26 @@ def foto_del_dia(fecha, generado_en, partidos, grupos, previa=None):
         claves = {(x["id"], x["m"], x.get("per")) for x in nuevos}
         return nuevos + [x for x in (viejos or []) if (x["id"], x["m"], x.get("per")) not in claves]
 
+    # «ap» = apertura: [línea, cuota más, cuota menos, p] de la PRIMERA foto del día en que se vio esa línea principal. El resto de la
+    # fila es la última foto pre-partido, así que con las dos se mide cuánto y hacia dónde se movió Betano (CLV propio).
+    ap_previa = {(x["id"], x["m"], x.get("per")): (x.get("ap") or [x.get("L"), x.get("cu_mas"), x.get("cu_menos"), x.get("p")])
+                 for x in previa.get("lineas") or []}
+    for x in nuevas:
+        x["ap"] = ap_previa.get((x["id"], x["m"], x.get("per"))) or [x["L"], x["cu_mas"], x["cu_menos"], x["p"]]
+    # spread, favorito y total de cada partido (última foto pre-partido): para medir después por tramo de spread
+    juegos = dict(previa.get("partidos") or {})
+    for p in partidos:
+        if p.get("gid") in no_empezados and p.get("spread") is not None:
+            juegos[p["gid"]] = {"sp": p.get("spread"), "fav": p.get("fav"), "tot": p.get("total")}
+
     foto = {"fecha": fecha, "generado_en": generado_en,
             "lineas": combinar(nuevas, previa.get("lineas")),
             "escalera": combinar(escalera, previa.get("escalera"))}
-    if "sugeridas" in previa:          # la primera foto pre-partido de las sugeridas no se pisa
-        foto["sugeridas"] = previa["sugeridas"]
+    if juegos:
+        foto["partidos"] = juegos
+    for k in ("sugeridas", "top"):     # las sugeridas y el top 10 los escribe scripts/foto_sugeridas.js: acá solo se conservan
+        if k in previa:
+            foto[k] = previa[k]
     return foto
 
 
@@ -1426,7 +1472,7 @@ def main():
     # casi igual entre mercados, se comprime mucho mejor con gzip)
     grupos.sort(key=lambda g: (orden[color_rec(g)], g["gid"], g["id"]))
 
-    bajas_eq = marcar_bajas_recientes(grupos, tab, ausentes, a.salida, fecha)
+    bajas_eq = marcar_bajas_recientes(grupos, tab, ausentes, a.salida, fecha, nombres=nombres_de_baja(tab.get("filas", []), esp))
 
     partidos = []
     for p in tab["partidos"]:

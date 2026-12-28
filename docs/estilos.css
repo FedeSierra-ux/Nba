@@ -1,4 +1,4 @@
-/* NBA Semáforo v0.15.0 — tema oscuro estilo props.cash: fondo casi negro, tarjetas apenas más claras, un verde brillante para
+/* NBA Semáforo v0.16.0 — tema oscuro estilo props.cash: fondo casi negro, tarjetas apenas más claras, un verde brillante para
    lo positivo (acierto, ventaja, acción principal), rojo para lo que no llega y ámbar para el amarillo del semáforo.
    Números grandes en Barlow Condensed; texto en Barlow (con fuentes del sistema mientras carga o sin red). */
 :root {
@@ -1663,3 +1663,86 @@ button.gb:focus-visible { outline: 2px solid var(--azul); outline-offset: 2px; z
 .cum-barra { display: block; width: 64px; height: 4px; margin-top: 3px; border-radius: 999px; background: var(--panel3); overflow: hidden; }
 .cum-barra i { display: block; height: 100%; background: var(--verde); border-radius: 999px; }
 @media (forced-colors: active) { .cum-barra { border: 1px solid CanvasText; } .cum-barra i { background: Highlight; } }
+
+/* ===== T ===== «Las 10 que más vienen saliendo» (Partidos, debajo de la franja). Las filas son las de Líneas (tarjeta() de app.js) con el puesto
+   adelante y, en la columna de acierto, la ventana elegida en grande («9 de 10» y el porcentaje) con las otras dos ventanas al lado.
+   El diseño depende del ancho del cuadro, no de la pantalla (en escritorio «Mi combinada» le saca 400 px):
+   angosto = jugador · acierto · modelo con el «+» debajo; medio = todo en una fila, con la ventaja; ancho = además el gráfico de los últimos 10. */
+.top { margin: 0 0 18px; }
+.top-cab h3 { margin: 0 0 2px; font-size: 18px; line-height: 1.25; text-transform: none; letter-spacing: -.005em; color: var(--texto); }
+.top-sub { margin: 0 0 10px; color: var(--suave); font-size: var(--fs-sm); line-height: 1.4; }
+.top-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 10px; }
+.top-seg { max-width: 100%; }
+.seg-v button[role="radio"][aria-checked="true"] { background: var(--claro); color: var(--tinta-claro); }
+.top-aviso { margin: 0 0 8px; color: var(--suave); font-size: var(--fs-sm); line-height: 1.4; }
+.top-aviso.top-vacio { margin: 0; padding: 16px 14px; text-align: center; background: var(--panel); border: 1px dashed var(--borde2); border-radius: var(--radio-l); }
+.top-nota { margin: 8px 0 0; max-width: 92ch; }
+.tabla-top { --w-pos: 20px; --w-hit-top: 68px; --w-prob-top: 54px; container: top / inline-size; overflow: hidden; }
+.top-lista { list-style: none; margin: 0; padding: 0; }
+.top-item + .top-item { border-top: 1px solid var(--borde); }
+/* cabecera de columnas: solo entra con el cuadro medio o ancho. Se ve como .cab-tabla (Líneas) pero no lleva esa clase:
+   aquella es pegajosa y tiene los botones de orden, y hay código y pruebas que la buscan por la clase. */
+.cab-top { display: none; align-items: center; min-height: 36px; padding: 4px 16px; color: var(--suave); font-size: var(--fs-2xs); font-weight: 700; text-transform: uppercase; letter-spacing: .06em;
+  background: var(--panel2); border-bottom: 1px solid var(--borde2); }
+.tabla-top .top-item .linea { grid-template-columns: var(--w-pos) minmax(0, 1fr) var(--w-hit-top) var(--w-prob-top); grid-template-areas: "pos jug hit prob" "pos jug hit acc";
+  column-gap: 8px; row-gap: 4px; padding: 10px 8px 10px 9px; border-bottom: 0; border-radius: 0;
+  content-visibility: visible; contain-intrinsic-size: none; }   /* son 10 filas: se dibujan de una (con «auto» el primer cuadro usa el alto reservado y la lista salta al corregirlo) */
+.tabla-top .col-barras, .tabla-top .col-ins, .tabla-top .col-edge { display: none; }    /* las insignias no van: casi todas serían «Más segura» */
+.col-pos { grid-area: pos; align-self: center; text-align: center; color: var(--suave); font-family: var(--f-num); font-size: 19px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+/* nombre arriba; equipo y rival bajan a su renglón si no entran al lado (así nunca se cortan) */
+.tabla-top .col-jug { --foto: 40px; column-gap: 9px; }
+.tabla-top .jug-cab { white-space: normal; overflow: visible; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; }
+.tabla-top .jug-cab .nombre { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tabla-top .jug-cab .mut { flex: none; }
+/* acierto: la ventana elegida, grande; las otras dos, chicas */
+.tabla-top .col-hit { display: grid; justify-items: center; row-gap: 4px; }
+.hit.hit-top { min-width: 62px; padding: 5px 6px 4px; }
+.hit.hit-top b { font-size: 20px; white-space: nowrap; }
+.hit.hit-top small { font-size: 13.5px; font-weight: 700; }
+.top-otras { display: grid; justify-items: center; color: var(--suave); font-family: var(--f-num); font-size: 12.5px; font-weight: 600; line-height: 1.2; white-space: nowrap; }
+.top-otras b { color: var(--texto); font-weight: 700; }
+/* modelo: rótulo arriba (acá no hay cabecera de columnas), el glifo del semáforo al lado del número (ahorra un renglón) y, debajo, el «+» redondo */
+.tabla-top .col-prob { align-self: end; white-space: nowrap; }
+.tabla-top .col-prob::before { content: "Modelo"; content: "Modelo" / ""; display: block; margin-bottom: 3px; color: var(--tenue); font: 700 var(--fs-2xs)/1 var(--f-base); letter-spacing: .05em; text-transform: uppercase; }
+.tabla-top .col-prob b { font-size: 21px; }
+.tabla-top .linea .col-prob::after { display: inline-grid; width: 14px; height: 14px; margin: 0 0 0 3px; vertical-align: 3px; }
+.tabla-top .col-acc { align-self: start; justify-self: center; }
+.tabla-top .col-acc .add { width: 40px; aspect-ratio: 1; padding: 0; font-size: 19px; border-radius: 50%; }
+.tabla-top .col-acc .add-txt { display: none; }
+@media (pointer: coarse) { .tabla-top .col-acc .add { width: var(--alto-ctl-l); } }
+@media (max-width: 350px) { .tabla-top { --w-pos: 16px; --w-hit-top: 64px; --w-prob-top: 52px; } .tabla-top .top-item .linea { column-gap: 6px; } .tabla-top .col-jug { --foto: 36px; column-gap: 8px; } .hit.hit-top { min-width: 60px; } .hit.hit-top b { font-size: 19px; } }
+/* cuadro medio: una sola fila, con cabecera de columnas, la ventaja y el botón con texto */
+@container top (min-width: 700px) {
+  .cab-top, .tabla-top .top-item .linea { --w-pos: 26px; --w-hit-top: 112px;      /* acá y no en .tabla-top: una consulta de contenedor no alcanza al contenedor mismo */
+    grid-template-columns: var(--w-pos) minmax(0, 1fr) var(--w-hit-top) 64px 66px 136px; column-gap: 14px; }
+  .cab-top { display: grid; }
+  .cab-top-barras { display: none; }
+  .tabla-top .top-item .linea { grid-template-areas: "pos jug hit prob edge acc"; padding: 12px 16px 12px 13px; }
+  .tabla-top .col-edge { display: block; }
+  .tabla-top .col-jug { --foto: 48px; column-gap: 12px; }
+  .tabla-top .col-prob, .tabla-top .col-acc { align-self: center; }
+  .tabla-top .col-prob::before { content: none; }
+  .tabla-top .col-prob b { font-size: 24px; }
+  .tabla-top .linea .col-prob::after { display: grid; width: 15px; height: 15px; margin: 3px auto 0; vertical-align: baseline; }
+  .tabla-top .col-acc { justify-self: end; }
+  .tabla-top .col-acc .add { width: auto; aspect-ratio: auto; padding: 0 12px; font-size: 13px; border-radius: 8px; }
+  .tabla-top .col-acc .add-txt { display: inline; }
+  .hit.hit-top { min-width: 74px; }
+  .hit.hit-top b { font-size: 22px; }
+  .top-otras { grid-auto-flow: column; column-gap: 10px; font-size: 13px; }
+  .col-pos { font-size: 21px; }
+}
+/* cuadro ancho: además, el gráfico de los últimos 10 */
+@container top (min-width: 900px) {
+  .cab-top, .tabla-top .top-item .linea { grid-template-columns: var(--w-pos) minmax(0, 1fr) var(--w-barras) var(--w-hit-top) 64px 66px 136px; }
+  .tabla-top .top-item .linea { grid-template-areas: "pos jug barras hit prob edge acc"; }
+  .cab-top-barras, .tabla-top .col-barras { display: block; }
+}
+/* Mientras llega hoy.json, la ayuda de la lista de partidos y el pie no se ven: cuando aparece el top se corren, y lo que no se ve no cuenta
+   como salto de diseño (el mismo recurso que .sub-partidos, más arriba). Si los datos fallan, #partidos deja de estar «busy» y vuelven. */
+.ayuda-partidos:has(~ #partidos[aria-busy="true"]) { visibility: hidden; }
+body:has(#partidos[aria-busy="true"]) .pie { visibility: hidden; }
+@media (forced-colors: active) {
+  .seg-v button[role="radio"][aria-checked="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .top-item + .top-item { border-top-color: CanvasText; }
+}

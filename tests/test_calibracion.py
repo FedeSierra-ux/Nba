@@ -488,6 +488,13 @@ class HistorialLiviano(unittest.TestCase):
         lite = res.foto_liviana({k: v for k, v in self.FOTO.items() if k != "sugeridas"})
         self.assertNotIn("sugeridas", lite)
 
+    def test_la_foto_liviana_lleva_el_top(self):
+        self.assertNotIn("top", res.foto_liviana(self.FOTO))
+        top = {"l10": [{"id": 1, "gid": "g1", "m": "pts", "per": None, "L": 9.5, "cu": 1.5, "p": 0.7, "pi": 0.65, "h": 0.9, "n": 10}], "l15": [], "l20": []}
+        lite = res.foto_liviana(dict(self.FOTO, top={"l10": [dict(top["l10"][0], id=3)], "l15": [], "l20": []}))
+        self.assertIn(3, [x["id"] for x in lite["lineas"]])             # el nombre de quien está en el top viaja aunque no sea verde
+        self.assertEqual(res.foto_liviana(dict(self.FOTO, top=top))["top"], top)
+
     def test_generar_livianas_escribe_solo_si_cambia(self):
         with tempfile.TemporaryDirectory() as d:
             with open(os.path.join(d, "2026-12-01.json"), "w", encoding="utf-8") as fh:
