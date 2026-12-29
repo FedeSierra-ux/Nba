@@ -2,7 +2,73 @@
 
 Página que toma las líneas de jugadores NBA del día, las cruza con spread, riesgo de blowout, back-to-back y lesiones, y les pone un **semáforo de riesgo**. Permite armar combinadas pata por pata viendo la cuota y la probabilidad en vivo.
 
-**Versión 0.17.0**
+**Versión 0.18.0**
+
+## Novedades de la 0.18.0: seguimiento de apuestas ficticias, las 5 del día y el modelo revisado con los «menos»
+
+### Seguimiento: qué pasaría si apostaras todos los días lo que elige la página
+
+Pantalla nueva **Seguimiento**. Cada día, antes del primer partido, quedan fijas unas apuestas ficticias y después se anota cómo le fue a cada una. Son tres tableros separados, cada uno con un banco de **100 unidades**:
+
+| Tablero | Qué apuesta cada día | Stake |
+|---|---|---|
+| **Las 5 del día** | 5 apuestas simples | 1 a 3 u, según el valor esperado que les da el modelo |
+| **Combinadas con las 5** | Una doble (las 2 primeras), una triple (las 3 primeras) y una con las cinco, solo si las patas son de partidos distintos | 2 u, 1 u y 0,5 u |
+| **Sugeridas de la página** | Las combinadas de la pantalla Sugeridas, una por nivel: Segura, Intermedia y Soñadora (la variante de menos patas) | 2 u, 1 u y 0,5 u |
+
+- **Cómo se eligen las 5** (regla 1, `docs/seguimiento.js`): de los partidos que no empezaron, todas las líneas «más de» de la escalera y el «menos de» de la línea principal con cuota de Betano de **1,40 o más**; se ordenan por la **probabilidad del modelo**; una sola por jugador y, mientras alcance, **una sola por partido** (con menos de 5 partidos se permite una segunda y una tercera). Quedan afuera los mercados de un cuarto, los que el box score no permite corregir (tiros de dos, triples intentados) y los jugadores con cualquier estado de lesión que no sea «Probable».
+- **Stake de las simples**: 3 u si el valor esperado (probabilidad × cuota − 1) es de +1 % o más, 2 u si es de −2 % o más, 1 u si es menos. En las combinadas el stake baja con las patas: cuantas más patas, más se queda la casa.
+- **Cuándo quedan fijas**: igual que el top 10, se renuevan en cada corrida completa mientras no empiece ningún partido y desde el primero no se tocan (bloque `seg` de `historial/<fecha>.json`). El historial está en git: cada apuesta queda con fecha y hora de commit antes del partido.
+- **Cómo se califican** (`scripts/seguimiento.py`, con las reglas de `resultados.py`): «menos de» es el espejo de «más de»; jugador que no jugó o empate en línea entera = **anulada** (se devuelve el stake y no cuenta ni como apostada ni como acierto); en una combinada, la pata anulada sale de la cuenta y la cuota se recalcula. Neto = stake × (cuota − 1) si gana, −stake si pierde. **Rendimiento** = neto / unidades apostadas. Si un partido se suspende o su resultado no llega nunca, a los **7 días** lo que quedó pendiente se anula (queda marcado `vencida`). Los dobles convertidos, que el box score no trae, se calculan como tiros de campo − triples; una Sugerida con una pata que no se pueda corregir no se sigue (podría perder pero nunca ganar).
+- **Margen de error por día, no por apuesta**: la doble, la triple y «las cinco» de un día comparten patas y se ganan o se pierden juntas; contarlas como independientes daría un margen un tercio más chico del real. Por eso el margen aparece recién con dos días cerrados.
+- **Un archivo roto no deja al sitio sin registro**: el día que no se puede leer se saltea con un aviso en el log y el resto se calcula igual.
+- **Empieza el 29/12/2026 y solo hacia adelante.** No se muestran días reconstruidos como si fueran registro: una regla elegida mirando el pasado siempre luce bien en el pasado.
+- **Lo que se ve**: banco y neto, rendimiento con su margen de error, acierto al lado de lo que hace falta acertar para no perder, peor caída, evolución del banco, desglose por stake y por tipo, y el día por día con cada apuesta (jugador, línea, cuota, stake, resultado, valor real y neto). Hasta juntar **300 apuestas cerradas** la pantalla avisa que el resultado es sobre todo suerte: con cuotas de 1,45, el margen de error del rendimiento con 100 apuestas es de ±7 puntos y con 300 de ±4.
+- En el **inicio**, «Las 5 de hoy»: las fijas del día (o, si todavía no hay foto, las que saldrían ahora, marcadas como provisorias), con el botón para sumarlas a Mi combinada. Si la cuota cambió desde que quedó fija se ven las dos («fijada a 1,99 · ahora 1,40») y el «+» suma la de ahora; si el jugador pasó a estar en duda o de baja, aparece su estado; y si los datos no son de hoy, el título dice de qué día son.
+
+### El modelo, revisado con los resultados del 28/12
+
+Con 24 días y 61.117 líneas calificadas (19 días de prueba *walk-forward*, 51.580 líneas):
+
+- **La calibración sigue empatando con la casa y ninguna variante la mejora**: Brier 0,2072 contra 0,2079 (−6,5e-4, intervalo por días [−11,7; −0,5], mejor 14 de 19 días). No se cambió ningún parámetro.
+- En la zona que se juega (cuota ≥ 1,40 y probabilidad ≥ 60 %): 60,5 % de acierto donde hacía falta 67,8 %, **−10,8 %** a apuesta fija [−12,4; −8,6] (3.153 líneas).
+- **El «más» está caro; el «menos» pierde menos de la mitad.** En la línea principal (49.477 líneas, 41 días) el «más» acierta 48,0 % cuando la casa sin margen dice 49,5 %: **−10,5 %** [−11,9; −9,0] contra **−4,7 %** [−6,1; −3,3] del «menos». Cuando además el modelo le da al «menos» 2 puntos o más por encima de la casa, queda cerca de cero (−0,8 % en 9.680 líneas de cuota ≥ 1,40; −3,0 % en la primera mitad de los días y +0,3 % en la segunda). Por mercado, el «menos» de robos y tapones es el más barato (+0,2 % [−3,7; +4,2], 3.109 líneas) y el de tiros y libres el más caro (−7,8 %). Ninguno gana con seguridad.
+- **Cómo conviene elegir 5 simples por día** (cuota ≥ 1,40, una por jugador y por partido; `python3 scripts/backtest.py`, bloque «Simples del día»):
+
+| Las 5 del día según… | Se cumplieron | Cuota media | Hacía falta | A apuesta fija |
+|---|---|---|---|---|
+| **Probabilidad del modelo, los dos lados** (la regla que quedó) | 70 de 95 (73,7 %) | 1,44 | 69,7 % | +5,9 % [−6,5; +17,7] |
+| Probabilidad del modelo, solo «más» | 71 de 95 (74,7 %) | 1,41 | 70,8 % | +5,6 % [−6,3; +17,5] |
+| Probabilidad del modelo, solo «menos» | 71 de 95 (74,7 %) | 1,44 | 69,4 % | +7,7 % [−4,6; +19,3] |
+| Probabilidad de la casa | 59 de 95 (62,1 %) | 1,40 | 71,4 % | −13,0 % [−24,8; −2,5] |
+| Valor esperado del modelo (probabilidad ≥ 55 %) | 55 de 95 (57,9 %) | 1,76 | 56,9 % | +1,8 % [−13,8; +16,8] |
+
+  Son 95 apuestas: los intervalos incluyen el cero y nada de esto prueba ganancia. Además la reconstrucción solo usa apuestas que se pudieron corregir y no filtra por lesiones; en vivo, alrededor de 1 de cada 10 elegidas termina anulada (el jugador no juega). Lo que sí se repite con más volumen: con 20 por día, solo «más» acertó 67,2 % y solo «menos» 70,6 %; y **una por partido** rindió mejor que dejar varias del mismo partido (71,5 % contra 64,5 % con 20 por día). Con la regla que quedó, 86 de las 95 fueron «menos de» (robos, pérdidas, tapones y faltas sobre todo).
+- **La misma regla con las probabilidades tal como se publicaron** (fotos del 14 al 28/12, sin recalcular nada; los primeros días son anteriores a la calibración): 45 ganadas y 22 perdidas (67,2 %, hacía falta 66,2 %), **−0,3 % a apuesta fija y −2,6 % con los stakes** de 1 a 3 unidades. Es decir: la mirada más favorable da +5,9 % y la más cruda da apenas abajo de cero. Lo esperable es quedar cerca de empatar con la casa, no ganarle con claridad; para eso está el seguimiento.
+- **Las combinadas Sugeridas vienen mal**: Segura ganó 6 de 28, Intermedia 12 de 73 y Soñadora 0 de 23 (todas las fotos con resultados). No se cambiaron en esta versión: ahora se siguen con stake para medirlas al lado de las combinadas armadas con las 5.
+- `scripts/backtest.py` suma el bloque **«Simples del día»** (la misma elección que la página, con probabilidades recalculadas sin mirar el futuro e intervalos por día), para volver a medirlo cuando haya más días.
+
+### Lo que dejó la investigación de esta vuelta
+
+- **El «más» caro no es cosa de Betano.** Un informe con 223.353 props de dos temporadas (HitRadar, línea principal, precio de apertura sin margen) encontró que el «más» rinde entre 1,3 y 1,5 puntos por debajo de su precio en casi todos los tramos, con racha buena o mala. Un backtest publicado en GitHub (616.000 líneas, muestra ciega aparte) vio lo mismo y que lo único que aguantó fuera de muestra fueron los «menos»; su autor concluye que «nada es rentable con confianza estadística». Coincide con lo medido acá.
+- **Las rachas ya están en el precio** (el mismo informe: tras 5 de 5 o 10 de 10, el «más» sigue por debajo). Lo que más pesa en una proyección son los **minutos**; ritmo, defensa rival y localía casi no cambian el error.
+- **Ningún modelo publicado con muestra grande le gana a su casa con datos públicos**: una auditoría de 1.197 apuestas de props dio −8,6 %. Los vendedores que publican +10 a +15 % no están auditados.
+- **Stake**: con ventaja chica o incierta, lo que recomiendan Thorp y los trabajos sobre Kelly con probabilidades estimadas es apostar de menos, nunca de más; una combinada solo entra en una cartera Kelly si cada pata tiene valor por sí sola. Por eso los stakes del seguimiento son chicos, bajan con las patas y la pantalla muestra también el rendimiento a apuesta fija.
+- **Cuánta muestra hace falta**: el error del rendimiento a apuesta fija es aproximadamente √((cuota − 1) / apuestas). Para distinguir un 5 % real hacen falta unas 800 apuestas a cuota 1,5 y unas 3.200 a cuota 3.
+- **Pendiente para la próxima revisión**: desde el 29/12 el historial guarda la cuota de bet365 de cada línea (`b3`); con dos o tres semanas se podrá medir si conviene apostar solo donde Betano paga más que el precio sin margen de bet365, que es la idea con mejor respaldo afuera.
+
+### Datos
+
+- **`historial/<fecha>.json`**: `actualizar.py` conserva `seg` de una corrida a la siguiente igual que `sugeridas` y `top` (`FOTO_CONSERVA`): sin eso, cada corrida completa volvería a elegir las apuestas con partidos ya empezados. Bloque nuevo `seg` = `{v, regla, simples: [{id, j, eq, gid, m, per: null, L, lado, cu, p, pi, stake}], combinadas: [{id, n, stake, cuota, p}], sugeridas: [{i, id, stake}]}` (`combinadas[].n` = cuántas de las primeras simples la forman; `sugeridas[].i` = posición en `sugeridas` de la misma foto).
+- **`seguimiento.json`** (nuevo, no está en git: lo calcula cada corrida con el historial y los resultados, sin red): resumen de cada tablero y el día por día con cada apuesta. Formato en la cabecera de `scripts/seguimiento.py`.
+- **Workflow**: paso nuevo «Seguimiento de apuestas ficticias» después de la foto, en las tres velocidades.
+
+### Pruebas
+
+- Python: 295 pruebas (`tests/test_seguimiento.py` nuevo: calificación de «más» y «menos», anuladas, combinadas, bancos, error por día, vencimiento a los 7 días, archivos rotos; más las del bloque «Simples del día» del backtest, la del workflow y la que recorre `actualizar.py` + `foto_sugeridas.js` para comprobar que las apuestas no se vuelven a elegir con un partido empezado).
+- Node: 235 pruebas (231 pasan y 4 se saltean sin los datos reales): `tests/seguimiento.test.js` (la elección, los stakes, las combinadas, la foto) y `tests/seguimiento_vista.test.js` (lectura de `seguimiento.json` con archivos rotos u hostiles y lo que se muestra).
+- De punta a punta: 104 pasos, 100 bien (8 nuevos: pantalla vacía, los tres tableros, gráfico por teclado, con el dedo y su tabla, día pendiente y parcial, «Las 5 de hoy» fijas y provisorias, archivo hostil, `seguimiento.js` que no carga, 320 px y encabezado de 1060 a 1360 px). Fallan los 3 de siempre (Armá tu combinada, Líneas que mejoran por las bajas, la IA simulada) y uno que depende de la fecha de los datos de desarrollo; ninguno toca lo nuevo.
+- Dos revisiones de código independientes antes de publicar. La primera encontró que la foto perdía las apuestas en cada corrida completa (se habrían vuelto a elegir con partidos empezados); quedó corregido y con prueba. La segunda no encontró inyección de HTML con archivos hostiles y dejó ocho correcciones menores de la pantalla, todas hechas.
 
 ## Novedades de la 0.17.0: lesiones al minuto con el reporte oficial de la NBA y cuotas de bet365 al lado de las de Betano
 
@@ -437,6 +503,7 @@ Para volver atrás, Source → «Deploy from a branch» y `git add -f docs/data/
 | `historial/<fecha>.json` | Foto pre-partido del día (solo partidos que no empezaron; las corridas tardías no pisan lo anterior): `lineas` (línea principal, con `p` del modelo y `pk` de la casa sin margen), `escalera` (todas las líneas `{id, gid, m, per, L, cu, p, pi, pe, pp, c}`; `pi`, `pe` y `pp` desde la 0.7, para poder calibrar la mezcla) `sugeridas` (las combinadas del día, la primera foto pre-partido gana) y, desde la 0.16, `top` (las 10 que más vienen saliendo por ventana; fijo desde que empieza el primer partido), `ap` en cada línea (apertura) y `partidos` (spread y total). |
 | `resultados/<fecha>.json` | Box score de los días terminados: `partidos` (estado y marcador) y `jugadores` (minutos y estadísticas; 0 minutos = no jugó). `completo` es falso hasta que terminan todos los partidos; se reintenta (últimos 7 días). |
 | `lesiones.json` | Reporte oficial de lesiones de la NBA y quintetos, leídos por `scripts/lesiones.py`: `reporte` (`fecha`, `hora` del este, `url`, `publicado`), `jugadores[]` (`j`, `k` nombre normalizado, `id` NBA o null, `eq`, `dia` del partido, `partido`, `hora`, `est` Out / Doubtful / Questionable / Probable / Available, `motivo`, `gl` = 1 si está en la G League, `desde` y `antes`, y si se lo pudo identificar `min`, `pts`, `tit`, `fig`, `perdidos`), `sin_enviar[]` (equipos que todavía no mandaron su reporte), `quintetos` (por equipo: `est` Expected / Confirmed, `tit[]`, `inact[]`), `cambios[]` (las novedades de las últimas 36 h, hasta 150: cambio de estado con `de`, `a`, `primera`, o quinteto confirmado; `t` es la hora del reporte y `visto` cuándo lo detectó el script) y `fuentes` (`ok` o el error de cada fuente). No está en git (`.gitignore`): se despliega directo, como `hoy.json`. Si falta, la página funciona igual, sin la sección de lesiones. |
+| `seguimiento.json` | Desde la 0.18: las apuestas ficticias de cada día y cómo les fue, en tres tableros (`simples`, `combinadas`, `sugeridas`) con banco de 100 unidades. Lo escribe `scripts/seguimiento.py` en cada corrida con las fotos que traen `seg` y los resultados; no usa la red y **no está en git**. Arriba `desde`, `banco_inicial`, `regla`, `muestra_min`; `tableros.<tablero>` = apuestas, ganadas, perdidas, anuladas, pendientes, apostado, neto, rendimiento, error, acierto, cuota media, equilibrio, banco, peor caída y desgloses; `dias[]` (del más viejo al más nuevo) con cada apuesta, su stake, resultado, valor real y neto. |
 | `calibracion.json` | Acierto esperado vs. observado por color y por tramo de probabilidad (líneas principales y escalera), Brier del modelo vs. la casa, ROI de apuesta plana por color, récord de las combinadas sugeridas por nivel y, desde la 0.16, récord del top 10 por ventana (`top`). |
 
 #### `hoy.json` en detalle
@@ -486,6 +553,7 @@ La prueba de punta a punta lee `docs/data/hoy.json`: si ya no está en git, gene
 | `nba_semaforo_acierto_v1` | La ventana de la columna de acierto de Líneas: `"l5"`, `"l10"`, `"l20"`, `"t"` (temporada) o `"u50"` (los `"r10"` / `"rt"` de la 0.6 se leen como `"l10"` / `"t"`). |
 | `nba_semaforo_avisos_v1` | Avisos de lesiones del navegador: si están activados y cuál fue la última novedad avisada. |
 | `nba_semaforo_les_visto_v1` | Hasta qué novedad de «Lesiones al minuto» ya viste (para el punto de «hay novedades» en la pestaña Partidos). |
+| `nba_semaforo_seg_v1` | El tablero elegido en Seguimiento: `"simples"`, `"combinadas"` o `"sugeridas"`. |
 | `nba_semaforo_top_v1` | Lo elegido en «Las 10 que más vienen saliendo»: `{ventana: "l10" \| "l15" \| "l20", mercados: "principales" \| "todos"}`. |
 
 ## Cómo funciona el semáforo

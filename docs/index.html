@@ -8,7 +8,10 @@ window.__hoy = fetch('data/hoy.json', { cache: 'no-cache' }).then(function (r) {
 window.__hoy.catch(function () {});
 /* «Lesiones al minuto»: el reporte oficial de la NBA, en paralelo (puede no estar: entonces la sección no aparece). */
 window.__les = fetch('data/lesiones.json', { cache: 'no-cache' }).then(function (r) { return r.ok ? r.json() : null; });
-window.__les.catch(function () {});</script>
+window.__les.catch(function () {});
+/* «Seguimiento»: las apuestas ficticias de cada día (puede no estar o venir vacío: entonces «Las 5 de hoy» son provisorias y la pantalla muestra el estado vacío). */
+window.__seg = fetch('data/seguimiento.json', { cache: 'no-cache' }).then(function (r) { return r.ok ? r.json() : null; });
+window.__seg.catch(function () {});</script>
 <title>NBA Semáforo</title>
 <meta name="description" content="Líneas «más de» de jugadores NBA al estilo props.cash: línea de Betano, tasas de acierto de toda la temporada por jugador, mejores líneas, semáforo de riesgo y armador de combinadas.">
 <meta name="theme-color" content="#0a0c0f">
@@ -18,7 +21,7 @@ window.__les.catch(function () {});</script>
 <link rel="preconnect" href="https://cdn.nba.com">
 <!-- Barlow 500/700 + Barlow Condensed 700 (números grandes): 3 archivos. El 600 se resuelve con el 700 y el 400 no se usa. No bloquea el primer pintado: se aplica cuando llega; sin red, quedan las fuentes del sistema -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700&amp;family=Barlow:wght@500;700&amp;display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="estilos.css?v=0.17.0">
+<link rel="stylesheet" href="estilos.css?v=0.18.0">
 </head>
 <body data-seccion="partidos" data-ticket="vacio">
 <a class="saltar" id="saltar" href="#contenido">Saltar al contenido</a>
@@ -49,6 +52,10 @@ window.__les.catch(function () {});</script>
   <a href="#/sugeridas" data-vista="sugeridas">
     <svg class="sec-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.5 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/></svg>
     <span class="sec-txt">Sugeridas</span>
+  </a>
+  <a href="#/seguimiento" data-vista="seguimiento">
+    <svg class="sec-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 20h18M4 15l5-5 4 3 7-8"/></svg>
+    <span class="sec-txt">Seguimiento</span>
   </a>
   <a href="#/combinada" data-vista="combinada" class="solo-movil">
     <svg class="sec-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/></svg>
@@ -162,6 +169,15 @@ window.__les.catch(function () {});</script>
           <ol class="lineas top-lista" id="top-lista" role="list" aria-labelledby="h-top"></ol>
         </div>
         <p class="real-nota top-nota" id="top-nota"></p>
+      </section>
+      <!-- «Las 5 de hoy»: las apuestas simples ficticias del seguimiento (docs/seguimiento.js las elige; seguimiento_vista.js las pinta cuando llega data/seguimiento.json) -->
+      <section class="hoy5" id="hoy5" aria-labelledby="h-hoy5" hidden>
+        <div class="top-cab">
+          <h3 id="h-hoy5">Las 5 de hoy</h3>
+          <p class="top-sub" id="hoy5-sub"></p>
+        </div>
+        <ol class="hoy5-lista" id="hoy5-lista" role="list" aria-labelledby="h-hoy5"></ol>
+        <p class="real-nota hoy5-nota">La mayor probabilidad del modelo con cuota de Betano de 1,40 o más, una por jugador y por partido, «más de» o «menos de»; el stake (1 a 3 unidades) sale del valor esperado. Es un seguimiento con plata de mentira para medir si sirve, no una recomendación. <a href="#/seguimiento">Ver el seguimiento ›</a></p>
       </section>
       <p class="ayuda ayuda-partidos">Tocá un partido para ver sus líneas «más de». <a href="#/metodo">Cómo se calcula el semáforo</a></p>
       <h3 class="sub-partidos sr-only">Partidos</h3>
@@ -333,6 +349,12 @@ window.__les.catch(function () {});</script>
       <div id="sug-dia" class="comb-grid"></div>
     </section>
 
+    <!-- Vista: Seguimiento de las apuestas ficticias (seguimiento_vista.js arma el contenido con data/seguimiento.json) -->
+    <section class="vista" id="vista-seguimiento" data-vista="seguimiento" aria-labelledby="h-seg" hidden>
+      <div class="seccion-cab"><h2 id="h-seg" tabindex="-1">Seguimiento</h2></div>
+      <div id="seguimiento" class="sg"><div class="skel-card" aria-hidden="true"><i class="skel w30"></i><i class="skel w70 alto"></i><i class="skel w50"></i></div></div>
+    </section>
+
     <!-- Vista: Asistente de IA (asistente.js arma el contenido al abrirla) -->
     <section class="vista" id="vista-asistente" data-vista="asistente" aria-labelledby="h-asistente" hidden>
       <div class="seccion-cab"><h2 id="h-asistente" tabindex="-1">Preguntale a la IA</h2></div>
@@ -419,21 +441,23 @@ window.__les.catch(function () {});</script>
     </div>
   </aside>
 </main>
-<footer class="pie">NBA Semáforo v0.17.0 · <a href="#/metodo">Cómo se calcula</a> · Análisis estadístico, no garantiza resultados. Apostá con responsabilidad.</footer>
+<footer class="pie">NBA Semáforo v0.18.0 · <a href="#/metodo">Cómo se calcula</a> · Análisis estadístico, no garantiza resultados. Apostá con responsabilidad.</footer>
 <div class="sr-only" id="anuncio" aria-live="polite"></div>
-<script src="correlacion.js?v=0.17.0"></script>
-<script src="sugeridas.js?v=0.17.0"></script>
-<script src="top.js?v=0.17.0"></script>
-<script src="lesiones.js?v=0.17.0"></script>
-<script src="calificar.js?v=0.17.0"></script>
-<script src="resultados.js?v=0.17.0"></script>
-<script src="apuestas.js?v=0.17.0"></script>
-<script src="vivo.js?v=0.17.0"></script>
-<script src="jugador.js?v=0.17.0"></script>
-<script src="tarjeta.js?v=0.17.0"></script>
-<script src="asistente.js?v=0.17.0"></script>
-<script src="pantallas.js?v=0.17.0"></script>
-<script src="filtros.js?v=0.17.0"></script>
-<script src="app.js?v=0.17.0"></script>
+<script src="correlacion.js?v=0.18.0"></script>
+<script src="sugeridas.js?v=0.18.0"></script>
+<script src="top.js?v=0.18.0"></script>
+<script src="lesiones.js?v=0.18.0"></script>
+<script src="seguimiento.js?v=0.18.0"></script>
+<script src="calificar.js?v=0.18.0"></script>
+<script src="resultados.js?v=0.18.0"></script>
+<script src="apuestas.js?v=0.18.0"></script>
+<script src="vivo.js?v=0.18.0"></script>
+<script src="jugador.js?v=0.18.0"></script>
+<script src="tarjeta.js?v=0.18.0"></script>
+<script src="asistente.js?v=0.18.0"></script>
+<script src="seguimiento_vista.js?v=0.18.0"></script>
+<script src="pantallas.js?v=0.18.0"></script>
+<script src="filtros.js?v=0.18.0"></script>
+<script src="app.js?v=0.18.0"></script>
 </body>
 </html>

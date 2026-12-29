@@ -1001,7 +1001,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
       }
     }, function (e) {
       $$('#info-actualizado').textContent = 'Sin datos'; $$('#fresca-txt').textContent = 'Sin datos'; $$('#fresca').setAttribute('data-estado', 'muy-viejo');
-      $$('#partidos').innerHTML = ''; $$('#lineas').innerHTML = ''; $$('#partidos').removeAttribute('aria-busy');   // fuera los esqueletos
+      $$('#partidos').innerHTML = ''; $$('#lineas').innerHTML = ''; $$('#seguimiento').innerHTML = ''; $$('#partidos').removeAttribute('aria-busy');   // fuera los esqueletos
       $$('#sin-datos').hidden = false;
       var a = $$('#aviso'); a.hidden = false;
       a.textContent = 'No pude cargar data/hoy.json (' + e.message + '). Si abriste el archivo con doble clic, servilo con: python3 -m http.server -d docs';
@@ -1255,6 +1255,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     listarTop(); pintarTop();
     if (k) { var a = $$('#top-lista').querySelector('.linea[data-k="' + CSS.escape(k) + '"] .nombre'); if (a) a.focus({ preventScroll: true }); }
     calcularBajas(); repintarBajas();
+    if (window.NbaSeguimiento) window.NbaSeguimiento.refrescar();     // «Las 5 de hoy» provisorias: sin los que el reporte oficial acaba de dar como baja, dudosos o cuestionables
     if (S.ocultarBajas) {
       S.sucio.filtro = true;
       if (S.vista === 'lineas') {                                         // se rearma la lista, pero sin perder lo desplegado, el lugar ni el foco
@@ -2169,6 +2170,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     S.pintadas = new Set(S.ticket.map(function (l) { return l.gkey; }));
     repintarFilas(claves);
     repintarBajas(); repintarTop();
+    if (window.NbaSeguimiento) window.NbaSeguimiento.refrescar();     // el «+» de «Las 5 de hoy»
     if (S.les.doc) { listarNovedades(); pintarLes(); }               // «En tu combinada» y qué novedades son importantes dependen de las patas
     if (window.NbaVivo) window.NbaVivo.refrescar();
   }
@@ -2541,17 +2543,18 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
       '<h3>Las 10 que más vienen saliendo</h3><p>En Partidos, las líneas «más de» de hoy con <b>cuota de Betano de ' + fC(U.CUOTA_PREF) + ' o más</b> que más veces se cumplieron en los últimos 10, 15 o 20 partidos del jugador (elegís cuántos; tiene que haber jugado esa cantidad completa). Va <b>una sola línea por jugador</b>, la de mejor acierto; los empates se ordenan por la probabilidad del modelo y después por la cuota. De arranque solo entran puntos, rebotes, asistencias y combos; no entran las líneas de un cuarto, los jugadores que son baja o dudosos, ni los partidos que ya empezaron.</p><p><b>Ojo</b>: que una línea venga saliendo no asegura que siga. La casa ve la misma racha y la cuota ya la descuenta: en 18 días reconstruidos (2 al 27/12/2026) este top se cumplió entre 62% y 64% de las veces, y con una cuota media de 1,51 hace falta 66% para no perder. Sirve para elegir entre líneas parecidas, no para ganarle a la casa. Desde esta versión el top de cada día se guarda antes de los partidos y su acierto real aparece debajo de la lista.</p>' +
       '<h3>Lesiones al minuto</h3><p>En Partidos, las novedades del <b>reporte oficial de lesiones de la NBA</b> (el mismo del que salen los avisos de «out» y «questionable» que circulan en las redes) y los quintetos que se van confirmando. Se lee cada 15 minutos y la página lo vuelve a mirar cada 3. Cuando el reporte da a un jugador un estado <b>más grave</b> que el del resto de los datos, toda la página muestra el del reporte (nunca al revés), ese jugador sale de «Las 10 que más vienen saliendo» y de las sugeridas, y si está en tu combinada lo vas a ver marcado. La probabilidad del modelo y el semáforo <b>no</b> se recalculan con ese dato: se actualizan con la próxima corrida completa. «Importantes» deja afuera lo de la G League, las bajas que ya llevan 3 partidos o más y a los suplentes sin líneas hoy. Los avisos del navegador son opcionales y solo funcionan con la página abierta.</p>' +
       '<h3>Líneas que mejoran por las bajas</h3><p>Cuando falta un compañero, la proyección de otros jugadores sube (más minutos, más tiros). LudoProps calcula ese cambio por jugador y mercado, y la probabilidad del modelo <b>ya lo incluye</b>; la sección de la pantalla principal solo muestra a quienes más suben respecto de su línea, con su mejor línea «más de». Es una estimación: si el ausente en realidad juega, la ventaja desaparece. Verificá las lesiones antes de apostar.</p>' +
+      '<h3>Seguimiento (apuestas ficticias)</h3><p>Cada día, antes del primer partido, quedan fijas <b>5 apuestas simples</b> (la mayor probabilidad del modelo con cuota de ' + fC(U.CUOTA_PREF) + ' o más, una por jugador y, mientras alcance, una por partido, «más de» o «menos de»), las combinadas que se arman con ellas y las sugeridas del día (una por nivel, y solo las que tienen todas sus patas corregibles con el box score; los dobles convertidos se corrigen como tiros de campo convertidos menos triples). Se les pone un stake en unidades y se anota cómo sale cada una, con un banco de 100 unidades por tablero. El margen de error del rendimiento («±») se calcula por día y aparece desde el segundo día cerrado; una apuesta que a los ' + ((window.Seguimiento && window.Seguimiento.DIAS_ESPERA) || 7) + ' días sigue sin resultado se anula. Es plata de mentira: sirve para medir si lo que muestra la página funciona, y hasta juntar unas 300 apuestas el resultado es sobre todo suerte. <a href="#/seguimiento">Ver el seguimiento</a></p>' +
       '<h3>La IA</h3><p>El chat usa <b>tu propia clave</b> de la API de Claude, guardada solo en tu navegador. La IA consulta los datos de esta página con herramientas y las combinadas las arma el mismo optimizador de las sugeridas: cuota y probabilidad las calcula el código, no el modelo. Las combinadas traen una barra por pata para subir o bajar la línea y ver cómo cambian la cuota total y la probabilidad, y cada jugador muestra su estado de lesión (cuestionable, dudoso, probable o sin reporte). Puede equivocarse en lo que escribe alrededor: es análisis estadístico, no una garantía.</p>' +
       '<h3>Límites</h3><ul><li>Las probabilidades se <b>contrastan con resultados</b> todos los días: lo ves en <a href="#/resultados">Resultados y calibración</a>. Con pocos días no se puede sacar ninguna conclusión.</li><li>Una tasa de acierto alta con pocos partidos (por ejemplo 5/5) cambia mucho por azar: mirá siempre la cantidad de partidos (x/n).</li><li>El defensa-por-posición se muestra solo como contexto: hay poca evidencia de que prediga.</li><li>Las lesiones cambian hasta minutos antes del partido. Verificá antes de apostar.</li><li>Esto es análisis estadístico, no una garantía ni consejo financiero. Apostá solo lo que puedas perder.</li></ul>';
   }
 
   // ----------------------------------------------------------------- secciones y rutas  (#/vista  ·  #/lineas?partido=GID)
-  var VISTAS = ['partidos', 'lineas', 'sugeridas', 'combinada', 'mas', 'resultados', 'apuestas', 'metodo', 'asistente', 'jugador'];
-  var TITULOS = { partidos: 'Partidos', lineas: 'Líneas', sugeridas: 'Sugeridas', combinada: 'Mi combinada', mas: 'Más', resultados: 'Resultados y calibración',
+  var VISTAS = ['partidos', 'lineas', 'sugeridas', 'seguimiento', 'combinada', 'mas', 'resultados', 'apuestas', 'metodo', 'asistente', 'jugador'];
+  var TITULOS = { partidos: 'Partidos', lineas: 'Líneas', sugeridas: 'Sugeridas', seguimiento: 'Seguimiento', combinada: 'Mi combinada', mas: 'Más', resultados: 'Resultados y calibración',
     apuestas: 'Mis apuestas', metodo: 'Cómo se calcula', asistente: 'Preguntale a la IA', jugador: 'Jugador' };
-  var TITULO_ID = { partidos: 'h-partidos', lineas: 'h-lineas', sugeridas: 'h-sug', combinada: 'h-ticket', mas: 'h-mas', resultados: 'h-res', apuestas: 'h-apu', metodo: 'h-metodo', asistente: 'h-asistente', jugador: 'h-jugador' };
+  var TITULO_ID = { partidos: 'h-partidos', lineas: 'h-lineas', sugeridas: 'h-sug', seguimiento: 'h-seg', combinada: 'h-ticket', mas: 'h-mas', resultados: 'h-res', apuestas: 'h-apu', metodo: 'h-metodo', asistente: 'h-asistente', jugador: 'h-jugador' };
   var PESTANA = { resultados: 'mas', apuestas: 'mas', metodo: 'mas', asistente: 'mas' };       // secciones secundarias: se marca la pestaña «Más»
-  var MODULOS = ['NbaTarjeta', 'NbaResultados', 'NbaApuestas', 'NbaVivo', 'NbaJugador', 'NbaAsistente', 'NbaPantallas', 'NbaFiltros'];
+  var MODULOS = ['NbaTarjeta', 'NbaResultados', 'NbaApuestas', 'NbaVivo', 'NbaJugador', 'NbaAsistente', 'NbaPantallas', 'NbaFiltros', 'NbaSeguimiento'];
   var MQ = window.matchMedia('(max-width: 980px)');          // mismo corte que estilos.css
   var esMovil = function () { return MQ.matches; };
   try { if ('scrollRestoration' in history) history.scrollRestoration = 'manual'; } catch (e) { /* nada */ }
@@ -2639,6 +2642,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     if (v === 'lineas') { if (S.sucio.filtro) aplicarFiltros(); }           // recalcula y vuelve a la página 1
     else if (v === 'sugeridas') prepararSugeridas();
     else if (v === 'metodo' && !S.hecho.metodo) { S.hecho.metodo = true; metodo(); }
+    else if (v === 'seguimiento' && window.NbaSeguimiento) window.NbaSeguimiento.abrir();
     else if (v === 'resultados' && window.NbaResultados) window.NbaResultados.abrir();
     else if (v === 'apuestas' && window.NbaApuestas) window.NbaApuestas.abrir();
     else if (v === 'asistente' && window.NbaAsistente) window.NbaAsistente.abrir();

@@ -335,7 +335,12 @@ test('actualizarFoto(): las sugeridas, la primera foto; el top se renueva hasta 
   assert.strictEqual(r3.foto.top.l10.length, 10);
   // «top» guardado vacío o raro: con todos los partidos por empezar se reemplaza; con uno empezado, se deja
   assert.strictEqual(Foto.actualizarFoto({ fecha: hoy.fecha, sugeridas: [], top: {} }, hoyTemprano(), 'x').foto.top.l10.length, 10);
-  assert.strictEqual(Foto.actualizarFoto({ fecha: hoy.fecha, sugeridas: [], top: {} }, empezado, 'x').cambio, false);
+  const segFijo = { v: 1, regla: 1, simples: [], combinadas: [], sugeridas: [] };
+  assert.strictEqual(Foto.actualizarFoto({ fecha: hoy.fecha, sugeridas: [], top: {}, seg: segFijo }, empezado, 'x').cambio, false);
+  // (desde la 0.18, a una foto sin «seg» se le suman las apuestas del seguimiento con los partidos que faltan; el top raro se deja igual)
+  const sinSeg = Foto.actualizarFoto({ fecha: hoy.fecha, sugeridas: [], top: {} }, empezado, 'x');
+  assert.deepStrictEqual([sinSeg.cambio, sinSeg.foto.top, sinSeg.foto.sugeridas, Object.keys(sinSeg.foto).sort()], [true, {}, [], ['fecha', 'seg', 'sugeridas', 'top']]);
+  assert.ok(sinSeg.foto.seg.simples.every((x) => x.gid !== 'C' && empezado.partidos.find((p) => p.gid === x.gid).estado === 1), 'solo de partidos sin empezar');
   // ningún partido sin empezar: no se guarda un top vacío (una corrida posterior no tiene nada que pisar)
   const tarde = hoyDePrueba(); tarde.partidos.forEach((p) => { p.estado = 3; });
   const r4 = Foto.actualizarFoto(vacia, tarde, 'x');

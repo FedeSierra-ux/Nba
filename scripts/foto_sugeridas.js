@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-/* Guarda en la foto del día (docs/data/historial/<fecha>.json) las combinadas sugeridas pre-partido y «las 10 que más vienen saliendo»,
-   para poder medir después cuántas se ganaron (scripts/resultados.py).
+/* Guarda en la foto del día (docs/data/historial/<fecha>.json) las combinadas sugeridas pre-partido, «las 10 que más vienen saliendo»
+   y las apuestas ficticias del seguimiento (las 5 simples del día con su stake, docs/seguimiento.js), para poder medir después cuántas
+   se ganaron (scripts/resultados.py y scripts/seguimiento.py).
 
    Usa el mismo optimizador que la página (docs/sugeridas.js), la misma probabilidad conjunta con correlación (docs/correlacion.js,
    Correlacion.conjunta) y la misma lista del top (docs/top.js). Solo considera partidos que no empezaron (estado 1).
-   Sugeridas: la primera foto pre-partido gana (si el día ya las tiene, no se tocan). Top: se renueva mientras no empiece ningún partido
-   y queda fijo desde el primero (ver actualizarFoto).
+   Sugeridas: la primera foto pre-partido gana (si el día ya las tiene, no se tocan). Top y seguimiento: se renuevan mientras no empiece
+   ningún partido y quedan fijos desde el primero (ver actualizarFoto).
    Si hoy no se puede armar ninguna combinada (o ningún top), esa parte no se escribe (una corrida posterior puede intentarlo).
    El archivo se escribe una sola vez, y solo si algo cambió.
 
@@ -19,6 +20,7 @@ const RAIZ = path.join(__dirname, '..');
 const Sugeridas = require(path.join(RAIZ, 'docs', 'sugeridas.js'));
 const Correlacion = require(path.join(RAIZ, 'docs', 'correlacion.js'));
 const Top = require(path.join(RAIZ, 'docs', 'top.js'));
+const Seguimiento = require(path.join(RAIZ, 'docs', 'seguimiento.js'));
 
 function argumento(nombre, porDefecto) {
   const i = process.argv.indexOf(nombre);
@@ -62,6 +64,12 @@ function fotoTop(hoy) {
 }
 const hayTop = (top) => Top.VENTANAS.some((v) => top[v.k].length > 0);
 
+/* hoy: contenido de hoy.json; sugeridas: las combinadas sugeridas que quedaron en la foto. Devuelve el bloque «seg» (las 5 simples del día
+   con su stake, las combinadas que se arman con ellas y el stake de cada sugerida; ver Seguimiento.foto) o null si no hay ninguna simple. */
+function fotoSeguimiento(hoy, sugeridas) {
+  return Seguimiento.foto(gruposSinEmpezar(hoy), sugeridas);
+}
+
 /* Lo que hay que sumarle a la foto del día con los datos de hoy. No modifica nada: devuelve {foto (la misma, o una copia con lo nuevo),
    cambio (¿hay que escribir el archivo?), mensajes (lo que se informa por consola)}. `donde` es la ruta que se nombra en los mensajes. */
 function actualizarFoto(foto, hoy, donde) {
@@ -99,6 +107,23 @@ function actualizarFoto(foto, hoy, donde) {
         Top.VENTANAS.map((v) => `${v.k}: ${top[v.k].length}`).join(', ') + ').');
     }
   }
+  /* Las apuestas ficticias del seguimiento: igual que el top, se renuevan mientras no empiece ningún partido y quedan fijas desde el primero
+     (una apuesta no se puede cambiar con el partido empezado). Si la foto no las tenía y ya hay partidos en juego, se arman con los que faltan. */
+  if (tiene('seg') && !nadieEmpezo) {
+    mensajes.push(`${hoy.fecha}: las apuestas del seguimiento ya estaban guardadas y hay partidos empezados; no se tocan.`);
+  } else {
+    const seg = fotoSeguimiento(hoy, nueva.sugeridas);
+    if (!seg) {
+      mensajes.push(`${hoy.fecha}: no hay apuestas para el seguimiento con partidos sin empezar; no se guardan.`);
+    } else if (tiene('seg') && JSON.stringify(foto.seg) === JSON.stringify(seg)) {
+      mensajes.push(`${hoy.fecha}: las apuestas del seguimiento no cambiaron; no se tocan.`);
+    } else {
+      nueva.seg = seg; cambio = true;
+      mensajes.push(`${hoy.fecha}: apuestas del seguimiento ${tiene('seg') ? 'actualizadas' : 'guardadas'} en ${donde} (${seg.simples.length} simples, ` +
+        `${seg.combinadas.length} combinadas armadas con ellas, ${seg.sugeridas.length} sugeridas).`);
+      seg.simples.forEach((x) => mensajes.push(`  ${x.stake} u · ${x.j} ${x.lado === 'menos' ? 'menos' : 'más'} de ${x.L} ${x.m} @ ${x.cu} (p ${x.p})`));
+    }
+  }
   return { foto: cambio ? nueva : foto, cambio, mensajes };
 }
 
@@ -117,4 +142,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { fotoSugeridas, fotoTop, actualizarFoto };
+module.exports = { fotoSugeridas, fotoTop, fotoSeguimiento, actualizarFoto };

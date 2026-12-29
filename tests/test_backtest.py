@@ -173,12 +173,70 @@ class Carga(unittest.TestCase):
                          {"fecha": fecha, "completo": True, "partidos": {"g1": {"estado": 3, "local": "AAA", "visita": "BBB", "box": True}},
                           "jugadores": jug})
             rep = bt.correr(tmp)
+            self.assertIn("simples_del_dia", rep)
+            self.assertIn("Simples del día", bt.texto(rep))
             self.assertEqual(rep["datos"]["dias_escalera"], 8)
             self.assertEqual(set(rep["variantes"]), set(bt.VARIANTES))
             for v in rep["variantes"].values():
                 self.assertEqual(v["dias"], 8 - bt.BURN)
             self.assertIn("pts", rep["dispersion_por_mercado"])
             self.assertTrue(bt.texto(rep))
+
+
+class SimplesDelDia(unittest.TestCase):
+    def c(self, i, gid, q, cuota=1.45, lado="menos", g=1, fecha="2026-12-10", qi=None):
+        return {"fecha": fecha, "id": i, "gid": gid, "m": "stl", "L": 1.5, "lado": lado, "cuota": cuota, "q": q, "qi": q if qi is None else qi, "g": g}
+
+    def test_elige_como_la_pagina_una_por_jugador_y_por_partido(self):
+        cs = [self.c(1, "g1", 0.72), self.c(1, "g1", 0.71, lado="mas"), self.c(2, "g1", 0.70), self.c(3, "g2", 0.69), self.c(4, "g3", 0.68),
+              self.c(5, "g4", 0.67), self.c(6, "g5", 0.66), self.c(7, "g6", 0.65)]
+        self.assertEqual([x["id"] for x in bt.elegir_simples(cs)], [1, 3, 4, 5, 6])
+        pocos = [self.c(1, "g1", 0.72), self.c(2, "g1", 0.71), self.c(3, "g1", 0.70), self.c(4, "g1", 0.69), self.c(5, "g2", 0.60), self.c(6, "g2", 0.59)]
+        self.assertEqual([x["id"] for x in bt.elegir_simples(pocos)], [1, 5, 2, 6, 3])
+        self.assertEqual([x["id"] for x in bt.elegir_simples(pocos, 2)], [1, 5])
+        empate = [self.c(1, "g1", 0.70, 1.40), self.c(2, "g2", 0.70, 1.48)]
+        self.assertEqual([x["id"] for x in bt.elegir_simples(empate)], [2, 1], "a igual probabilidad, la que paga más")
+        self.assertEqual(bt.elegir_simples([]), [])
+
+    def test_candidatas_el_mas_de_la_escalera_y_el_menos_de_la_principal(self):
+        base = {"fecha": "2026-12-10", "id": 1, "gid": "g1", "m": "pts", "L": 10.5, "pi": 0.50, "y": 1}
+        filas = [dict(base, cu=1.90, cu_menos=1.85), dict(base, L=8.5, cu=1.45, cu_menos=None, pi=0.66), dict(base, L=6.5, cu=1.30, cu_menos=None, pi=0.74),
+                 dict(base, id=2, cu=2.50, cu_menos=1.39, y=0)]
+        pred = {id(filas[0]): 0.48, id(filas[1]): 0.65, id(filas[2]): 0.75}
+        cs = bt.candidatas_simples(filas, pred)
+        self.assertEqual([(x["lado"], x["L"], x["cuota"], round(x["q"], 2), x["g"]) for x in cs],
+                         [("mas", 10.5, 1.90, 0.48, 1), ("menos", 10.5, 1.85, 0.52, 0), ("mas", 8.5, 1.45, 0.65, 1)])
+        self.assertEqual(round(cs[1]["qi"], 2), 0.50)
+
+    def test_constantes_iguales_a_las_de_la_pagina(self):
+        with open(os.path.join(AQUI, "..", "docs", "seguimiento.js"), encoding="utf-8") as f:
+            js = f.read()
+        self.assertIn(f"var N = {bt.SIMPLES_N};", js)
+        self.assertIn(f"var CUOTA_MIN = {bt.SIMPLES_CUOTA_MIN:.2f};", js)
+
+    def test_resumen_por_regla(self):
+        rnd = random.Random(2)
+        filas, pred = [], {}
+        for d in range(6):
+            for i in range(40):
+                pi = rnd.uniform(0.35, 0.70)
+                r = {"fecha": f"2026-12-{d + 1:02d}", "id": i, "gid": f"g{i % 8}", "m": "pts", "L": 10.5, "cu": round(1 / (pi * 1.05), 2), "pi": pi,
+                     "cu_menos": round(1 / ((1 - pi) * 1.05), 2), "y": 1 if rnd.random() < pi else 0}
+                filas.append(r)
+                pred[id(r)] = pi
+        rep = bt.simples_del_dia(filas, pred)
+        self.assertEqual(set(rep), {"dos_lados_por_probabilidad", "solo_mas_por_probabilidad", "solo_menos_por_probabilidad",
+                                    "dos_lados_por_probabilidad_de_la_casa", "dos_lados_por_valor_esperado"})
+        r1 = rep["dos_lados_por_probabilidad"]
+        self.assertEqual([r1["n"], r1["dias"]], [30, 6])
+        self.assertEqual(rep["solo_mas_por_probabilidad"]["menos"], 0)
+        self.assertEqual(rep["solo_menos_por_probabilidad"]["menos"], 30)
+        self.assertAlmostEqual(r1["equilibrio"], 1 / r1["cuota_media"], places=3)
+        self.assertLessEqual(r1["roi_ic"][0], r1["roi"])
+        self.assertGreaterEqual(r1["roi_ic"][1], r1["roi"])
+        self.assertGreaterEqual(r1["cuota_media"], bt.SIMPLES_CUOTA_MIN)
+        json.dumps(rep)
+        self.assertEqual(bt.simples_del_dia([], {})["dos_lados_por_probabilidad"], {"n": 0})
 
 
 if __name__ == "__main__":

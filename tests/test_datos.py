@@ -175,6 +175,34 @@ class Foto(unittest.TestCase):
         # el partido que sigue sin empezar actualiza su spread; el que ya empezó conserva el de antes
         self.assertEqual(f["partidos"], {"g1": {"sp": 8.5, "fav": "AAA", "tot": 230}, "g2": {"sp": 2.0, "fav": "DDD", "tot": 220}})
 
+    def test_conserva_las_apuestas_del_seguimiento_entre_corridas(self):
+        """Las apuestas ficticias quedan fijas antes del primer partido: la corrida completa siguiente (que rearma la foto con los
+        partidos que faltan) tiene que dejarlas exactamente como estaban, también cuando ya empezaron todos."""
+        self.assertEqual(set(act.FOTO_CONSERVA), {"sugeridas", "top", "seg"})
+        previa = act.foto_del_dia("2026-12-29", "t0", [{"gid": "g1", "estado": 1}, {"gid": "g2", "estado": 1}], [self.grupo(1, "g1"), self.grupo(2, "g2")])
+        seg = {"v": 1, "regla": 1, "simples": [{"id": 1, "gid": "g1", "m": "pts", "L": 10.5, "lado": "menos", "cu": 1.45, "p": 0.7, "stake": 2}],
+               "combinadas": [], "sugeridas": []}
+        previa["seg"] = json.loads(json.dumps(seg))
+        en_juego = act.foto_del_dia("2026-12-29", "t1", [{"gid": "g1", "estado": 2}, {"gid": "g2", "estado": 1}], [self.grupo(2, "g2", 30.5)], previa)
+        self.assertEqual(en_juego["seg"], seg)
+        todos = act.foto_del_dia("2026-12-29", "t2", [{"gid": "g1", "estado": 3}, {"gid": "g2", "estado": 3}], [], en_juego)
+        self.assertEqual(todos["seg"], seg)
+        # y de punta a punta con la foto de verdad: scripts/foto_sugeridas.js no las vuelve a elegir con un partido empezado
+        ruta = os.path.join(os.path.dirname(__file__), "..", "scripts", "foto_sugeridas.js")
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "historial"))
+            with open(os.path.join(d, "historial", "2026-12-29.json"), "w", encoding="utf-8") as f:
+                json.dump(en_juego, f)
+            hoy = {"fecha": "2026-12-29", "partidos": [{"gid": "g1", "estado": 2}, {"gid": "g2", "estado": 1}],
+                   "grupos": [{"id": 2, "j": "Otro", "eq": "BBB", "gid": "g2", "m": "stl", "per": None, "est": None, "pasos": [],
+                               "menos": {"L": 1.5, "cu": 1.42, "p": 0.72}}]}
+            with open(os.path.join(d, "hoy.json"), "w", encoding="utf-8") as f:
+                json.dump(hoy, f)
+            r = subprocess.run(["node", ruta, "--datos", d], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            with open(os.path.join(d, "historial", "2026-12-29.json"), encoding="utf-8") as f:
+                self.assertEqual(json.load(f)["seg"], seg)
+
     def test_apertura_de_una_foto_vieja_sin_ap(self):
         previa = act.foto_del_dia("2026-11-12", "t0", [{"gid": "g1", "estado": 1}], [self.grupo(1, "g1", 9.5)])
         for x in previa["lineas"]:

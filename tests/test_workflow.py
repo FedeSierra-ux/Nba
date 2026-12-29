@@ -69,6 +69,27 @@ class Actualizar(unittest.TestCase):
         self.assertIn("needs.actualizar.outputs.subido == 'success'", self.txt)
         self.assertIn("docs/data/lesiones.json", leer(os.path.join(RAIZ, ".gitignore")).splitlines())
 
+    def test_el_seguimiento_se_calcula_en_todas_las_corridas_despues_de_la_foto_y_sin_red(self):
+        if yaml is None:
+            self.skipTest("PyYAML no está instalado")
+        pasos = cargar(ACTUALIZAR)["jobs"]["actualizar"]["steps"]
+        nombres = [p.get("name") for p in pasos]
+        i = nombres.index("Seguimiento de apuestas ficticias")
+        paso = pasos[i]
+        self.assertNotIn("if", paso, "también en las livianas y en las de lesiones: el archivo no está en git y el sitio se publica entero")
+        self.assertTrue(paso.get("continue-on-error"))
+        self.assertLessEqual(paso.get("timeout-minutes"), 3)
+        self.assertEqual(paso["run"].strip(), "python3 scripts/seguimiento.py")
+        self.assertGreater(i, nombres.index("Foto de las combinadas sugeridas"))
+        self.assertLess(i, nombres.index("Subir el sitio a Pages"))
+        script = leer(os.path.join(RAIZ, "scripts", "seguimiento.py"))
+        for prohibido in ("urllib", "http.client", "socket", "ludoprops"):
+            self.assertNotIn(prohibido, script.lower() if prohibido == "ludoprops" else script)
+        self.assertIn("docs/data/seguimiento.json", leer(os.path.join(RAIZ, ".gitignore")))
+        self.assertIn("git add -f docs/data/seguimiento.json", self.txt)          # modo legacy: se sube con el resto de docs/data
+        # y si alguna vez quedó versionado (modo legacy), en modo workflow se deja como estaba: si no, el rebase aborta por cambios sin guardar
+        self.assertIn("git checkout -- docs/data/seguimiento.json 2>/dev/null || true", self.txt)
+
     def test_completas_y_livianas_no_comparten_grupo_de_concurrencia(self):
         grupo = re.search(r"^\s*group:\s*(actualizar-.*)$", self.txt, re.M).group(1)
         self.assertIn("'completo'", grupo)
