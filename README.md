@@ -2,7 +2,54 @@
 
 Página que toma las líneas de jugadores NBA del día, las cruza con spread, riesgo de blowout, back-to-back y lesiones, y les pone un **semáforo de riesgo**. Permite armar combinadas pata por pata viendo la cuota y la probabilidad en vivo.
 
-**Versión 0.16.0**
+**Versión 0.17.0**
+
+## Novedades de la 0.17.0: lesiones al minuto con el reporte oficial de la NBA y cuotas de bet365 al lado de las de Betano
+
+### Lesiones al minuto
+
+La idea original era leer la cuenta de Underdog NBA en X. No se puede gratis: la API de X cobra por uso (≈ 9 a 30 dólares por mes para seguir una cuenta) y los espejos gratuitos dejaron de funcionar. Pero casi todo lo que esa cuenta publica sale de dos fuentes de la propia NBA, gratuitas y sin clave, y esas son las que se leen ahora:
+
+- **El reporte oficial de lesiones**: un PDF que la NBA publica **cada 15 minutos, las 24 horas** (comprobado), con el estado de cada jugador (baja, dudoso, en duda, probable, disponible), el motivo y los equipos que todavía no mandaron su reporte.
+- **Los quintetos de nba.com**: titulares previstos y confirmados de cada partido, y los inactivos.
+
+`scripts/lesiones.py` (nuevo, solo biblioteca estándar: lee el PDF a mano, sin dependencias) los baja, los compara con la lectura anterior y escribe `docs/data/lesiones.json` con el estado de cada jugador, los quintetos y las **novedades** de las últimas 36 horas: quién cambió de estado, quién apareció en el reporte, quién dejó de figurar (disponible) y qué quintetos se confirmaron. A cada jugador le agrega, con los box scores ya guardados, si es titular o figura y cuántos partidos lleva afuera, para separar la noticia de la baja larga que ya se conocía.
+
+Qué se ve en la página:
+
+- **Inicio → «Lesiones al minuto»**: las novedades importantes de los partidos de hoy (y las de mañana aparte), con hace cuánto pasó, el cambio («Dudoso → Baja»), el motivo, si es figura o titular, si tiene líneas hoy y si está en tu combinada. Dice de qué reporte sale y hace cuánto se leyó, y avisa cuando el reporte es viejo. Con la página abierta se vuelve a consultar cada 3 minutos.
+- **Estado más fresco en toda la página**: si el reporte oficial da a un jugador un estado más grave que el del tablero, se muestra el oficial (nunca se baja la gravedad). El top 10 del inicio deja afuera a los que el reporte da como baja o dudosos.
+- **Quintetos**: los confirmados aparecen en la lista, y cada tarjeta de partido muestra el quinteto previsto o confirmado de cada equipo.
+- **Mi combinada**: cada pata cuyo jugador figura como baja, dudoso o cuestionable lleva un aviso, y si la novedad llega con la página abierta aparece un cartel. Esos jugadores tampoco entran en las sugeridas ni en «Armá tu combinada».
+- **Avisos del navegador** (opcional, botón «Activar avisos»): una notificación por cada novedad importante mientras la página esté abierta. Funciona en computadora; en el celular (Chrome de Android, iPhone) el navegador no lo permite sin instalar la página como aplicación, y ahí quedan el punto en la pestaña Partidos, el cartel y la lista.
+- **La IA** ve el estado oficial y tampoco sugiere ni arma combinadas con esos jugadores.
+- **Lo que no cambia con el estado oficial en la página**: la probabilidad y el color de cada línea salen de `hoy.json` (que ya incorpora el reporte en cada corrida); entre corrida y corrida, el reporte más nuevo cambia etiquetas, exclusiones y avisos, no los números.
+
+En los datos, `actualizar.py` usa el reporte oficial como tercera fuente del estado de cada jugador, junto a LudoProps y ESPN: solo **sube** la gravedad (una baja que ya conocían las otras fuentes no se levanta sola), marca la fuente (`est_f: "NBA"`) y cuenta a los descartados del reporte para la marca de «baja reciente». Un reporte de más de 3 horas no se usa.
+
+**Cada cuánto se lee de verdad.** El lector corre en una tercera velocidad del workflow (minutos 16 y 46, sin ninguna consulta a LudoProps) y también dentro de la liviana y la completa. Pero los `schedule` de GitHub son *best effort*: medido el 29/12/2026 sobre las últimas 100 corridas, el workflow corrió **≈ 7 veces por día**, no 48. Para que las lesiones lleguen cada 15 minutos hay que activar el disparador externo gratuito con `modo = lesiones` (≈ 10 minutos de configuración, pasos en `scripts/DISPARO_EXTERNO.md`; necesita un token que solo puede crear el dueño del repositorio). Mientras tanto, la página dice siempre de qué hora es el reporte que está mostrando.
+
+### bet365 al lado de Betano
+
+LudoProps ya traía, en las mismas respuestas que se bajaban, la cuota de bet365 de la línea principal (y de algunas alternativas). Ahora se publica (`b3` en cada paso) y se muestra junto a la de Betano, marcando cuál paga más; en la página del jugador hay un enlace a esa apuesta en bet365 cuando LudoProps lo trae. Ninguna consulta nueva.
+
+- El día de la prueba (28/12): 222 líneas con las dos cuotas; bet365 pagó más en 156, igual en 12 y menos en 54 (mediana: 3,8 % más).
+- En «Líneas → Más filtros»: «Solo donde bet365 paga más que Betano».
+- **No entra al modelo** ni al semáforo, a la cuota mínima, a las sugeridas ni a Mi combinada: todo eso sigue con Betano. Es solo para comparar, que es lo único que la investigación de la 0.16 mostró que baja el margen de la casa.
+- Stake sigue como estaba (a mano o con la foto del cupón): sus términos prohíben la captura automática.
+
+### Datos y seguridad
+
+- `lesiones.json` y los archivos de la NBA vienen de afuera y se tratan como tales: topes de tamaño al bajar y al descomprimir, un PDF incompleto (le falta una página o está cortado) se rechaza entero y queda la lectura anterior, y un `lesiones.json` anterior con cualquier forma rara no traba las lecturas siguientes ni puede tirar la corrida principal.
+- El enlace de bet365 solo se publica si el dominio es exactamente `www.bet365.bet.ar` o `www.bet365.com`.
+- La corrida de lesiones vuelve a publicar el sitio sin pisar datos más nuevos (ver «Actualización de datos: tres velocidades»).
+- Dos revisiones de código independientes (lector y workflow; interfaz): 20 hallazgos de robustez, ninguno alcanzable con datos normales; se corrigieron todos los de gravedad media y casi todos los menores (queda anotado uno: un homónimo en otro equipo, si es el único con ese nombre en los datos, hereda la marca de titular). En la interfaz, un `lesiones.json` malicioso en todos sus campos no logró ejecutar nada.
+
+### Pruebas
+
+- `python3 -m unittest discover -s tests`: 272 pruebas (39 nuevas: lector del PDF con reportes sintéticos, quintetos, novedades, descarga con errores simulados, archivos hostiles, bet365 y workflow).
+- `node --test tests/*.test.js`: 205 pruebas (30 nuevas: `tests/lesiones.test.js`, las de bet365 en `tests/app.test.js` y la de la IA con el reporte oficial).
+- `tests/e2e.js`: 10 pasos nuevos (sección de lesiones con y sin archivo, reporte viejo, novedad que toca una pata, píldoras y filtro de bet365, a 320, 390 y 1360 px).
 
 ## Novedades de la 0.16.0: «Las 10 que más vienen saliendo» en el inicio, modelo revisado y una baja reciente que no se marcaba
 
@@ -276,6 +323,9 @@ La promesa es «cada 30 minutos», pero lo publicado se atrasó 3 a 4 horas. Hay
 | Líneas, promedios, minutos, lesiones y cuotas de Betano | [LudoProps](https://ludoprops.com) | no |
 | Spread, total, moneyline, calendario (back-to-back), lesiones por partido | ESPN (`site.api.espn.com`, DraftKings) | no |
 | Estadísticas en vivo de la combinada (desde el navegador) | ESPN (`site.api.espn.com/…/summary?event=`) | no |
+| Reporte oficial de lesiones (un PDF cada 15 minutos) | NBA (`ak-static.cms.nba.com/referee/injury/Injury-Report_<fecha>_<hora>.pdf`) | no |
+| Quintetos previstos y confirmados, e inactivos | NBA (`stats.nba.com/js/data/leaders/00_daily_lineups_<fecha>.json`) | no |
+| Cuotas de bet365 (solo para comparar con Betano) | [LudoProps](https://ludoprops.com), en el mismo tablero y las mismas fichas: ninguna consulta extra | no |
 
 La escalera de cuotas de Betano se baja para **puntos, rebotes y asistencias** (≈ 1 consulta por jugador y mercado, unas 330 a 420 por corrida, 3 a 5 minutos). La misma consulta (`ficha?…&rango=50`) trae los últimos 50 partidos del jugador con puntos, rebotes y asistencias de cada uno, así que el registro de partidos y los de los combos no suman consultas. En los demás mercados se muestra solo la línea principal. Para bajar más mercados: `--mercados pts,reb,ast,pra,pr,pa,ra` (o `todos`).
 
@@ -308,7 +358,16 @@ Solo usa la librería estándar de Python 3.9+. No hay dependencias que instalar
 
 El workflow `.github/workflows/actualizar.yml` regenera los datos cada 30 minutos (dos velocidades, ver abajo) y los publica. Para ver la página en línea, activá GitHub Pages (con la carpeta `/docs` de la rama principal, o con «GitHub Actions», que es lo recomendado: ver «Publicación y cambio de Pages»).
 
-### Actualización de datos: dos velocidades
+### Actualización de datos: tres velocidades
+
+Desde la 0.17.0 hay una tercera velocidad, **Lesiones** (minutos 16 y 46, `16,46 * * * *`, y a mano con `modo = lesiones`): corre `scripts/lesiones.py`, que lee el reporte oficial de lesiones de la NBA y los quintetos (2 archivos de nba.com), escribe `docs/data/lesiones.json` y vuelve a publicar el sitio tal como estaba (baja `version.json`, `hoy.json` y `tg.json` del sitio publicado y los sube de nuevo sin tocarlos). **No hace ninguna consulta a LudoProps ni a ESPN**, no corre el modelo y no toca git. La liviana y la completa también corren `lesiones.py` antes de `actualizar.py`, así que el reporte, que la NBA publica cada 15 minutos, se lee en los minutos 0, 15/16, 30 y 46.
+
+- **No pisa datos más nuevos**: antes de publicar vuelve a leer `version.json`; si cambió (otra corrida publicó mientras tanto) o si hay una corrida completa en curso, no publica nada. Si el sitio no se pudo bajar completo, tampoco, y la corrida no se marca como fallida (en 15 minutos hay otra).
+- **Si la NBA no responde**, queda el `lesiones.json` anterior con el error anotado en `fuentes`; la página avisa cuando el reporte tiene más de 45 minutos y `actualizar.py` no usa uno de más de 3 horas.
+- **Concurrencia**: va en el grupo de las livianas (las dos publican el sitio) pero no cancela a la que está corriendo: espera.
+- **Cada cuánto corre de verdad**: los `schedule` de GitHub son *best effort*. Medido el 29/12/2026 sobre las últimas 100 corridas, este workflow corrió ≈ 7 veces por día (mediana de 2 h 35 min entre corridas, máximo de 9 h 40 min). Para tener las lesiones cada 15 minutos de verdad hay que activar el disparador externo gratuito con `modo = lesiones` (pasos en `scripts/DISPARO_EXTERNO.md`): es el único disparo que no le suma carga a LudoProps.
+
+Lo que sigue describe las otras dos velocidades.
 
 Los datos se refrescan **cada 30 minutos**, pero no todo cuesta lo mismo. La mayor parte de las consultas (≈ 410 de ≈ 430) son las fichas de LudoProps, una por jugador y mercado, que traen la escalera de cuotas de Betano y los últimos 50 partidos. Eso cambia poco en media hora, así que se baja cada 3 horas.
 
@@ -377,6 +436,7 @@ Para volver atrás, Source → «Deploy from a branch» y `git add -f docs/data/
 | `hoy.json` | Partidos (`partidos[]`, con `espn`: id del partido en ESPN) y jugador-mercado (`grupos[]`) con su escalera de líneas (`pasos[]`, solo cuotas ≥ 1,30) y su registro de partidos (`tg`). Detalle abajo. Con Pages por workflow **no está en git** (está en `.gitignore`): lo genera cada corrida y se despliega directo; para desarrollar, `python3 scripts/actualizar.py`. |
 | `historial/<fecha>.json` | Foto pre-partido del día (solo partidos que no empezaron; las corridas tardías no pisan lo anterior): `lineas` (línea principal, con `p` del modelo y `pk` de la casa sin margen), `escalera` (todas las líneas `{id, gid, m, per, L, cu, p, pi, pe, pp, c}`; `pi`, `pe` y `pp` desde la 0.7, para poder calibrar la mezcla) `sugeridas` (las combinadas del día, la primera foto pre-partido gana) y, desde la 0.16, `top` (las 10 que más vienen saliendo por ventana; fijo desde que empieza el primer partido), `ap` en cada línea (apertura) y `partidos` (spread y total). |
 | `resultados/<fecha>.json` | Box score de los días terminados: `partidos` (estado y marcador) y `jugadores` (minutos y estadísticas; 0 minutos = no jugó). `completo` es falso hasta que terminan todos los partidos; se reintenta (últimos 7 días). |
+| `lesiones.json` | Reporte oficial de lesiones de la NBA y quintetos, leídos por `scripts/lesiones.py`: `reporte` (`fecha`, `hora` del este, `url`, `publicado`), `jugadores[]` (`j`, `k` nombre normalizado, `id` NBA o null, `eq`, `dia` del partido, `partido`, `hora`, `est` Out / Doubtful / Questionable / Probable / Available, `motivo`, `gl` = 1 si está en la G League, `desde` y `antes`, y si se lo pudo identificar `min`, `pts`, `tit`, `fig`, `perdidos`), `sin_enviar[]` (equipos que todavía no mandaron su reporte), `quintetos` (por equipo: `est` Expected / Confirmed, `tit[]`, `inact[]`), `cambios[]` (las novedades de las últimas 36 h, hasta 150: cambio de estado con `de`, `a`, `primera`, o quinteto confirmado; `t` es la hora del reporte y `visto` cuándo lo detectó el script) y `fuentes` (`ok` o el error de cada fuente). No está en git (`.gitignore`): se despliega directo, como `hoy.json`. Si falta, la página funciona igual, sin la sección de lesiones. |
 | `calibracion.json` | Acierto esperado vs. observado por color y por tramo de probabilidad (líneas principales y escalera), Brier del modelo vs. la casa, ROI de apuesta plana por color, récord de las combinadas sugeridas por nivel y, desde la 0.16, récord del top 10 por ventana (`top`). |
 
 #### `hoy.json` en detalle
@@ -390,6 +450,7 @@ Para volver atrás, Source → «Deploy from a branch» y `git add -f docs/data/
     - Ya avanzada la temporada (más de 50 partidos), «esta temporada» en las tasas son los partidos de esta temporada que están entre esos 50.
   - `temp`: los valores de esta temporada (las filas de `tg` con temporada = 1). Se mantiene porque la página lo muestra.
   - `mejor` = `{"segura": línea de mayor probabilidad con cuota ≥ 1,40 (o ≥ 1,30 si ninguna llega), "valor": línea de mayor valor esperado entre las de probabilidad ≥ 55 % y valor esperado positivo (o null), "rec": la recomendada}`.
+- **bet365** (desde la 0.17): cada paso lleva `b3`, la cuota de bet365 para esa misma línea, solo cuando LudoProps la trae (el día de la prueba, 222 de 1.861 pasos: casi siempre la línea principal), y el grupo lleva `b3u`, el enlace a esa apuesta en bet365 (solo si empieza con `https://www.bet365.`). No entran al modelo ni a ningún filtro: son para comparar. La foto del historial guarda `b3` en `escalera`. `est_f` puede valer `"ESPN"` o `"NBA"` (el reporte oficial subió la gravedad del estado), y arriba `lesiones_nba` = `{jugadores, filas_cambiadas}` dice cuánto aportó el reporte oficial en esa corrida.
 - **Paso** (`pasos[]`, solo cuotas ≥ 1,30, de la línea más baja a la más alta): `L`, `cu` (cuota de Betano), `p` (probabilidad final), `c` (semáforo), `ju` (1/p), `r10` y `rt` (acierto en los últimos 10 y en la temporada; `rt` es null con menos de 6 partidos en la temporada), `pi` (probabilidad de Betano sin margen), `pe` (acierto ponderado con la cuota como punto de partida), `pp` (proyección), `edge` (p − pi), `ev` (p × cu − 1), `h` (acierto por ventana: `l5`, `l10`, `l15` (0.16), `l20`, `t`, `u50`; null si no hay partidos), `n` (partidos de cada ventana, mismas claves) y `fl` (avisos de esa línea, si hay).
 - Sin registro de la ficha (mercados sin escalera, o si la ficha falló), las tasas salen de los últimos 20 valores del tablero (`ult20`); `h.t` se conoce solo si esos 20 cubren toda la temporada (si no, en la línea principal se usa el acierto de temporada del tablero).
 - **Claves que no se publican** (nadie las lee en `hoy.json`; `aj` es el texto del ajuste por ausentes, que se publica estructurado en `bj`): `aj`, `min_ult`, `dvp`, `sd`, `cu_mas` y `cu_menos` (las cuotas están en `pasos` y en `menos`); y en cada paso `pm` y `pk` pasaron a llamarse `pp` y `pi`. La foto del historial conserva `sd`, `cu_mas`, `cu_menos` y `pk`.
@@ -423,6 +484,8 @@ La prueba de punta a punta lee `docs/data/hoy.json`: si ya no está en git, gene
 | `nba_semaforo_apuestas_v1` | Mis apuestas (se validan al leer; exportalas para no perderlas al borrar los datos del navegador). |
 | `nba_semaforo_nombres_v1` | Nombres de jugadores por id: el historial y los resultados solo guardan ids, y no todos los jugadores juegan hoy. |
 | `nba_semaforo_acierto_v1` | La ventana de la columna de acierto de Líneas: `"l5"`, `"l10"`, `"l20"`, `"t"` (temporada) o `"u50"` (los `"r10"` / `"rt"` de la 0.6 se leen como `"l10"` / `"t"`). |
+| `nba_semaforo_avisos_v1` | Avisos de lesiones del navegador: si están activados y cuál fue la última novedad avisada. |
+| `nba_semaforo_les_visto_v1` | Hasta qué novedad de «Lesiones al minuto» ya viste (para el punto de «hay novedades» en la pestaña Partidos). |
 | `nba_semaforo_top_v1` | Lo elegido en «Las 10 que más vienen saliendo»: `{ventana: "l10" \| "l15" \| "l20", mercados: "principales" \| "todos"}`. |
 
 ## Cómo funciona el semáforo

@@ -160,6 +160,27 @@ test('evaluar_combinada: calcula cuota y probabilidad; detecta patas inexistente
   assert.strictEqual(tarjetas.length, 1, 'una combinada inválida no genera tarjeta');
   assert.strictEqual(h.ejecutar('evaluar_combinada', { patas: [] }).ok, false);
 });
+test('el reporte oficial de la NBA también vale para la IA: no sugiere ni arma con un jugador que da como baja o dudoso', () => {
+  const base = mundo(), fuera = new Set([3]);                            // Hartenstein, baja según el reporte oficial
+  const ctx = Object.assign({}, base, { fueraOficial: (g) => fuera.has(g.id), estadoOficial: (g) => (fuera.has(g.id) ? { crudo: 'Out', oficial: true, fuente: 'NBA' } : { crudo: g.est || null }) });
+  const h = A.crear(ctx), sin = A.crear(base);
+  const nombres = (r) => JSON.stringify(r);
+  const sug = h.ejecutar('combinadas_sugeridas_del_dia', {});
+  assert.ok(!/Hartenstein/.test(nombres(sug)), 'no aparece en las sugeridas');
+  const arm = h.ejecutar('armar_combinada', { patas: 2, cuota_minima: 1.5 });
+  assert.ok(!/Hartenstein/.test(nombres(arm.patas || [])), 'no entra en una combinada armada');
+  // sin el reporte, el mismo pedido sí puede usarlo (la exclusión viene del reporte, no de otra cosa)
+  const libre = sin.ejecutar('buscar_lineas', { jugador: 'Hartenstein' });
+  assert.ok(/Hartenstein/.test(nombres(libre)));
+  // y cuando se pregunta por él, la IA ve el estado oficial y de dónde sale
+  const det = h.ejecutar('detalle_jugador', { jugador: 'Hartenstein' });
+  assert.ok(/"estado_lesion":"Out"/.test(nombres(det)), nombres(det).slice(0, 300));
+  assert.ok(/reporte oficial de la NBA/.test(nombres(det)));
+  // un ctx con funciones que fallan o devuelven cualquier cosa no rompe nada
+  const raro = A.crear(Object.assign({}, base, { fueraOficial: () => { throw new Error('x'); }, estadoOficial: () => 7 }));
+  assert.ok(typeof raro.ejecutar('combinadas_sugeridas_del_dia', {}).ok === 'boolean');
+  assert.ok(raro.ejecutar('detalle_jugador', { jugador: 'Hartenstein' }));
+});
 test('combinadas_sugeridas_del_dia no rompe con pocos datos', () => {
   const r = H().ejecutar('combinadas_sugeridas_del_dia', {});
   assert.ok(typeof r.ok === 'boolean');

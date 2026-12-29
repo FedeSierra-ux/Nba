@@ -48,6 +48,12 @@
   function crear(ctx) {
     var U = ctx.U, grupos = lista(ctx.grupos), data = ctx.data || {}, partidos = lista(data.partidos);
     var estadoDe = ctx.estadoDe || function () { return 0; };
+    // Reporte oficial de la NBA, más nuevo que hoy.json (opcionales): fueraOficial(g) → true si lo da como baja, dudoso o cuestionable;
+    // estadoOficial(g) → {crudo, fuente} con el estado que muestra la página (el oficial si es más grave).
+    var fueraOficial = function (g) { try { return typeof ctx.fueraOficial === 'function' && !!ctx.fueraOficial(g); } catch (e) { return false; } };
+    var estadoOficial = function (g) {
+      try { var e = typeof ctx.estadoOficial === 'function' ? ctx.estadoOficial(g) : null; return e && e.oficial && typeof e.crudo === 'string' ? e : null; } catch (e2) { return null; }
+    };
     var porGid = new Map(partidos.map(function (p) { return [p.gid, p]; }));
     var q = new Map();   // texto de búsqueda por grupo
     grupos.forEach(function (g) { q.set(g, norm(g.j + ' ' + g.eq + ' ' + g.riv)); });
@@ -78,6 +84,8 @@
       };
       if (g.est) o.estado_lesion = g.est;
       if (g.est && g.est_f) o.estado_fuente = g.est_f + ' (más reciente que el reporte de LudoProps)';
+      var eo = estadoOficial(g);
+      if (eo) { o.estado_lesion = eo.crudo; o.estado_fuente = 'reporte oficial de la NBA (más nuevo que los datos del modelo: la probabilidad todavía no lo refleja)'; }
       var b = bajasDe(g); if (b) o.por_bajas = b;
       if (!U.historialCompleto(g)) o.historial_corto = true;
       if (U.ventajaAlta(s.edge)) o.ventaja_muy_alta_revisar = true;
@@ -166,7 +174,8 @@
         mercados: mios.map(function (g) {
           var o = {
             mercado: g.m, mercado_nombre: nombreMercado(g.m), linea_principal: g.L, proyeccion: g.mu, promedio_temporada: g.pt, promedio_ultimos_10: g.p10,
-            ultimos_10_partidos: lista(g.ult).slice(-10), minutos_proyectados: g.min, rol: g.rol || null, estado_lesion: g.est || null, estado_fuente: g.est && g.est_f ? g.est_f + ' (más reciente que el reporte de LudoProps)' : undefined, alertas: lista(g.fl).slice(0, 5),
+            ultimos_10_partidos: lista(g.ult).slice(-10), minutos_proyectados: g.min, rol: g.rol || null, estado_lesion: (estadoOficial(g) || {}).crudo || g.est || null,
+            estado_fuente: estadoOficial(g) ? 'reporte oficial de la NBA (más nuevo que los datos del modelo: la probabilidad todavía no lo refleja)' : g.est && g.est_f ? g.est_f + ' (más reciente que el reporte de LudoProps)' : undefined, alertas: lista(g.fl).slice(0, 5),
             linea_mas_segura: g.mejor ? g.mejor.segura : null, linea_de_mas_valor: g.mejor ? g.mejor.valor : null, linea_recomendada: g.rec,
             historial_corto: !U.historialCompleto(g),
             ultimos_partidos: ultimosPartidos(g),          // del registro de partidos (data/tg.json); undefined si no se pudo bajar o el mercado no lo tiene
@@ -214,7 +223,7 @@
     }
     function librePartido(a) {
       var eq = String(a.equipo || '').toUpperCase().trim(), gid = a.partido_id || '';
-      return grupos.filter(function (g) { return !estadoDe(g.gid) && (!eq || g.eq === eq || g.riv === eq) && (!gid || g.gid === gid); });
+      return grupos.filter(function (g) { return !estadoDe(g.gid) && !fueraOficial(g) && (!eq || g.eq === eq || g.riv === eq) && (!gid || g.gid === gid); });
     }
     function armarCombinada(a) {
       a = a || {};
@@ -260,7 +269,7 @@
       return out;
     }
     function combinadasSugeridas() {
-      var libres = grupos.filter(function (g) { return !estadoDe(g.gid); });
+      var libres = grupos.filter(function (g) { return !estadoDe(g.gid) && !fueraOficial(g); });   // igual que la pantalla Sugeridas
       if (!libres.length) return { ok: false, motivo: 'Todos los partidos ya empezaron.' };
       var res = ctx.Sug.todas(libres);
       return { ok: true, combinadas: res.map(function (c) {
@@ -766,7 +775,7 @@
     var pens = agregar('ia ia-pensando', 'Pensando<span class="ia-pts" aria-hidden="true"></span>');
     var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null, to = setTimeout(function () { if (ctl) ctl.abort(); }, 180000);
     var S = A.S;
-    var ctx = { data: S.data, grupos: S.grupos, U: A.U, Sug: window.Sugeridas, Corr: window.Correlacion, estadoDe: A.estadoDe, cargarTg: function () { return A.U.cargarTg(S.data); },
+    var ctx = { data: S.data, grupos: S.grupos, U: A.U, Sug: window.Sugeridas, Corr: window.Correlacion, estadoDe: A.estadoDe, fueraOficial: A.fueraOficial, estadoOficial: A.estadoVista, cargarTg: function () { return A.U.cargarTg(S.data); },
       minutos: (function () { var t = new Date(S.data.generado_en).getTime(); return isFinite(t) ? Math.max(0, Math.round((Date.now() - t) / 60000)) : null; })() };
     conversar({ clave: cfg.clave, modelo: cfg.modelo, signal: ctl ? ctl.signal : undefined }, estado.mensajes, texto, ctx, {
       herramienta: function (n) { pens.textContent = 'Consultando ' + (HERR_TXT[n] || n) + '…'; },

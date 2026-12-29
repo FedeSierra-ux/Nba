@@ -32,8 +32,42 @@ class Actualizar(unittest.TestCase):
         crones = re.findall(r'-\s*cron:\s*"([^"]+)"', self.txt)
         self.assertIn(env, crones)
         en_concurrencia = re.findall(r"github\.event\.schedule == '([^']+)'", self.txt)
-        self.assertEqual(len(en_concurrencia), 2)                       # group y cancel-in-progress
-        self.assertEqual(set(en_concurrencia), {env})
+        self.assertEqual(en_concurrencia.count(env), 2)                 # group y cancel-in-progress
+        self.assertEqual(set(en_concurrencia), {env, re.search(r'CRON_LESIONES:\s*"([^"]+)"', self.txt).group(1)})
+
+    def test_la_corrida_de_lesiones_tiene_su_cron_y_no_choca_con_las_otras(self):
+        env = re.search(r'CRON_LESIONES:\s*"([^"]+)"', self.txt).group(1)
+        crones = re.findall(r'-\s*cron:\s*"([^"]+)"', self.txt)
+        self.assertEqual(len(crones), 3)
+        self.assertIn(env, crones)
+        self.assertEqual(re.findall(r"github\.event\.schedule == '([^']+)'", self.txt).count(env), 1)      # solo en cancel-in-progress
+        # dos programaciones en el mismo minuto disparan una sola corrida (y no se sabe cuál): los minutos no se repiten
+        minutos = [m for c in crones for m in c.split()[0].split(",")]
+        self.assertEqual(len(minutos), len(set(minutos)), minutos)
+        self.assertRegex(self.txt, r'"\$PROGRAMACION" = "\$CRON_LESIONES" \]; then modo=lesiones')
+
+    def test_la_corrida_de_lesiones_no_consulta_ludoprops_ni_pisa_datos_mas_nuevos(self):
+        i_les, i_gen = self.txt.index("- name: Lesiones (reporte oficial de la NBA)"), self.txt.index("- name: Generar datos")
+        self.assertLess(i_les, i_gen)                                   # actualizar.py usa el lesiones.json recién leído
+        paso_generar = self.txt[i_gen:self.txt.index("- name: Validar hoy.json")]
+        self.assertIn("if: steps.modo.outputs.modo != 'lesiones'", paso_generar)
+        paso_lesiones = self.txt[i_les:i_gen]
+        self.assertIn("continue-on-error: true", paso_lesiones)         # si la NBA no responde, el resto de la corrida sigue
+        self.assertRegex(paso_lesiones, r"timeout-minutes: [1-5]\b")     # y no le come el tiempo a la corrida
+        # ninguna corrida publica sin pasar las pruebas: el paso «Pruebas» no tiene condición
+        paso_pruebas = self.txt[self.txt.index("- name: Pruebas"):self.txt.index("- name: Resultados y calibración")]
+        self.assertNotRegex(paso_pruebas, r"(?m)^\s+if:")
+        ordenes = "\n".join(r for r in paso_lesiones.splitlines() if not r.strip().startswith("#"))      # sin los comentarios
+        self.assertNotIn("actualizar.py", ordenes)
+        self.assertNotIn("ludoprops", ordenes.lower())
+        self.assertIn("python3 scripts/lesiones.py", ordenes)
+        # solo se vuelve a publicar si lo que se bajó sigue siendo lo publicado, y el despliegue depende de que se haya subido algo
+        i_vig, i_sub = self.txt.index("id: vigente"), self.txt.index("- name: Subir el sitio a Pages")
+        self.assertLess(self.txt.index("node scripts/validar_datos.js"), i_vig)
+        self.assertLess(i_vig, i_sub)
+        self.assertIn("steps.vigente.outputs.publicar == 'si'", self.txt[i_sub:])
+        self.assertIn("needs.actualizar.outputs.subido == 'success'", self.txt)
+        self.assertIn("docs/data/lesiones.json", leer(os.path.join(RAIZ, ".gitignore")).splitlines())
 
     def test_completas_y_livianas_no_comparten_grupo_de_concurrencia(self):
         grupo = re.search(r"^\s*group:\s*(actualizar-.*)$", self.txt, re.M).group(1)
@@ -71,7 +105,10 @@ class Actualizar(unittest.TestCase):
         d = cargar(ACTUALIZAR)
         self.assertEqual(set(d["jobs"]), {"actualizar", "desplegar"})
         self.assertIn("workflow_dispatch", d["on"])
-        self.assertEqual(d["on"]["workflow_dispatch"]["inputs"]["modo"]["options"], ["liviano", "completo"])
+        self.assertEqual(d["on"]["workflow_dispatch"]["inputs"]["modo"]["options"], ["liviano", "completo", "lesiones"])
+        self.assertEqual(d["jobs"]["actualizar"]["outputs"]["subido"], "${{ steps.subir.outcome }}")
+        ids = {p.get("id") for p in d["jobs"]["actualizar"]["steps"]}
+        self.assertLessEqual({"modo", "pages", "lesiones", "validar", "real", "vigente", "subir"}, ids)
         pasos = [p["name"] for p in d["jobs"]["actualizar"]["steps"] if p.get("name")]
         self.assertEqual(len(pasos), len(set(pasos)), "nombres de paso repetidos")
 

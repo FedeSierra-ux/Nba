@@ -5,7 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script>/* el JSON empieza a bajar ya, en paralelo con el CSS y los scripts. «no-cache» revalida con ETag (304 si no cambió) y nunca muestra datos viejos */
 window.__hoy = fetch('data/hoy.json', { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
-window.__hoy.catch(function () {});</script>
+window.__hoy.catch(function () {});
+/* «Lesiones al minuto»: el reporte oficial de la NBA, en paralelo (puede no estar: entonces la sección no aparece). */
+window.__les = fetch('data/lesiones.json', { cache: 'no-cache' }).then(function (r) { return r.ok ? r.json() : null; });
+window.__les.catch(function () {});</script>
 <title>NBA Semáforo</title>
 <meta name="description" content="Líneas «más de» de jugadores NBA al estilo props.cash: línea de Betano, tasas de acierto de toda la temporada por jugador, mejores líneas, semáforo de riesgo y armador de combinadas.">
 <meta name="theme-color" content="#0a0c0f">
@@ -15,7 +18,7 @@ window.__hoy.catch(function () {});</script>
 <link rel="preconnect" href="https://cdn.nba.com">
 <!-- Barlow 500/700 + Barlow Condensed 700 (números grandes): 3 archivos. El 600 se resuelve con el 700 y el 400 no se usa. No bloquea el primer pintado: se aplica cuando llega; sin red, quedan las fuentes del sistema -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700&amp;family=Barlow:wght@500;700&amp;display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="estilos.css?v=0.16.0">
+<link rel="stylesheet" href="estilos.css?v=0.17.0">
 </head>
 <body data-seccion="partidos" data-ticket="vacio">
 <a class="saltar" id="saltar" href="#contenido">Saltar al contenido</a>
@@ -37,6 +40,7 @@ window.__hoy.catch(function () {});</script>
   <a href="#/partidos" data-vista="partidos" aria-current="page">
     <svg class="sec-ico" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3v18"/></svg>
     <span class="sec-txt">Partidos</span>
+    <span class="sec-punto" id="les-punto" hidden><span class="sr-only"> (hay novedades de lesiones)</span></span>
   </a>
   <a href="#/lineas" data-vista="lineas">
     <svg class="sec-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
@@ -109,6 +113,30 @@ window.__hoy.catch(function () {});</script>
           <ol class="franja-top" id="franja-top" aria-labelledby="franja-lab"></ol>
         </div>
         <p class="franja-datos" id="info-hoy"></p>
+      </section>
+      <!-- «Lesiones al minuto»: novedades del reporte oficial de la NBA (docs/lesiones.js las valida y ordena; app.js las pinta y las vuelve a leer cada 3 minutos) -->
+      <section class="les" id="les" aria-labelledby="h-les" hidden>
+        <div class="les-cab">
+          <h3 id="h-les">Lesiones al minuto</h3>
+          <p class="les-fuente" id="les-fuente">Leyendo el reporte oficial de la NBA…</p>
+        </div>
+        <div class="les-ctl" id="les-ctl" hidden>
+          <div class="seg-v les-seg" id="les-dia" role="radiogroup" aria-label="Partidos de qué día">
+            <button type="button" role="radio" aria-checked="true" data-d="hoy">Hoy</button>
+            <button type="button" role="radio" aria-checked="false" data-d="manana" tabindex="-1">Mañana</button>
+          </div>
+          <div class="seg-v les-seg" id="les-cuales" role="radiogroup" aria-label="Qué novedades se muestran">
+            <button type="button" role="radio" aria-checked="true" data-c="importantes" title="Titulares, jugadores con líneas hoy y los de tu combinada. Sin G League ni bajas que ya llevan 3 partidos o más.">Importantes</button>
+            <button type="button" role="radio" aria-checked="false" data-c="todas" tabindex="-1">Todas</button>
+          </div>
+        </div>
+        <ul class="les-lista" id="les-lista" role="list" aria-labelledby="h-les" hidden></ul>
+        <p class="les-vacio" id="les-vacio" hidden></p>
+        <button type="button" class="mas-btn les-mas" id="les-mas" aria-expanded="false" aria-controls="les-lista" hidden>Ver todas</button>
+        <div class="les-pie" id="les-pie" hidden>
+          <button type="button" class="btn" id="les-avisos">Activar avisos</button>
+          <span class="les-nota" id="les-avisos-nota"></span>
+        </div>
       </section>
       <!-- «Las 10 que más vienen saliendo» (docs/top.js arma la lista; app.js la pinta al llegar hoy.json) -->
       <section class="top" id="top" aria-labelledby="h-top" hidden>
@@ -216,6 +244,7 @@ window.__hoy.catch(function () {});</script>
             <label class="check"><input type="checkbox" id="f-completo" autocomplete="off"> Solo modelo completo</label>
             <label class="check"><input type="checkbox" id="f-ocultar-bajas" autocomplete="off"> Ocultar dudosos y bajas</label>
             <label class="check"><input type="checkbox" id="f-baja-rec" autocomplete="off"> Solo compañeros de un titular que es baja reciente</label>
+            <label class="check"><input type="checkbox" id="f-b365" autocomplete="off"> Solo donde bet365 paga más que Betano</label>
             <label class="check"><input type="checkbox" id="f-menos" autocomplete="off"> Mostrar también «menos de» en la página del jugador</label>
           </div>
           <div class="mis-filtros" id="mis-filtros" role="group" aria-labelledby="mf-tit"></div>
@@ -390,20 +419,21 @@ window.__hoy.catch(function () {});</script>
     </div>
   </aside>
 </main>
-<footer class="pie">NBA Semáforo v0.16.0 · <a href="#/metodo">Cómo se calcula</a> · Análisis estadístico, no garantiza resultados. Apostá con responsabilidad.</footer>
+<footer class="pie">NBA Semáforo v0.17.0 · <a href="#/metodo">Cómo se calcula</a> · Análisis estadístico, no garantiza resultados. Apostá con responsabilidad.</footer>
 <div class="sr-only" id="anuncio" aria-live="polite"></div>
-<script src="correlacion.js?v=0.16.0"></script>
-<script src="sugeridas.js?v=0.16.0"></script>
-<script src="top.js?v=0.16.0"></script>
-<script src="calificar.js?v=0.16.0"></script>
-<script src="resultados.js?v=0.16.0"></script>
-<script src="apuestas.js?v=0.16.0"></script>
-<script src="vivo.js?v=0.16.0"></script>
-<script src="jugador.js?v=0.16.0"></script>
-<script src="tarjeta.js?v=0.16.0"></script>
-<script src="asistente.js?v=0.16.0"></script>
-<script src="pantallas.js?v=0.16.0"></script>
-<script src="filtros.js?v=0.16.0"></script>
-<script src="app.js?v=0.16.0"></script>
+<script src="correlacion.js?v=0.17.0"></script>
+<script src="sugeridas.js?v=0.17.0"></script>
+<script src="top.js?v=0.17.0"></script>
+<script src="lesiones.js?v=0.17.0"></script>
+<script src="calificar.js?v=0.17.0"></script>
+<script src="resultados.js?v=0.17.0"></script>
+<script src="apuestas.js?v=0.17.0"></script>
+<script src="vivo.js?v=0.17.0"></script>
+<script src="jugador.js?v=0.17.0"></script>
+<script src="tarjeta.js?v=0.17.0"></script>
+<script src="asistente.js?v=0.17.0"></script>
+<script src="pantallas.js?v=0.17.0"></script>
+<script src="filtros.js?v=0.17.0"></script>
+<script src="app.js?v=0.17.0"></script>
 </body>
 </html>
