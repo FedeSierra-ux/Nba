@@ -52,7 +52,7 @@ PESO_ANTERIOR = 0.6      # peso de un partido de la temporada pasada frente a un
 K_PRIOR = 6.0            # partidos «virtuales» que aporta la cuota de Betano (prior del acierto empírico)
 MEZCLA_EMP = 0.30        # p = 0,30 · acierto empírico con prior + 0,70 · proyección del modelo (backtest: la proyección aporta más que el acierto histórico)
 OVERROUND_DEF = 1.05     # sobreprecio supuesto si la línea principal no tiene cuota de «menos»
-VENTANAS = (("l5", 5), ("l10", 10), ("l20", 20))
+VENTANAS = (("l5", 5), ("l10", 10), ("l15", 15), ("l20", 20))
 COMBOS = {"pts": ("pts",), "reb": ("reb",), "ast": ("ast",), "pra": ("pts", "reb", "ast"),
           "pr": ("pts", "reb"), "pa": ("pts", "ast"), "ra": ("reb", "ast")}
 ESTADOS_ROJO = {"Questionable", "Doubtful", "Out", "Suspension", "Suspended", "Inactive", "Day-To-Day"}
@@ -374,6 +374,43 @@ def estado_con_espn(estado, reg):
     if reg["estado"] == "Day-To-Day" and not estado:
         return "Day-To-Day", "ESPN"
     return estado, None
+
+
+# --- reporte oficial de lesiones de la NBA (docs/data/lesiones.json, lo escribe scripts/lesiones.py cada 15 minutos)
+GRAVEDAD = {"Probable": 1, "Day-To-Day": 2, "Questionable": 3, "Doubtful": 4, "Out": 5, "Suspension": 5, "Suspended": 5, "Inactive": 5}
+NBA_MAX_HORAS = 3        # un reporte más viejo que esto no se usa (el script dejó de correr o la NBA dejó de responder)
+
+
+def lesiones_nba(datos, fecha, ahora, max_horas=NBA_MAX_HORAS):
+    """lesiones.json → {(equipo, clave_nombre): {"estado", "hora"}} con lo que el reporte oficial dice para los partidos de `fecha`.
+    Vacío si el archivo no está, es viejo o no se entiende. Quien figura «Available» (juega) no entra."""
+    if not isinstance(datos, dict) or not isinstance(datos.get("reporte"), dict) or not isinstance(datos.get("jugadores"), list):
+        return {}
+    try:                                           # cuenta la hora del REPORTE (la NBA publica uno cada 15 minutos), no la de la lectura
+        t = datos["reporte"].get("publicado") or datos.get("generado_en")
+        leido = dt.datetime.strptime(t, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc)
+    except (TypeError, ValueError):
+        return {}
+    if abs((ahora - leido).total_seconds()) > max_horas * 3600:
+        return {}
+    out = {}
+    for x in datos["jugadores"]:
+        if not isinstance(x, dict) or not all(isinstance(x.get(c), str) for c in ("j", "eq", "dia", "est")):
+            continue
+        if x["dia"] != fecha or x["est"] not in GRAVEDAD:
+            continue
+        nom = clave_nombre(x["j"])
+        if nom and x["eq"]:
+            out[(x["eq"], nom)] = {"estado": x["est"], "hora": datos["reporte"].get("hora")}
+    return out
+
+
+def estado_con_nba(estado, reg):
+    """(estado final, fuente). El reporte oficial solo SUBE la gravedad (nada < probable < día a día < en duda < dudoso < baja):
+    es más nuevo que el tablero, pero una baja que ya conocían LudoProps o ESPN no se levanta sola. La fuente es 'NBA' si cambió algo."""
+    if not reg or GRAVEDAD.get(reg.get("estado"), 0) <= GRAVEDAD.get(estado, 0):
+        return estado, None
+    return reg["estado"], "NBA"
 
 
 def buscar_lesion(lesiones, fila):
@@ -724,7 +761,7 @@ def posterior(sw_hit, sw, pi, k=K_PRIOR):
 
 
 def tasas(filas, L, temporada_completa=True):
-    """Tasas de acierto (valor > L) por ventana: últimos 5, 10 y 20, esta temporada y todo el registro (hasta 50).
+    """Tasas de acierto (valor > L) por ventana: últimos 5, 10, 15 y 20, esta temporada y todo el registro (hasta 50).
     Devuelve (h, n): h con la tasa (None sin partidos) y n con la cantidad de partidos."""
     def tasa(x):
         return (round(sum(1 for f in x if f[0] > L) / len(x), 3) if x else None), len(x)
@@ -875,6 +912,7 @@ def construir_grupo(f, e, ladder, tg=None, cal=None):
         extra.append("modelo básico (sin proyección del sitio)")
     betano = dict(ladder["betano"]) if ladder else {}
     betano[f["linea"]] = casa["mas"]
+    b365 = cuotas_b365(f, ladder)
     if tg:
         filas, completa = filas_de_tg(tg), True
         temp = [r[0] for r in tg if r[7] == 1]       # valores de esta temporada (la página los lista)
@@ -896,6 +934,8 @@ def construir_grupo(f, e, ladder, tg=None, cal=None):
             pi_prev = s["_pi"]
         if L == f["linea"]:
             principal = s
+        if L in b365:
+            s["b3"] = b365[L]                 # cuota de bet365 para la misma línea (solo para comparar: el modelo no la usa)
         if betano[L] >= CUOTA_MIN:
             pasos.append(s)
     if not pasos or principal is None:
@@ -922,6 +962,8 @@ def construir_grupo(f, e, ladder, tg=None, cal=None):
         g.pop("est_f", None)         # solo se publica cuando ESPN cambió el estado de LudoProps
     g.update({"L": f["linea"], "fl": rojo + fl_com + extra, "rec": rec, "mejor": mejores(pasos, rec),
               "pasos": pasos, "cu_mas": casa["mas"], "cu_menos": casa["menos"]})
+    if ladder and _url_b365(ladder.get("b365_url")) and any("b3" in x for x in pasos):
+        g["b3u"] = ladder["b365_url"]         # la página de bet365 de este jugador y mercado
     if temp:
         g["temp"] = temp
     if tg:
@@ -932,6 +974,44 @@ def construir_grupo(f, e, ladder, tg=None, cal=None):
     g["menos"] = {"L": f["linea"], "cu": casa["menos"], "p": r3(p_menos),
                   "c": color_menos(e, p_menos), "ju": round(1 / max(p_menos, .01), 2)}
     return g
+
+
+def _cuota_ok(x):
+    """Cuota decimal válida (número finito mayor que 1) redondeada a 3 decimales, o None."""
+    x = _num(x)
+    return round(x, 3) if x is not None and math.isfinite(x) and 1 < x < 1000 else None
+
+
+HOSTS_B365 = {"www.bet365.bet.ar", "www.bet365.com"}
+
+
+def _url_b365(u):
+    """Solo se publica un enlace que de verdad sea de bet365 (viene de un tercero: no se confía en cualquier texto). El dominio
+    tiene que ser exactamente uno de HOSTS_B365: «www.bet365.algo.example» o «www.bet365.com@otro.example» no pasan."""
+    if not isinstance(u, str) or not 0 < len(u) < 200 or not u.isascii() or not u.isprintable() or any(c in u for c in " \"'<>\\"):
+        return False
+    try:
+        p = urllib.parse.urlsplit(u)
+        return p.scheme == "https" and p.hostname in HOSTS_B365 and p.username is None and p.password is None and p.port is None
+    except ValueError:
+        return False
+
+
+def cuotas_b365(f, ladder):
+    """{línea: cuota de bet365 del «más»} de un jugador y mercado. LudoProps las trae en tres lugares: la escalera de la ficha
+    (líneas redondas; `ladder["b365"]`), la línea principal del tablero (`b365`) y la línea alternativa del tablero (`alt.b365`).
+    El tablero se baja en todas las corridas y pisa a la escalera, que en una corrida liviana es la de la última completa."""
+    out = {}
+    for L, cu in ((ladder or {}).get("b365") or {}).items():
+        L, cu = _num(L), _cuota_ok(cu)
+        if L is not None and cu:
+            out[float(L)] = cu
+    alt = f.get("alt") if isinstance(f.get("alt"), dict) else {}
+    for L, cu in ((alt.get("linea"), alt.get("b365")), (f.get("linea"), f.get("b365"))):
+        L, cu = _num(L), _cuota_ok(cu)
+        if L is not None and cu:
+            out[float(L)] = cu
+    return out
 
 
 def color_menos(e, p_menos):
@@ -963,7 +1043,12 @@ def bajar_escaleras(filas, mercados, avisos, hilos=2, pausa=0.2, presupuesto_s=6
             time.sleep(pausa)
         d = pedir(url, intentos=2, espera=1.5, timeout=20)
         betano = {float(x["linea"]): float(x["cuota"]) for x in d.get("betano_esc") or []}
-        return {"betano": betano, "grafico": d.get("grafico") or []}
+        b3 = d.get("b365") if isinstance(d.get("b365"), dict) else {}
+        b365 = {}
+        for x in b3.get("escalera") if isinstance(b3.get("escalera"), list) else []:        # bet365 es opcional: nada raro descarta la ficha
+            if isinstance(x, dict) and _num(x.get("linea")) is not None and _cuota_ok(x.get("cuota")):
+                b365[float(x["linea"])] = _cuota_ok(x["cuota"])
+        return {"betano": betano, "grafico": d.get("grafico") or [], "b365": b365, "b365_url": b3.get("url")}
 
     with ThreadPoolExecutor(hilos) as ex:
         futs = {par: ex.submit(uno, par) for par in objetivo}
@@ -1053,15 +1138,46 @@ def _leer_json(ruta):
         return None
 
 
-def marcar_bajas_recientes(grupos, tab, ausentes, dir_datos, fecha, plantel=None):
+def nombres_de_baja(filas, esp, nba=None):
+    """{equipo: {clave_nombre}} de quienes hoy son baja, por NOMBRE. El tablero de LudoProps solo trae filas de quienes tienen línea, así
+    que un titular que es baja casi nunca figura en él con su id (hasta la 0.15 se buscaba ahí y el aviso de «baja reciente» no se marcó
+    nunca). Tres fuentes: ESPN /injuries (estado «Out»), el reporte oficial de la NBA (`nba`, ver lesiones_nba) y el texto del ajuste
+    de LudoProps («Sin X, Y se proyecta…»)."""
+    out = {}
+    for fuente in (esp, nba):                 # ESPN /injuries y el reporte oficial de la NBA
+        for (eq, nom), reg in (fuente or {}).items():
+            if eq and nom and isinstance(reg, dict) and reg.get("estado") == "Out":
+                out.setdefault(eq, set()).add(nom)
+    for f in filas or []:
+        t = f.get("ajuste_texto") if isinstance(f, dict) else None
+        m = _RE_SIN.match(t) if isinstance(t, str) else None       # una fila rara no debe tirar la corrida entera
+        if not m or not f.get("equipo"):
+            continue
+        for x in m.group(1).split(","):
+            if clave_nombre(x):
+                out.setdefault(f["equipo"], set()).add(clave_nombre(x))
+    return out
+
+
+def marcar_bajas_recientes(grupos, tab, ausentes, dir_datos, fecha, plantel=None, nombres=None):
     """Marca con «br» a los compañeros de un titular que hoy es baja y hasta ahora se perdió como mucho 1 partido (definiciones en
     scripts/cumple.py; los promedios salen de los resultados guardados en dir_datos/resultados). En los resultados reales, el «más de» de
     esos compañeros se cumplió más seguido que el del resto. g["br"] = {"q": [{id, j, min, pts, perdidos, fig}]} (sin la clave si no hay).
+    `ausentes` = {equipo: ids} (filas del tablero con estado de baja); `nombres` = {equipo: claves de nombre} (ver nombres_de_baja), que
+    se resuelven a ids con el plantel: es lo que encuentra a los titulares que no tienen línea hoy. Quien figura en el tablero con línea y
+    sin estado de baja no se cuenta como ausente aunque su nombre esté en `nombres` (LudoProps lo da por disponible).
     Devuelve {equipo: [bajas recientes]} para publicar en cada partido. Sin resultados guardados no marca nada."""
     pl = plantel or cumple.cargar_plantel(dir_datos, fecha, _leer_json)
     if not pl.hist:
         return {}
-    pl.ubicar([{"id": f.get("id"), "eq": f.get("equipo"), "j": f.get("nombre")} for f in tab.get("filas", [])])
+    filas = tab.get("filas", [])
+    pl.ubicar([{"id": f.get("id"), "eq": f.get("equipo"), "j": f.get("nombre")} for f in filas])
+    ausentes = {eq: set(ids) for eq, ids in (ausentes or {}).items()}
+    if nombres:
+        disponibles = {f.get("id") for f in filas if f.get("estado") not in ESTADOS_BAJA}
+        for pid, eq in pl.eq.items():
+            if pid not in disponibles and clave_nombre(pl.nombre.get(pid)) in nombres.get(eq, ()):
+                ausentes.setdefault(eq, set()).add(pid)
     bajas_eq = {eq: pl.bajas_recientes(eq, ids) for eq, ids in ausentes.items()}
     bajas_eq = {eq: bs for eq, bs in bajas_eq.items() if bs}
     for g in grupos:
@@ -1080,6 +1196,8 @@ def foto_del_dia(fecha, generado_en, partidos, grupos, previa=None):
       escalera : todas las líneas de la escalera {id, gid, m, per, L, cu, p, pi, pe, pp, c} (pi = probabilidad de Betano
                  sin margen; pe y pp = las dos partes de p, para poder calibrar la mezcla con los resultados)
       sugeridas: la escribe scripts/foto_sugeridas.js; acá solo se conserva.
+      top      : «las 10 que más vienen saliendo» por ventana ({l10, l15, l20}); también la escribe foto_sugeridas.js y acá se conserva.
+      partidos : {gid: {sp, fav, tot}} spread, favorito y total pre-partido. Cada línea principal lleva además «ap» (apertura).
     Solo partidos que no empezaron (estado 1): después del inicio las líneas ya no son pre-partido.
     Se combina con la foto anterior del mismo día (por jugador + mercado + período) para no perder
     la de los partidos que ya arrancaron."""
@@ -1098,19 +1216,37 @@ def foto_del_dia(fecha, generado_en, partidos, grupos, previa=None):
                            # aviso de baja reciente que la app mostraba antes del partido: 0 no, 1 titular, 2 figura
                            "br": cumple.marca_br((g.get("br") or {}).get("q")) or 0})
         for s in g["pasos"]:
-            escalera.append({"id": g["id"], "gid": g["gid"], "m": g["m"], "per": g["per"],
-                             "L": s["L"], "cu": s["cu"], "p": s["p"], "pi": s.get("pi"), "pe": s.get("pe"),
-                             "pp": s.get("pp"), "c": s["c"]})
+            fila = {"id": g["id"], "gid": g["gid"], "m": g["m"], "per": g["per"],
+                    "L": s["L"], "cu": s["cu"], "p": s["p"], "pi": s.get("pi"), "pe": s.get("pe"),
+                    "pp": s.get("pp"), "c": s["c"]}
+            if s.get("b3"):
+                fila["b3"] = s["b3"]          # cuota de bet365 pre-partido: para medir después si la diferencia con Betano dice algo
+            escalera.append(fila)
 
     def combinar(nuevos, viejos):
         claves = {(x["id"], x["m"], x.get("per")) for x in nuevos}
         return nuevos + [x for x in (viejos or []) if (x["id"], x["m"], x.get("per")) not in claves]
 
+    # «ap» = apertura: [línea, cuota más, cuota menos, p] de la PRIMERA foto del día en que se vio esa línea principal. El resto de la
+    # fila es la última foto pre-partido, así que con las dos se mide cuánto y hacia dónde se movió Betano (CLV propio).
+    ap_previa = {(x["id"], x["m"], x.get("per")): (x.get("ap") or [x.get("L"), x.get("cu_mas"), x.get("cu_menos"), x.get("p")])
+                 for x in previa.get("lineas") or []}
+    for x in nuevas:
+        x["ap"] = ap_previa.get((x["id"], x["m"], x.get("per"))) or [x["L"], x["cu_mas"], x["cu_menos"], x["p"]]
+    # spread, favorito y total de cada partido (última foto pre-partido): para medir después por tramo de spread
+    juegos = dict(previa.get("partidos") or {})
+    for p in partidos:
+        if p.get("gid") in no_empezados and p.get("spread") is not None:
+            juegos[p["gid"]] = {"sp": p.get("spread"), "fav": p.get("fav"), "tot": p.get("total")}
+
     foto = {"fecha": fecha, "generado_en": generado_en,
             "lineas": combinar(nuevas, previa.get("lineas")),
             "escalera": combinar(escalera, previa.get("escalera"))}
-    if "sugeridas" in previa:          # la primera foto pre-partido de las sugeridas no se pisa
-        foto["sugeridas"] = previa["sugeridas"]
+    if juegos:
+        foto["partidos"] = juegos
+    for k in ("sugeridas", "top"):     # las sugeridas y el top 10 los escribe scripts/foto_sugeridas.js: acá solo se conservan
+        if k in previa:
+            foto[k] = previa[k]
     return foto
 
 
@@ -1214,8 +1350,9 @@ def indice_base(base):
 def escalera_de_base(grupo):
     """Entrada `ladder` de construir_grupo ({"betano": {línea: cuota}}) a partir de los pasos de un grupo publicado.
     Los pasos publicados son justo las líneas con cuota >= CUOTA_MIN, las únicas que una corrida completa conserva."""
-    return {"betano": {float(s["L"]): float(s["cu"]) for s in grupo["pasos"]
-                       if _num(s.get("L")) is not None and _num(s.get("cu")) and s["cu"] > 0}}
+    ok = [s for s in grupo["pasos"] if _num(s.get("L")) is not None and _num(s.get("cu")) and s["cu"] > 0]
+    return {"betano": {float(s["L"]): float(s["cu"]) for s in ok},
+            "b365": {float(s["L"]): s["b3"] for s in ok if _cuota_ok(s.get("b3"))}, "b365_url": grupo.get("b3u")}
 
 
 # --------------------------------------------------------------------------- sanidad y versión
@@ -1367,6 +1504,14 @@ def main():
     except Exception as e:  # noqa: BLE001
         avisos.append(f"ESPN lesiones: {e}. Se usa solo el estado de LudoProps.")
 
+    # reporte oficial de la NBA (sin consultas: lo deja scripts/lesiones.py en la carpeta de salida). Si no está o es viejo, no se usa.
+    # Pase lo que pase con ese archivo, la corrida sigue: es un dato extra.
+    nba, nba_aplicadas = {}, 0
+    try:
+        nba = lesiones_nba(_leer_json(os.path.join(a.salida, "lesiones.json")), fecha, ahora)
+    except Exception as e:  # noqa: BLE001
+        avisos.append(f"Reporte oficial de la NBA: {e}. Se usa solo el estado de LudoProps y de ESPN."[:200])
+
     mercados = set(CV) if a.mercados == "todos" else {m.strip() for m in a.mercados.split(",") if m.strip()}
     anio = anio_temporada(tab, fecha)
     n_fichas = n_fichas_ok = 0
@@ -1386,6 +1531,10 @@ def main():
             if fuente:
                 f = dict(f, estado=est2, estado_fuente=fuente)
                 esp_aplicadas += 1
+            est3, fuente = estado_con_nba(f.get("estado"), nba.get((f.get("equipo"), clave_nombre(f.get("nombre")))))
+            if fuente:
+                f = dict(f, estado=est3, estado_fuente=fuente)
+                nba_aplicadas += 1
             if f.get("estado") in ESTADOS_BAJA and f.get("equipo") and f.get("id") is not None:
                 ausentes.setdefault(f["equipo"], set()).add(f["id"])
             e = evaluar(f, ctx)
@@ -1426,7 +1575,7 @@ def main():
     # casi igual entre mercados, se comprime mucho mejor con gzip)
     grupos.sort(key=lambda g: (orden[color_rec(g)], g["gid"], g["id"]))
 
-    bajas_eq = marcar_bajas_recientes(grupos, tab, ausentes, a.salida, fecha)
+    bajas_eq = marcar_bajas_recientes(grupos, tab, ausentes, a.salida, fecha, nombres=nombres_de_baja(tab.get("filas", []), esp, nba))
 
     partidos = []
     for p in tab["partidos"]:
@@ -1453,7 +1602,8 @@ def main():
         "modo": modo,
         "completo_en": completo_en_de(base) if modo == "liviano" else generado_en,
         "ludo_version": ver.get("v"), "reporte_lesiones": ver.get("reporte"),
-        "lesiones_espn": {"hora": esp_hora, "filas_cambiadas": esp_aplicadas},     # filas (jugador-mercado) cuyo estado cambió ESPN
+        "lesiones_espn": {"hora": esp_hora, "filas_cambiadas": esp_aplicadas},
+        "lesiones_nba": {"jugadores": len(nba), "filas_cambiadas": nba_aplicadas},     # reporte oficial (scripts/lesiones.py)     # filas (jugador-mercado) cuyo estado cambió ESPN
         "avisos": avisos,
         "modelo": {"sd_partido": SD_PARTIDO, "umbral_blowout": UMBRAL_BLOWOUT, "r0": R0,
                    "acierto": {"vida_media": VIDA_MEDIA, "peso_anterior": PESO_ANTERIOR, "k_prior": K_PRIOR,

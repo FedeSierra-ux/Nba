@@ -1,4 +1,4 @@
-/* NBA Semáforo v0.15.0 — tema oscuro estilo props.cash: fondo casi negro, tarjetas apenas más claras, un verde brillante para
+/* NBA Semáforo v0.17.0 — tema oscuro estilo props.cash: fondo casi negro, tarjetas apenas más claras, un verde brillante para
    lo positivo (acierto, ventaja, acción principal), rojo para lo que no llega y ámbar para el amarillo del semáforo.
    Números grandes en Barlow Condensed; texto en Barlow (con fuentes del sistema mientras carga o sin red). */
 :root {
@@ -1663,3 +1663,182 @@ button.gb:focus-visible { outline: 2px solid var(--azul); outline-offset: 2px; z
 .cum-barra { display: block; width: 64px; height: 4px; margin-top: 3px; border-radius: 999px; background: var(--panel3); overflow: hidden; }
 .cum-barra i { display: block; height: 100%; background: var(--verde); border-radius: 999px; }
 @media (forced-colors: active) { .cum-barra { border: 1px solid CanvasText; } .cum-barra i { background: Highlight; } }
+
+/* ===== T ===== «Las 10 que más vienen saliendo» (Partidos, debajo de la franja). Las filas son las de Líneas (tarjeta() de app.js) con el puesto
+   adelante y, en la columna de acierto, la ventana elegida en grande («9 de 10» y el porcentaje) con las otras dos ventanas al lado.
+   El diseño depende del ancho del cuadro, no de la pantalla (en escritorio «Mi combinada» le saca 400 px):
+   angosto = jugador · acierto · modelo con el «+» debajo; medio = todo en una fila, con la ventaja; ancho = además el gráfico de los últimos 10. */
+.top { margin: 0 0 18px; }
+.top-cab h3 { margin: 0 0 2px; font-size: 18px; line-height: 1.25; text-transform: none; letter-spacing: -.005em; color: var(--texto); }
+.top-sub { margin: 0 0 10px; color: var(--suave); font-size: var(--fs-sm); line-height: 1.4; }
+.top-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 10px; }
+.top-seg { max-width: 100%; }
+.seg-v button[role="radio"][aria-checked="true"] { background: var(--claro); color: var(--tinta-claro); }
+.top-aviso { margin: 0 0 8px; color: var(--suave); font-size: var(--fs-sm); line-height: 1.4; }
+.top-aviso.top-vacio { margin: 0; padding: 16px 14px; text-align: center; background: var(--panel); border: 1px dashed var(--borde2); border-radius: var(--radio-l); }
+.top-nota { margin: 8px 0 0; max-width: 92ch; }
+.tabla-top { --w-pos: 20px; --w-hit-top: 68px; --w-prob-top: 54px; container: top / inline-size; overflow: hidden; }
+.top-lista { list-style: none; margin: 0; padding: 0; }
+.top-item + .top-item { border-top: 1px solid var(--borde); }
+/* cabecera de columnas: solo entra con el cuadro medio o ancho. Se ve como .cab-tabla (Líneas) pero no lleva esa clase:
+   aquella es pegajosa y tiene los botones de orden, y hay código y pruebas que la buscan por la clase. */
+.cab-top { display: none; align-items: center; min-height: 36px; padding: 4px 16px; color: var(--suave); font-size: var(--fs-2xs); font-weight: 700; text-transform: uppercase; letter-spacing: .06em;
+  background: var(--panel2); border-bottom: 1px solid var(--borde2); }
+.tabla-top .top-item .linea { grid-template-columns: var(--w-pos) minmax(0, 1fr) var(--w-hit-top) var(--w-prob-top); grid-template-areas: "pos jug hit prob" "pos jug hit acc";
+  column-gap: 8px; row-gap: 4px; padding: 10px 8px 10px 9px; border-bottom: 0; border-radius: 0;
+  content-visibility: visible; contain-intrinsic-size: none; }   /* son 10 filas: se dibujan de una (con «auto» el primer cuadro usa el alto reservado y la lista salta al corregirlo) */
+.tabla-top .col-barras, .tabla-top .col-ins, .tabla-top .col-edge { display: none; }    /* las insignias no van: casi todas serían «Más segura» */
+.col-pos { grid-area: pos; align-self: center; text-align: center; color: var(--suave); font-family: var(--f-num); font-size: 19px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+/* nombre arriba; equipo y rival bajan a su renglón si no entran al lado (así nunca se cortan) */
+.tabla-top .col-jug { --foto: 40px; column-gap: 9px; }
+.tabla-top .jug-cab { white-space: normal; overflow: visible; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; }
+.tabla-top .jug-cab .nombre { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tabla-top .jug-cab .mut { flex: none; }
+/* acierto: la ventana elegida, grande; las otras dos, chicas */
+.tabla-top .col-hit { display: grid; justify-items: center; row-gap: 4px; }
+.hit.hit-top { min-width: 62px; padding: 5px 6px 4px; }
+.hit.hit-top b { font-size: 20px; white-space: nowrap; }
+.hit.hit-top small { font-size: 13.5px; font-weight: 700; }
+.top-otras { display: grid; justify-items: center; color: var(--suave); font-family: var(--f-num); font-size: 12.5px; font-weight: 600; line-height: 1.2; white-space: nowrap; }
+.top-otras b { color: var(--texto); font-weight: 700; }
+/* modelo: rótulo arriba (acá no hay cabecera de columnas), el glifo del semáforo al lado del número (ahorra un renglón) y, debajo, el «+» redondo */
+.tabla-top .col-prob { align-self: end; white-space: nowrap; }
+.tabla-top .col-prob::before { content: "Modelo"; content: "Modelo" / ""; display: block; margin-bottom: 3px; color: var(--tenue); font: 700 var(--fs-2xs)/1 var(--f-base); letter-spacing: .05em; text-transform: uppercase; }
+.tabla-top .col-prob b { font-size: 21px; }
+.tabla-top .linea .col-prob::after { display: inline-grid; width: 14px; height: 14px; margin: 0 0 0 3px; vertical-align: 3px; }
+.tabla-top .col-acc { align-self: start; justify-self: center; }
+.tabla-top .col-acc .add { width: 40px; aspect-ratio: 1; padding: 0; font-size: 19px; border-radius: 50%; }
+.tabla-top .col-acc .add-txt { display: none; }
+@media (pointer: coarse) { .tabla-top .col-acc .add { width: var(--alto-ctl-l); } }
+@media (max-width: 350px) { .tabla-top { --w-pos: 16px; --w-hit-top: 64px; --w-prob-top: 52px; } .tabla-top .top-item .linea { column-gap: 6px; } .tabla-top .col-jug { --foto: 36px; column-gap: 8px; } .hit.hit-top { min-width: 60px; } .hit.hit-top b { font-size: 19px; } }
+/* cuadro medio: una sola fila, con cabecera de columnas, la ventaja y el botón con texto */
+@container top (min-width: 700px) {
+  .cab-top, .tabla-top .top-item .linea { --w-pos: 26px; --w-hit-top: 112px;      /* acá y no en .tabla-top: una consulta de contenedor no alcanza al contenedor mismo */
+    grid-template-columns: var(--w-pos) minmax(0, 1fr) var(--w-hit-top) 64px 66px 136px; column-gap: 14px; }
+  .cab-top { display: grid; }
+  .cab-top-barras { display: none; }
+  .tabla-top .top-item .linea { grid-template-areas: "pos jug hit prob edge acc"; padding: 12px 16px 12px 13px; }
+  .tabla-top .col-edge { display: block; }
+  .tabla-top .col-jug { --foto: 48px; column-gap: 12px; }
+  .tabla-top .col-prob, .tabla-top .col-acc { align-self: center; }
+  .tabla-top .col-prob::before { content: none; }
+  .tabla-top .col-prob b { font-size: 24px; }
+  .tabla-top .linea .col-prob::after { display: grid; width: 15px; height: 15px; margin: 3px auto 0; vertical-align: baseline; }
+  .tabla-top .col-acc { justify-self: end; }
+  .tabla-top .col-acc .add { width: auto; aspect-ratio: auto; padding: 0 12px; font-size: 13px; border-radius: 8px; }
+  .tabla-top .col-acc .add-txt { display: inline; }
+  .hit.hit-top { min-width: 74px; }
+  .hit.hit-top b { font-size: 22px; }
+  .top-otras { grid-auto-flow: column; column-gap: 10px; font-size: 13px; }
+  .col-pos { font-size: 21px; }
+}
+/* cuadro ancho: además, el gráfico de los últimos 10 */
+@container top (min-width: 900px) {
+  .cab-top, .tabla-top .top-item .linea { grid-template-columns: var(--w-pos) minmax(0, 1fr) var(--w-barras) var(--w-hit-top) 64px 66px 136px; }
+  .tabla-top .top-item .linea { grid-template-areas: "pos jug barras hit prob edge acc"; }
+  .cab-top-barras, .tabla-top .col-barras { display: block; }
+}
+/* Mientras llega hoy.json, la ayuda de la lista de partidos y el pie no se ven: cuando aparece el top se corren, y lo que no se ve no cuenta
+   como salto de diseño (el mismo recurso que .sub-partidos, más arriba). Si los datos fallan, #partidos deja de estar «busy» y vuelven. */
+.ayuda-partidos:has(~ #partidos[aria-busy="true"]) { visibility: hidden; }
+body:has(#partidos[aria-busy="true"]) .pie { visibility: hidden; }
+@media (forced-colors: active) {
+  .seg-v button[role="radio"][aria-checked="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .top-item + .top-item { border-top-color: CanvasText; }
+}
+
+/* ---------------------------------------------------------------- v0.16: cuota de bet365 al lado de la de Betano (solo para comparar) */
+.pill-b3 .pill-casa { color: var(--azul); }
+.pill-mejor { border-color: color-mix(in srgb, var(--verde) 65%, var(--borde2)); }
+.pill-mas { color: var(--verde); font-size: 9px; line-height: 1; }
+.jt-cu .pill-mas { margin-left: 3px; vertical-align: 2px; }
+.jt-mejor { color: var(--verde); }
+.jsel-b3 { margin: 6px 0 0; font-size: var(--fs-sm); }
+.lnk-b3 { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; color: var(--azul); font-weight: 600; text-decoration: none; }
+.lnk-b3:hover { text-decoration: underline; }
+@media (pointer: coarse) { .lnk-b3 { min-height: var(--alto-ctl-l); } }
+/* pantallas angostas (320 px): la columna del jugador mide 93 px; las píldoras se ajustan para entrar sin achicar la letra por debajo de 11 px,
+   y si aun así no entran (una cuota de dos cifras) se recorta el rótulo de la casa, nunca la cuota ni la marca */
+@media (max-width: 370px) {
+  .linea .jug-meta .pill-cuota { max-width: 100%; padding: 0 3px; gap: 2px; }
+  .linea .jug-meta .pill-casa { min-width: 0; overflow: hidden; letter-spacing: 0; }
+  .linea .jug-meta .pill-cuota b { flex: none; font-size: 14px; }
+  .linea .jug-meta .pill-mas { flex: none; font-size: 8px; }
+}
+@media (max-width: 330px) { .linea .jug-meta .pill-cuota { padding: 0 2px; } .linea .jug-meta .pill-cuota b { font-size: 13.5px; } .linea .jug-meta .pill-mas { margin-left: -1px; } }
+
+/* ---------------------------------------------------------------- v0.16: «Lesiones al minuto» (reporte oficial de la NBA; pantalla principal) */
+.les { margin: 0 0 18px; }
+.les-cab h3 { margin: 0 0 2px; font-size: 18px; line-height: 1.25; text-transform: none; letter-spacing: -.005em; color: var(--texto); }
+.les-fuente { margin: 0 0 10px; color: var(--suave); font-size: var(--fs-sm); line-height: 1.45; }
+.les-fuente[data-estado="viejo"], .les-fuente[data-estado="error"] { padding-left: 9px; border-left: 3px solid var(--amarillo); }   /* se dice, sin alarmar */
+.les-sin { color: var(--tenue); }
+.les-pdf { color: var(--suave); white-space: nowrap; }
+.les-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 10px; }
+.les-seg { max-width: 100%; }
+.les-n { display: inline-block; min-width: 18px; margin-left: 4px; padding: 0 5px; border-radius: 9px; background: var(--panel3); color: var(--texto); font-size: 11px; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
+.seg-v button[aria-checked="true"] .les-n { background: color-mix(in srgb, var(--tinta-claro) 14%, transparent); color: var(--tinta-claro); }
+.les-lista { list-style: none; margin: 0; padding: 0; background: var(--panel); border: 1px solid var(--borde); border-radius: var(--radio-l); overflow: hidden; }
+.les-it { padding: 10px 14px 10px 12px; border-left: 4px solid var(--borde-ctl); }
+.les-it + .les-it { border-top: 1px solid var(--borde); }
+/* con lugar (escritorio), dos columnas: la sección no empuja tan abajo el resto del inicio */
+@media (min-width: 981px) {
+  .les-lista { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .les-it, .les-it + .les-it { border-top: 0; box-shadow: 0 1px 0 var(--borde); }
+}
+.les-alto { border-left-color: var(--rojo); } .les-medio { border-left-color: var(--amarillo); } .les-bajo, .les-ok { border-left-color: var(--verde); }
+.les-q { border-left-color: var(--azul); }
+.les-nueva { background: color-mix(in srgb, var(--azul) 8%, var(--panel)); }
+.les-cab-it { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.les-quien { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; font-size: var(--fs-base); line-height: 22px; }
+.les-jug { font-weight: 700; color: var(--texto); overflow-wrap: anywhere; }
+a.les-jug { text-decoration: underline; text-decoration-color: var(--borde-ctl); text-underline-offset: 3px; }
+a.les-jug:hover { text-decoration-color: var(--texto); }
+.les-eq { display: inline-flex; align-items: center; gap: 4px; color: var(--suave); font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; }
+.les-eq b { color: var(--texto); }
+/* renglón de un quinteto: el equipo en su columna y los apellidos en la otra (si no entran, siguen debajo de los apellidos, no del logo) */
+.les-q .les-cambio { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 6px; align-items: baseline; }
+.les-cambio .les-eq { display: inline; }
+.les-cambio .les-eq .logo-eq { vertical-align: -3px; margin-right: 4px; }
+.les-quien .tag { margin: 0; font-size: 11px; line-height: 16px; padding: 0 6px; border-radius: 5px; }
+.les-quien .les-fig { color: var(--amarillo); border-color: color-mix(in srgb, var(--amarillo) 45%, transparent); }
+.les-quien .les-comb { color: var(--verde); border-color: color-mix(in srgb, var(--verde) 50%, transparent); background: color-mix(in srgb, var(--verde) 10%, var(--panel2)); }
+.les-hace { flex: none; color: var(--tenue); font-size: var(--fs-xs); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.les-cambio { margin: 3px 0 0; color: var(--suave); font-size: var(--fs-sm); line-height: 1.45; overflow-wrap: anywhere; }
+.les-txt { color: var(--texto); }
+.les-alto .les-txt { color: var(--rojo); } .les-medio .les-txt { color: var(--amarillo); } .les-bajo .les-txt, .les-ok .les-txt { color: var(--verde); }
+.les-menor .les-jug { font-weight: 600; }
+.les-ver { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; margin-top: 4px; color: var(--verde); font-size: var(--fs-sm); font-weight: 600; text-decoration: none; }
+.les-ver:hover { text-decoration: underline; }
+.les-ver-q { margin-top: 0; white-space: nowrap; }
+.les-vacio { margin: 0; padding: 14px 16px; background: var(--panel); border: 1px dashed var(--borde2); border-radius: var(--radio-l); color: var(--suave); font-size: var(--fs-sm); line-height: 1.5; }
+.les-mas { margin-top: 10px; }
+.les-pie { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; }
+.les-nota { flex: 1 1 220px; min-width: 0; color: var(--tenue); font-size: var(--fs-xs); line-height: 1.45; }
+/* dedo: el nombre y «Ver líneas del partido» llegan a 44 px de alto sin estirar la fila (el área tocable crece sobre el texto de al lado) */
+@media (pointer: coarse) {
+  a.les-jug { display: inline-block; padding: 12px 0 10px; margin: -12px 0 -10px; }
+  .les-ver { min-height: var(--alto-ctl-l); padding: 10px 0 12px; margin: -6px 0 -12px; }
+  .les-ver-q { padding: 11px 0; margin: -11px 0; }
+  .les-pdf { display: inline-block; padding: 13px 0; margin: -13px 0; }
+}
+/* punto «hay novedades» en la pestaña Partidos */
+.sec-punto { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--naranja); }
+@media (max-width: 980px) { .sec-punto { position: absolute; top: 7px; left: calc(50% + 9px); } }
+/* quinteto de cada equipo en la tarjeta del partido (texto: no tapa el enlace de la tarjeta) */
+.p-quint { font-size: var(--fs-xs); line-height: 1.45; color: var(--suave); overflow-wrap: anywhere; }
+.p-quint div + div { margin-top: 2px; }
+.p-quint b { color: var(--texto); }
+/* aviso del reporte oficial en una pata de la combinada y en «Alertas y lesiones» del jugador */
+.cx-les { display: flex; align-items: baseline; gap: 6px; padding: 5px 9px; border-radius: 8px; font-size: var(--fs-xs); line-height: 1.4; color: var(--texto);
+  background: color-mix(in srgb, var(--amarillo) 13%, var(--panel2)); border: 1px solid color-mix(in srgb, var(--amarillo) 45%, transparent); overflow-wrap: anywhere; }
+.cx-les > span:first-child { color: var(--amarillo); }
+.cx-les-alto { background: color-mix(in srgb, var(--rojo) 13%, var(--panel2)); border-color: color-mix(in srgb, var(--rojo) 50%, transparent); }
+.cx-les-alto > span:first-child, .cx-les-alto b { color: var(--rojo); }
+.jsec-al .cx-les { margin: 0 0 10px; font-size: var(--fs-sm); }
+@media (forced-colors: active) {
+  .les-it, .les-lista, .les-vacio, .cx-les { border-color: CanvasText; }
+  .les-it { border-left-width: 6px; }
+  .sec-punto { background: Highlight; }
+  .pill-mejor { border-width: 2px; }
+}

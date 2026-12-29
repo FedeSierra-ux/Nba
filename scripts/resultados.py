@@ -43,6 +43,7 @@ COMBOS = {"pra": ("pts", "reb", "ast"), "pr": ("pts", "reb"), "pa": ("pts", "ast
 FINAL = 3                        # estado de partido terminado en LudoProps
 COLORES = ("verde", "amarillo", "rojo")
 NIVELES = ("segura", "intermedia", "sonadora")
+TOP_VENTANAS = ("l10", "l15", "l20")   # ventanas de «las 10 que más vienen saliendo» (docs/top.js, foto en scripts/foto_sugeridas.js)
 CALIBRADAS_DESDE = "2026-12-21"  # primer día cuyas sugeridas salieron con probabilidades calibradas (versión 0.11)
 TRAMOS = ((0.0, 0.5), (0.5, 0.6), (0.6, 0.7), (0.7, 0.8), (0.8, 0.9), (0.9, 1.0))
 
@@ -171,6 +172,7 @@ def calibracion(dias, actualizado=None):
     filas_sug = []                       # (pi, p_crudo, y) de las líneas con cuota de pata de sugerida: material de cumple.ajuste_sugeridas
     sug = {k: {"apuesta": Apuesta(), "perdidas": 0, "con_anuladas": 0, "suma_p": 0.0, "n_p": 0,
                "cal": Apuesta()} for k in NIVELES}
+    top = {v: {"apuesta": Apuesta(), "dias": set(), "cu": 0.0, "p": 0.0, "n_p": 0, "pi": 0.0, "n_pi": 0} for v in TOP_VENTANAS}
     fechas = []
     for fecha, foto, res in sorted(dias, key=lambda d: d[0]):
         gid_de = {x["id"]: x["gid"] for k in ("escalera", "lineas") for x in foto.get(k) or [] if x.get("gid")}
@@ -221,8 +223,38 @@ def calibracion(dias, actualizado=None):
                 s["con_anuladas"] += ANULADA in rs
                 if c.get("p") is not None:
                     s["suma_p"] += c["p"]; s["n_p"] += 1
+        for v, lista in (foto.get("top") or {}).items() if isinstance(foto.get("top"), dict) else ():
+            if v not in top:
+                continue
+            for x in lista or []:
+                r = calificar_entrada(x, res, gid_de)
+                if r is None or not x.get("cu"):
+                    continue
+                alguna = True
+                t = top[v]
+                t["apuesta"].sumar(r, x["cu"])
+                t["dias"].add(fecha)
+                if r != ANULADA:
+                    t["cu"] += x["cu"]
+                    for k in ("p", "pi"):
+                        if x.get(k) is not None:
+                            t[k] += x[k]; t["n_" + k] += 1
         if alguna:
             fechas.append(fecha)
+
+    def bloque_top():
+        """Récord de «las 10 que más vienen saliendo» (foto pre-partido de cada día), por ventana de partidos."""
+        ventanas, desde = {}, None
+        for v, t in top.items():
+            d = t["apuesta"].dict()
+            ventanas[v] = {"dias": len(t["dias"]), "n": d["n"], "ganadas": d["ganadas"], "anuladas": d["anuladas"],
+                           "tasa": _r(d["ganadas"] / d["n"]) if d["n"] else None,
+                           "casa": _r(t["pi"] / t["n_pi"]) if t["n_pi"] else None,
+                           "p_media": _r(t["p"] / t["n_p"]) if t["n_p"] else None,
+                           "cuota_media": _r(t["cu"] / d["n"], 3) if d["n"] else None, "roi": d["roi"]}
+            if t["dias"]:
+                desde = min(t["dias"]) if desde is None else min(desde, min(t["dias"]))
+        return {"desde": desde, "ventanas": ventanas}
 
     def tramos(cuentas):
         return [dict({"desde": a, "hasta": b}, **cu.dict()) for (a, b), cu in zip(TRAMOS, cuentas)]
@@ -255,6 +287,7 @@ def calibracion(dias, actualizado=None):
             "roi": {c: v.dict() for c, v in esc_roi.items()},
         },
         "sugeridas": sugeridas,
+        "top": bloque_top(),
         "calibrador": bloque_cal,
         "cumple": cumple.bloque(dias, calificar_entrada, GANADA, PERDIDA),
     }
@@ -298,6 +331,8 @@ def foto_liviana(foto):
     lineas = foto.get("lineas") or []
     sug = foto.get("sugeridas") or []
     en_patas = {l.get("id") for c in sug if isinstance(c, dict) for l in c.get("legs") or [] if isinstance(l, dict)}
+    top = foto.get("top") if isinstance(foto.get("top"), dict) else {}
+    en_patas |= {x.get("id") for lista in top.values() for x in lista or [] if isinstance(x, dict)}   # también los nombres del top 10
     verdes = [x for x in lineas if x.get("c") == "verde" and not x.get("per")]
     ids_verdes = {x.get("id") for x in verdes}
     out_lineas = [{k: x.get(k) for k in CLAVES_LINEA_LITE if k in x} for x in verdes]
@@ -310,6 +345,8 @@ def foto_liviana(foto):
     out = {"fecha": foto.get("fecha"), "lineas": out_lineas}
     if "sugeridas" in foto:
         out["sugeridas"] = foto["sugeridas"]
+    if "top" in foto:                     # las 10 que más venían saliendo ese día (por ventana), para mostrarlas calificadas
+        out["top"] = foto["top"]
     return out
 
 

@@ -37,7 +37,7 @@
     }
 
     function htmlPata(l, k) {
-      var p = l.p, st = U.estadoJugador(p), mercado = esc(A.lectura(p)), lado = esc(A.LADO[p.lado] || 'Más de');
+      var p = l.p, st = A.estadoVista(p), mercado = esc(A.lectura(p)), lado = esc(A.LADO[p.lado] || 'Más de');
       var linea = l.barra ?
         '<button type="button" class="cx-b" data-paso="-1" aria-disabled="false" aria-label="Bajar la línea de ' + esc(p.j) + '">−</button>' +
         '<div class="cx-linea"><span class="cx-mas">' + lado + '</span> <b data-t="L"></b> <span class="cx-merc">' + mercado + '</span></div>' +
@@ -46,8 +46,9 @@
         (p.lado === 'mas' ? ' <span class="cx-uni">única línea publicada</span>' : '') + '</div>';
       return '<li class="cx-pata" data-k="' + k + '">' +
         '<div class="cx-cab"><div class="cx-quien">' + A.lnkJug(p.id, p.m, p.per, p.lado === 'mas' ? p.L : null, p.j) + '<small>' + A.U.logoEquipo(p.eq, 16) + esc(p.eq) + (p.loc ? ' vs ' : ' @ ') + A.U.logoEquipo(p.riv, 16) + esc(p.riv) + ' ' + A.badgeEstado(A.estadoDe(p.gid)) + '</small></div>' +
-          '<span class="cx-est cx-est-' + st.nivel + '" title="' + esc(st.ayuda) + '"><span class="sr-only">Estado: </span>' + esc(st.txt) + '</span>' +
+          '<span class="cx-est cx-est-' + st.nivel + '" title="' + esc(st.ayuda) + '"' + (st.oficial ? ' data-les-of' : '') + '><span class="sr-only">Estado: </span>' + esc(st.txt) + '</span>' +
           (cfg.quitable ? '<button type="button" class="cx-quitar" data-quitar aria-label="Quitar a ' + esc(p.j) + ' de la combinada">×</button>' : '') + '</div>' +
+        A.avisoPataLes(p) +                                       // «⚠ Baja según el reporte oficial (22:15 ET)»
         '<div class="cx-mando' + (l.barra ? '' : ' cx-mando-sola') + '">' + linea + '</div>' +
         '<div class="cx-datos"><b data-t="cu"></b><span data-t="pp"></span><span class="dot" data-t="dot" aria-hidden="true"></span></div>' +
         (l.barra ? '<input type="range" class="cx-barra" min="0" max="' + (l.esc.length - 1) + '" step="1" value="' + l.i + '" style="--pista:' + pista(l.esc) + '" aria-describedby="' + idT + '-d' + k + '" aria-label="Línea de ' + esc(p.j) + ' en ' + mercado + '">' +

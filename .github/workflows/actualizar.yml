@@ -1,6 +1,9 @@
 name: Actualizar datos NBA
 
-# Dos velocidades (ver README, «Actualización de datos»):
+# Tres velocidades (ver README, «Actualización de datos»):
+#   LESIONES cada 30 min, en los minutos 16 y 46: solo lee el reporte oficial de lesiones de la NBA y los quintetos (2 archivos
+#            estáticos de nba.com) y vuelve a publicar el sitio tal como está, con el lesiones.json nuevo. NINGUNA consulta a LudoProps.
+#            Como las otras dos corridas también lo leen, el reporte (que la NBA publica cada 15 min) se lee cada 15 minutos.
 #   LIVIANA  cada 30 min: líneas, lesiones, spreads, estado de los partidos y cuotas principales de Betano (≈ 17 consultas).
 #            Reutiliza las escaleras de cuotas y los registros de partidos de la última corrida completa.
 #   COMPLETA cada 3 h: además baja las escaleras de Betano y los últimos 50 partidos de cada jugador
@@ -19,6 +22,7 @@ on:
   schedule:
     - cron: "0,30 * * * *"                    # liviana
     - cron: "15 0,3,6,9,12,15,18,21 * * *"    # completa (en un minuto que no choca con la liviana). Si se cambia, cambiar también CRON_COMPLETO
+    - cron: "16,46 * * * *"                   # lesiones (en minutos que no chocan con las otras dos). Si se cambia, cambiar también CRON_LESIONES
   workflow_dispatch:
     inputs:
       modo:
@@ -27,11 +31,14 @@ on:
         options:
           - liviano
           - completo
+          - lesiones
         default: liviano
 
 env:
   # Debe ser igual a la segunda programación de arriba: una corrida programada con esta expresión es completa, cualquier otra, liviana.
   CRON_COMPLETO: "15 0,3,6,9,12,15,18,21 * * *"
+  # Debe ser igual a la tercera programación: una corrida programada con esta expresión solo lee las lesiones.
+  CRON_LESIONES: "16,46 * * * *"
 
 permissions:
   contents: read
@@ -41,11 +48,13 @@ permissions:
 # que todavía no había arrancado (y esa completa se perdía). Ahora:
 #   * completas: de a una, sin cancelar la que corre, y la que espera solo la reemplaza otra completa;
 #   * livianas : de a una; una nueva cancela a la anterior (la nueva trae datos más frescos y no publica nada en git).
-# La expresión «es completa» repite CRON_COMPLETO (env no se puede usar acá): si se cambia el cron, cambiarlo en los tres
-# lugares (la prueba tests/test_workflow.py verifica que coincidan).
+#   * lesiones : van en el grupo de las livianas (las dos vuelven a publicar el sitio: no deben pisarse), pero NO cancelan
+#                a la que está corriendo: esperan. Una liviana nueva sí cancela a una de lesiones (ella también las lee).
+# La expresión «es completa» repite CRON_COMPLETO, y la de «es de lesiones», CRON_LESIONES (env no se puede usar acá): si se
+# cambia un cron, cambiarlo en todos los lugares (la prueba tests/test_workflow.py verifica que coincidan).
 concurrency:
   group: actualizar-${{ ((github.event_name == 'schedule' && github.event.schedule == '15 0,3,6,9,12,15,18,21 * * *') || (github.event_name == 'workflow_dispatch' && inputs.modo == 'completo')) && 'completo' || 'liviano' }}
-  cancel-in-progress: ${{ !((github.event_name == 'schedule' && github.event.schedule == '15 0,3,6,9,12,15,18,21 * * *') || (github.event_name == 'workflow_dispatch' && inputs.modo == 'completo')) }}
+  cancel-in-progress: ${{ !((github.event_name == 'schedule' && github.event.schedule == '15 0,3,6,9,12,15,18,21 * * *') || (github.event_name == 'workflow_dispatch' && inputs.modo == 'completo')) && !((github.event_name == 'schedule' && github.event.schedule == '16,46 * * * *') || (github.event_name == 'workflow_dispatch' && inputs.modo == 'lesiones')) }}
 
 jobs:
   actualizar:
@@ -54,8 +63,10 @@ jobs:
     permissions:
       contents: write      # subir historial/resultados/calibración (y, con Pages legacy, hoy.json)
       pages: read          # consultar cómo está configurado Pages
+      actions: read        # la corrida de lesiones mira si hay otra corrida en curso antes de volver a publicar el sitio
     outputs:
       build_type: ${{ steps.pages.outputs.build_type }}
+      subido: ${{ steps.subir.outcome }}      # «success» solo si esta corrida subió un sitio para desplegar
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -74,12 +85,15 @@ jobs:
         run: |
           modo=liviano                                  # por defecto (y en cualquier otro evento, por ejemplo push)
           if [ "$EVENTO" = "schedule" ] && [ "$PROGRAMACION" = "$CRON_COMPLETO" ]; then modo=completo; fi
+          if [ "$EVENTO" = "schedule" ] && [ "$PROGRAMACION" = "$CRON_LESIONES" ]; then modo=lesiones; fi
           if [ "$EVENTO" = "workflow_dispatch" ] && [ "$ENTRADA" = "completo" ]; then modo=completo; fi
+          if [ "$EVENTO" = "workflow_dispatch" ] && [ "$ENTRADA" = "lesiones" ]; then modo=lesiones; fi
           echo "modo=$modo" >> "$GITHUB_OUTPUT"
           echo "Corrida $modo (evento: $EVENTO)"
 
       - name: Pruebas
         # incluye tests/test_modelo.py, test_datos.py, test_resultados.py, test_calibracion.py y test_workflow.py
+        # También en la corrida de lesiones (son ≈ 10 segundos): ninguna corrida publica el sitio sin pasarlas.
         run: |
           python3 -m unittest discover -s tests
           SKIP_DATOS_REALES=1 node --test tests/*.test.js
@@ -126,7 +140,46 @@ jobs:
           echo "build_type=$tipo" >> "$GITHUB_OUTPUT"
           echo "Pages: $tipo"
 
+      - name: Lesiones (reporte oficial de la NBA)
+        # Lee el reporte oficial (un PDF que la NBA publica cada 15 minutos) y los quintetos de nba.com y escribe
+        # docs/data/lesiones.json. Ninguna consulta a LudoProps. Si la NBA no responde queda el lesiones.json publicado y la
+        # corrida sigue igual (la página avisa que el reporte es viejo; actualizar.py no usa uno de más de 3 horas).
+        # En la corrida de lesiones, además, se baja el sitio publicado (version.json, hoy.json y tg.json) para volver a
+        # publicarlo tal cual: si no se puede bajar completo, esta corrida no publica nada (paso «Validar»).
+        id: lesiones
+        continue-on-error: true
+        timeout-minutes: 4
+        env:
+          MODO: ${{ steps.modo.outputs.modo }}
+        run: |
+          sitio="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/data"
+          sello="$(date -u +%s)$RANDOM"                 # evita la copia en caché de Pages
+          bajar() { curl -fsS --retry 2 --max-time 40 -o "$2.descarga" "$sitio/$1?t=$sello" && mv "$2.descarga" "$2"; }
+          mkdir -p docs/data
+          if [ "$MODO" = "lesiones" ]; then
+            for f in version.json hoy.json tg.json; do
+              bajar "$f" "docs/data/$f" || echo "::warning::No pude bajar $f del sitio publicado."
+            done
+            cp docs/data/version.json "$RUNNER_TEMP/version.bajada.json" 2>/dev/null || true
+          fi
+          # el lesiones.json publicado trae el historial de novedades: 404 = todavía no hay; otro error = se insiste antes de empezar de cero
+          codigo=$(curl -sS --retry 3 --retry-all-errors --max-time 40 -o docs/data/lesiones.json.descarga -w '%{http_code}' "$sitio/lesiones.json?t=$sello" || true)
+          if [ "$codigo" = "200" ]; then
+            mv docs/data/lesiones.json.descarga docs/data/lesiones.json
+          elif [ "$codigo" = "404" ]; then
+            echo "Todavía no hay lesiones.json publicado: se empieza de cero."
+          else
+            echo "::warning::No pude bajar el lesiones.json publicado (HTTP ${codigo:-sin respuesta}): esta lectura empieza de cero y pierde las novedades anteriores."
+          fi
+          rm -f docs/data/*.descarga
+          if [ "$MODO" = "lesiones" ]; then
+            python3 scripts/lesiones.py
+          else
+            python3 scripts/lesiones.py --hoy "$sitio/hoy.json?t=$sello"      # de ahí salen los ids de los jugadores con líneas
+          fi
+
       - name: Generar datos
+        if: steps.modo.outputs.modo != 'lesiones'
         env:
           MODO: ${{ steps.modo.outputs.modo }}
         run: |
@@ -145,16 +198,54 @@ jobs:
       - name: Validar hoy.json, tg.json y version.json
         # JSON.parse de Node (el mismo parser estricto que el navegador): Python escribe NaN/Infinity sin quejarse y esos
         # valores no son JSON. También verifica que hoy.json, tg.json y version.json sean de la misma corrida (hashes y tamaños).
-        # Si falla, la corrida se corta acá: no se commitea ni se despliega nada.
+        # Si falla, la corrida se corta acá: no se commitea ni se despliega nada. En la corrida de lesiones valida lo que se
+        # bajó del sitio publicado; si está incompleto (por ejemplo, justo se estaba publicando otra corrida) no se publica
+        # nada y la corrida no se marca como fallida: en 15 minutos hay otra.
+        id: validar
+        continue-on-error: ${{ steps.modo.outputs.modo == 'lesiones' }}
         run: node scripts/validar_datos.js docs/data
 
       - name: Velocidad real de los datos
         # Una corrida liviana cae a completa si no hay base: lo que cuenta para publicar es lo que quedó en hoy.json.
+        # La corrida de lesiones no generó hoy.json (lo bajó del sitio): nunca cuenta como completa.
         id: real
+        if: steps.validar.outcome == 'success'
+        env:
+          MODO: ${{ steps.modo.outputs.modo }}
         run: |
-          real=$(python3 -c "import json; print(json.load(open('docs/data/hoy.json', encoding='utf-8')).get('modo', 'completo'))")
+          if [ "$MODO" = "lesiones" ]; then
+            real=lesiones
+          else
+            real=$(python3 -c "import json; print(json.load(open('docs/data/hoy.json', encoding='utf-8')).get('modo', 'completo'))")
+          fi
           echo "modo=$real" >> "$GITHUB_OUTPUT"
           echo "hoy.json: corrida $real"
+
+      - name: ¿Se publica? (corrida de lesiones)
+        # La corrida de lesiones vuelve a publicar el hoy.json que bajó al empezar. Si mientras tanto otra corrida publicó uno
+        # más nuevo (version.json cambió), no se publica: pisaría datos más frescos con los viejos. Tampoco si el lector de
+        # lesiones falló (no hay nada nuevo que publicar) ni si hay otra corrida de este workflow en curso: solo puede ser una
+        # completa (las livianas comparten grupo de concurrencia con esta), que también lee las lesiones y está por publicar todo.
+        id: vigente
+        if: steps.modo.outputs.modo == 'lesiones' && steps.validar.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LECTOR: ${{ steps.lesiones.outcome }}
+        run: |
+          publicar=si
+          sitio="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/data"
+          # si la consulta falla se sigue: queda el chequeo de version.json
+          otras=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/actualizar.yml/runs?status=in_progress&per_page=30" --jq '.workflow_runs[].id' | grep -vxc "$GITHUB_RUN_ID" || true)
+          if [ "$LECTOR" != "success" ] || [ ! -s docs/data/lesiones.json ]; then
+            publicar=no; echo "El lector de lesiones no dejó un lesiones.json nuevo: no se publica."
+          elif [ "${otras:-0}" != "0" ]; then
+            publicar=no; echo "Hay una corrida completa en curso, que también lee las lesiones y publica todo: no se publica."
+          elif ! curl -fsS --retry 2 --max-time 30 -o "$RUNNER_TEMP/version.ahora.json" "$sitio/version.json?t=$(date -u +%s)$RANDOM"; then
+            publicar=no; echo "No pude volver a leer version.json del sitio: no se publica."
+          elif ! cmp -s "$RUNNER_TEMP/version.ahora.json" "$RUNNER_TEMP/version.bajada.json"; then
+            publicar=no; echo "Otra corrida publicó datos más nuevos mientras tanto: no se publica."
+          fi
+          echo "publicar=$publicar" >> "$GITHUB_OUTPUT"
 
       - name: Foto de las combinadas sugeridas
         # Guarda las sugeridas pre-partido en el historial del día (solo la primera vez en el día). Solo en las completas:
@@ -163,10 +254,39 @@ jobs:
         continue-on-error: true
         run: node scripts/foto_sugeridas.js
 
+      - name: Lesiones al día antes de publicar (corrida completa)
+        # La completa lee las lesiones al empezar y publica 5 a 10 minutos después. Si en el medio otra corrida publicó un
+        # lesiones.json más nuevo, se publica ese (si no, se perderían sus novedades).
+        if: steps.modo.outputs.modo == 'completo' && steps.pages.outputs.build_type == 'workflow'
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          sitio="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/data"
+          curl -fsS --retry 2 --max-time 30 -o "$RUNNER_TEMP/lesiones.publicado.json" "$sitio/lesiones.json?t=$(date -u +%s)$RANDOM" || exit 0
+          python3 - "$RUNNER_TEMP/lesiones.publicado.json" docs/data/lesiones.json <<'PY'
+          import json, shutil, sys
+          def hora(ruta):
+              try:
+                  with open(ruta, encoding="utf-8") as fh:
+                      d = json.load(fh)
+                  t = d.get("generado_en") if isinstance(d, dict) and isinstance(d.get("jugadores"), list) else None
+                  return t if isinstance(t, str) else ""
+              except (OSError, ValueError, RecursionError):
+                  return ""
+          publicado, local = hora(sys.argv[1]), hora(sys.argv[2])
+          if publicado > local:
+              shutil.copyfile(sys.argv[1], sys.argv[2])
+              print(f"Se publica el lesiones.json del sitio ({publicado}), más nuevo que el de esta corrida ({local or 'ninguno'}).")
+          else:
+              print("El lesiones.json de esta corrida es el más nuevo.")
+          PY
+
       - name: Subir el sitio a Pages
         # Pages por workflow: se publica la carpeta docs/ tal como quedó en esta corrida, con el hoy.json, el tg.json y el
         # version.json recién generados (que no están en git). Lo despliega el trabajo «desplegar».
-        if: steps.pages.outputs.build_type == 'workflow'
+        # La corrida de lesiones publica lo mismo que había más el lesiones.json nuevo, y solo si el paso anterior dijo que sí.
+        id: subir
+        if: steps.pages.outputs.build_type == 'workflow' && steps.validar.outcome == 'success' && (steps.modo.outputs.modo != 'lesiones' || steps.vigente.outputs.publicar == 'si')
         uses: actions/upload-pages-artifact@v3
         with:
           path: docs
@@ -181,6 +301,10 @@ jobs:
           TIPO: ${{ steps.pages.outputs.build_type }}
           REAL: ${{ steps.real.outputs.modo }}
         run: |
+          if [ "$REAL" = "lesiones" ] || [ -z "$REAL" ]; then
+            echo "Corrida de lesiones: no hay nada que subir al repositorio."
+            exit 0
+          fi
           if [ "$REAL" != "completo" ]; then
             if [ "$TIPO" = "workflow" ]; then
               echo "Corrida liviana: el sitio se despliega y no hay nada que subir al repositorio."
@@ -195,6 +319,7 @@ jobs:
             # hoy.json, tg.json y version.json no están en git (.gitignore): van solo en el artefacto de Pages. Si algún día volvieran a
             # estar versionados, se dejan como estaban para que el rebase no encuentre cambios sin guardar.
             git checkout -- docs/data/hoy.json docs/data/tg.json docs/data/version.json 2>/dev/null || true
+            git checkout -- docs/data/lesiones.json 2>/dev/null || true
             rutas=()
             for r in docs/data/historial docs/data/resultados docs/data/calibracion.json docs/data/calibrador.json; do
               if [ -e "$r" ]; then rutas+=("$r"); fi
@@ -204,6 +329,7 @@ jobs:
           else
             git add docs/data
             git add -f docs/data/hoy.json docs/data/tg.json docs/data/version.json     # -f: están en .gitignore (en modo workflow no se versionan)
+            if [ -e docs/data/lesiones.json ]; then git add -f docs/data/lesiones.json; fi
             mensaje="Datos actualizados"
           fi
           if git diff --cached --quiet; then
@@ -224,9 +350,9 @@ jobs:
           fi
 
   desplegar:
-    # Solo con Pages por workflow. El sitio sale del artefacto que subió el trabajo anterior.
+    # Solo con Pages por workflow y solo si el trabajo anterior subió un sitio (la corrida de lesiones a veces no sube nada).
     needs: actualizar
-    if: needs.actualizar.outputs.build_type == 'workflow'
+    if: needs.actualizar.outputs.build_type == 'workflow' && needs.actualizar.outputs.subido == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

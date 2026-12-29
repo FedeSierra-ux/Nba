@@ -69,7 +69,7 @@ class Tasas(unittest.TestCase):
     def test_ventanas_y_cantidades(self):
         filas = [(v, 30, 0) for v in (1, 1, 1, 1, 1)] + [(v, 30, 1) for v in (20, 20, 1, 20, 20, 1, 20, 20)]
         h, n = act.tasas(filas, 10.5)
-        self.assertEqual(n, {"l5": 5, "l10": 10, "l20": 13, "t": 8, "u50": 13})
+        self.assertEqual(n, {"l5": 5, "l10": 10, "l15": 13, "l20": 13, "t": 8, "u50": 13})
         self.assertEqual(h["l5"], 0.8)
         self.assertEqual(h["l10"], 0.6)
         self.assertEqual(h["t"], 0.75)
@@ -161,9 +161,9 @@ class Escalera(unittest.TestCase):
     def test_tasas_y_cantidades_por_ventana_en_cada_paso(self):
         g = self.grupo()
         s = next(x for x in g["pasos"] if x["L"] == 25.5)
-        self.assertEqual(set(s["h"]), {"l5", "l10", "l20", "t", "u50"})
+        self.assertEqual(set(s["h"]), {"l5", "l10", "l15", "l20", "t", "u50"})
         for x in g["pasos"]:
-            self.assertEqual(x["n"], {"l5": 5, "l10": 10, "l20": 12, "t": 12, "u50": 12})
+            self.assertEqual(x["n"], {"l5": 5, "l10": 10, "l15": 12, "l20": 12, "t": 12, "u50": 12})
         self.assertEqual(s["h"]["u50"], round(sum(1 for v in [24, 26, 25, 27, 23, 25, 26, 24, 28, 22, 25, 26] if v > 25.5) / 12, 3))
         self.assertEqual(s["r10"], s["h"]["l10"])
         self.assertEqual(s["rt"], s["h"]["t"])

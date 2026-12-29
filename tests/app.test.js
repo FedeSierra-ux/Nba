@@ -813,3 +813,59 @@ test('lineasCercanas con ±20: recorre todas las líneas del partido alrededor d
   assert.deepStrictEqual(r.filas.filter((f) => f.cuota != null).map((f) => f.L), [4.5, 5.5]);
   assert.strictEqual(r.filas.find((f) => f.L === 5.5).principal, true);
 });
+
+// ----------------------------------------------------------------- cuota de bet365 al lado de la de Betano (solo para comparar)
+test('bet365: la cuota del paso (b3) se valida; cualquier otra cosa es «no hay»', () => {
+  assert.strictEqual(U.cuotaB365({ L: 5.5, cu: 1.8, b3: 1.95 }), 1.95);
+  assert.strictEqual(U.cuotaB365({ L: 5.5, cu: 1.8, b3: 1.005 }), 1.005);
+  [{ cu: 1.8 }, { cu: 1.8, b3: null }, { b3: '1.95' }, { b3: 1 }, { b3: 0.5 }, { b3: 0 }, { b3: -2 }, { b3: NaN }, { b3: Infinity }, { b3: 5000 }, { b3: [1.9] }, null, undefined, 'x']
+    .forEach((s) => assert.strictEqual(U.cuotaB365(s), null, JSON.stringify(s)));
+});
+
+test('bet365: qué casa paga más; iguales a dos decimales (lo que se ve) no marca a ninguna', () => {
+  assert.strictEqual(U.mejorCasa({ cu: 1.8, b3: 1.95 }), 'bet365');
+  assert.strictEqual(U.mejorCasa({ cu: 1.67, b3: 1.625 }), 'betano');
+  assert.strictEqual(U.mejorCasa({ cu: 1.63, b3: 1.625 }), null, '1,625 se muestra 1,63: empate');
+  assert.strictEqual(U.mejorCasa({ cu: 1.5, b3: 1.5 }), null);
+  assert.strictEqual(U.mejorCasa({ cu: 1.5, b3: 1.504 }), null);
+  assert.strictEqual(U.mejorCasa({ cu: 1.5, b3: 1.51 }), 'bet365');
+  [{ cu: 1.8 }, { b3: 1.9 }, { cu: null, b3: 1.9 }, { cu: '1.8', b3: 1.9 }, { cu: 1.8, b3: 'x' }, null, undefined].forEach((s) => assert.strictEqual(U.mejorCasa(s), null, JSON.stringify(s)));
+  assert.strictEqual(U.b365Mejor({ cu: 1.8, b3: 1.95 }), true);
+  [{ cu: 1.95, b3: 1.8 }, { cu: 1.8, b3: 1.8 }, { cu: 1.8 }, null].forEach((s) => assert.strictEqual(U.b365Mejor(s), false, JSON.stringify(s)));
+});
+
+test('bet365: el enlace del grupo (b3u) solo vale si el dominio es exactamente uno de los de bet365', () => {
+  ['https://www.bet365.com/#/AC/B18/C20604387/D43/E181378/F43/', 'https://www.bet365.bet.ar/#/AC/B18/', 'https://www.bet365.com/x?y=1'].forEach((u) => assert.strictEqual(U.urlB365(u), u));
+  ['https://www.bet365.malo.example/x', 'https://www.bet365.com.malo.example/', 'https://www.bet365.com@malo.example/x', 'https://www.bet365.es/x?y=1', 'https://www.bet365.com/\u202ex',
+    'https://www.bet365.com/x\ny', 'http://www.bet365.com/', 'https://bet365.com/', 'https://www.bet365.com.malo.example@malo.example/', 'https://malo.example/https://www.bet365.com/', 'javascript:alert(1)//https://www.bet365.com',
+    ' https://www.bet365.com/', 'https://www.bet365.com/"onmouseover="x', 'https://www.bet365.com/<b>', "https://www.bet365.com/'x", 'https://www.bet365.com/a b', 'https://www.bet365.com/a\\b', 'https://www.bet365.com:8443/',
+    'https://www.bet365.com/' + 'a'.repeat(200), 'https://www.bet365', '', null, undefined, 5, {}, ['https://www.bet365.com/']].forEach((u) => assert.strictEqual(U.urlB365(u), '', String(u).slice(0, 60)));
+});
+
+test('bet365: es solo para comparar — la pata, las líneas recomendadas, el top 10 y las sugeridas siguen con la cuota de Betano', () => {
+  const Top = require('../docs/top.js'), Sug = require('../docs/sugeridas.js');
+  const paso = (L, cu, p, b3) => Object.assign({ L, cu, p, pi: p - 0.01, c: 'verde', edge: 3, ju: 5, fl: [], h: { l5: 0.8, l10: 0.8, l15: 0.8, l20: 0.8, t: 0.7, u50: 0.7 }, n: { l5: 5, l10: 10, l15: 15, l20: 20, t: 30, u50: 50 } }, b3 == null ? {} : { b3 });
+  const grupo = (id, pasos) => ({ id, j: 'Jugador ' + id, eq: 'AAA', riv: 'BBB', loc: true, gid: 'g' + id, m: 'pts', mn: 'Puntos', per: null, est: null, mod: 'completo', L: pasos[0].L, min: 30, pasos });
+  // una línea que en Betano paga 1,35 y en bet365 1,90: para el top 10 (cuota de Betano ≥ 1,40) no existe
+  const barata = grupo(1, [paso(10.5, 1.35, 0.7, 1.9)]), buena = grupo(2, [paso(12.5, 1.5, 0.66, 1.3)]);
+  assert.deepStrictEqual(Top.lista([barata, buena], { ventana: 'l10', mercados: 'todos', n: 10, cuotaMin: Top.CUOTA_MIN }).map((x) => x.g.id), [2]);
+  // la pata guarda la cuota de Betano y nada de bet365
+  const pata = U.nuevaPata(buena, buena.pasos[0], 'mas');
+  assert.deepStrictEqual([pata.cuota, pata.cuotaOrig, pata.fuente], [1.5, 1.5, 'Betano']);
+  assert.ok(!('b3' in pata));
+  // las mismas líneas con y sin b3 dan las mismas sugeridas y la misma línea recomendada
+  const dia = (conB3) => [1, 2, 3, 4, 5, 6].map((id) => grupo(id, [paso(10.5, 1.5, 0.72, conB3 ? 2.4 : null), paso(12.5, 1.9, 0.62, conB3 ? 1.2 : null)]));
+  const firma = (gs) => JSON.stringify(Sug.todas(gs).map((c) => [c.nombre, c.legs.map((l) => [l.g.id, l.s.L, l.cu])]));
+  assert.strictEqual(firma(dia(true)), firma(dia(false)));
+  assert.strictEqual(U.recPaso(dia(true)[0]).L, U.recPaso(dia(false)[0]).L);
+  assert.strictEqual(U.cuotaDe(dia(true)[0].pasos[0]), 1.5);
+});
+
+test('bet365: el filtro «Solo donde bet365 paga más» está en la página y «Mis filtros» no lo guarda', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'docs', 'index.html'), 'utf8');
+  assert.match(html, /<input type="checkbox" id="f-b365"[^>]*> Solo donde bet365 paga más que Betano<\/label>/);
+  const c = U.leerCriterios({ minP: 0.6, colores: ['verde'], grupo: 'principales', mercado: '', soloCompleto: false, ocultarBajas: false, orden: 'edge', acierto: 'l10', soloB365: true, soloBajaRec: true });
+  assert.ok(c, 'los criterios se leen');
+  assert.ok(!('soloB365' in c) && !('soloBajaRec' in c), 'ninguno de los dos filtros de situación se guarda');
+});

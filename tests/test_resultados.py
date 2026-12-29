@@ -118,6 +118,15 @@ def dia_sintetico():
                 {"id": 1, "gid": "g1", "m": "pts", "per": None, "L": 19.5, "cu": 1.9, "p": 0.7},
                 {"id": 2, "gid": "g1", "m": "reb", "per": None, "L": 9.5, "cu": 3.0, "p": 0.6}]},     # pierde
         ],
+        # «las 10 que más vienen saliendo» (foto pre-partido, por ventana); l20 no trae nada y «otra» no es una ventana conocida
+        "top": {
+            "l10": [{"id": 1, "gid": "g1", "m": "pts", "per": None, "L": 15.5, "cu": 1.5, "p": 0.8, "pi": 0.7, "h": 0.9, "n": 10},    # gana
+                    {"id": 2, "gid": "g1", "m": "reb", "per": None, "L": 9.5, "cu": 1.9, "p": 0.6, "pi": 0.5, "h": 0.8, "n": 10},     # pierde
+                    {"id": 4, "gid": "g2", "m": "ast", "per": None, "L": 4.5, "cu": 1.6, "p": 0.7, "pi": 0.6, "h": 0.8, "n": 10}],    # anulada
+            "l15": [{"id": 3, "gid": "g2", "m": "pra", "per": None, "L": 30.5, "cu": 1.7, "p": 0.6, "pi": None, "h": 0.8, "n": 15}],  # gana
+            "l20": [],
+            "otra": [{"id": 1, "gid": "g1", "m": "pts", "per": None, "L": 15.5, "cu": 1.5, "p": 0.8}],
+        },
     }
     dia = {"partidos": [
         {"game_id": "g1", "estado": 3, "local": "AAA", "visita": "BBB", "pts_local": 110, "pts_visita": 100},
@@ -204,6 +213,29 @@ class Calibracion(unittest.TestCase):
         self.assertEqual((i["n"], i["ganadas"], i["perdidas"], i["roi"]), (1, 0, 1, -1.0))
         self.assertEqual(self.cal["sugeridas"]["sonadora"]["n"], 0)
         self.assertEqual(self.cal["dias"], ["2026-11-12"])
+
+    def test_top_las_que_mas_vienen_saliendo(self):
+        t = self.cal["top"]
+        self.assertEqual(t["desde"], "2026-11-12")
+        self.assertEqual(set(t["ventanas"]), {"l10", "l15", "l20"})
+        a = t["ventanas"]["l10"]
+        self.assertEqual((a["dias"], a["n"], a["ganadas"], a["anuladas"]), (1, 2, 1, 1))
+        self.assertAlmostEqual(a["tasa"], 0.5)
+        self.assertAlmostEqual(a["casa"], 0.6)             # promedio de pi de las calificadas (0,7 y 0,5); la anulada no cuenta
+        self.assertAlmostEqual(a["p_media"], 0.7)
+        self.assertAlmostEqual(a["cuota_media"], 1.7)
+        self.assertAlmostEqual(a["roi"], (0.5 - 1) / 2)
+        b = t["ventanas"]["l15"]
+        self.assertEqual((b["n"], b["ganadas"], b["casa"]), (1, 1, None))
+        c = t["ventanas"]["l20"]
+        self.assertEqual((c["dias"], c["n"], c["tasa"], c["roi"]), (0, 0, None, None))
+
+    def test_top_ausente_no_rompe(self):
+        foto, dia, cajas = dia_sintetico()
+        del foto["top"]
+        cal = res.calibracion([("2026-11-12", foto, res.armar_dia("2026-11-12", dia, cajas, foto))], "x")
+        self.assertEqual(cal["top"]["desde"], None)
+        self.assertEqual(cal["top"]["ventanas"]["l10"]["n"], 0)
 
 
 if __name__ == "__main__":

@@ -58,6 +58,8 @@
     if (!E.g || A.S.vista !== 'jugador') return;
     var g = A.S.porClave.get(U.gkey(E.g));
     if (g && g !== E.g) { E.g = g; E.gs = A.S.porJugador.get(E.id) || E.gs; }
+    var chip = $('.jcab-chips .est-chip');
+    if (chip) chip.outerHTML = A.chipEstado(E.g);                 // el estado de lesión puede haber cambiado con el reporte oficial de la NBA
     pintarLinea(true);
   }
 
@@ -202,7 +204,8 @@
     var txt = activo ? '✓ En tu combinada' : bloq ? 'Partido empezado' : '+ Agregar a la combinada';
     return '<section class="jsel c-' + c + '" aria-label="Línea elegida">' +
       '<div class="jsel-txt"><p class="jsel-l">Más de <b>' + A.fL(s.L) + '</b> ' + A.esc(A.lectura(g)) + (g.per ? ' (' + A.esc(g.per) + ')' : '') + '</p>' +
-        '<p class="jsel-meta">' + A.pillCuota(s.cu, true) + A.insignias(g, s.L) + A.tagHistorial(g, s) + '<span class="sem-txt"><span class="dot ' + c + '" aria-hidden="true"></span>' + c + '</span></p></div>' +
+        '<p class="jsel-meta">' + A.pillsCuota(s, true) + A.insignias(g, s.L) + A.tagHistorial(g, s) + '<span class="sem-txt"><span class="dot ' + c + '" aria-hidden="true"></span>' + c + '</span></p>' +
+        (A.linkB365(g) ? '<p class="jsel-b3">' + A.linkB365(g) + '</p>' : '') + '</div>' +
       '<div class="jsel-nums"><div class="big big-p"><b>' + A.fP(s.p) + '</b><small>Modelo</small></div>' +
         '<div class="big ' + A.claseSigno(s.edge) + '"><b>' + U.fEdge(s.edge) + '</b><small>Ventaja</small>' + A.marcaAlta(s.edge) + '</div></div>' +
       '<button type="button" class="btn primario jsel-add' + (activo ? ' en-ticket' : '') + '" data-add="mas" data-l="' + s.L + '" data-f="add-sel" aria-pressed="' + activo + '"' + (bloq ? ' disabled' : '') + '>' + txt + '</button>' +
@@ -317,12 +320,16 @@
   function tablaLineas(g) {
     var t = A.legDe(g), bloq = !!A.estadoDe(g.gid), pasos = g.pasos.slice().sort(function (a, b) { return a.L - b.L; });
     var celda = function (x) { return '<td><span class="hitt hit-' + U.nivelAcierto(x.p) + '">' + (x.p == null ? '—' : A.fP(x.p)) + '</span></td>'; };
+    // cuota de bet365 (solo para comparar): la columna aparece si alguna línea de este mercado la trae; la casa que paga más lleva la marca
+    var hayB3 = pasos.some(function (s) { return U.cuotaB365(s) != null; }), paga = '<span class="pill-mas" aria-hidden="true">▲</span><span class="sr-only"> (paga más)</span>';
     var filas = pasos.map(function (s) {
-      var a = tasas(g, s), activo = !!t && t.L === s.L && t.lado === 'mas', c = A.color(s.c);
+      var a = tasas(g, s), activo = !!t && t.L === s.L && t.lado === 'mas', c = A.color(s.c), b3 = U.cuotaB365(s), mejor = U.mejorCasa(s);
       return '<tr class="c-' + c + (s.L === E.L ? ' sel' : '') + '" data-fila-l="' + s.L + '">' +
         '<th scope="row"><button type="button" class="jt-l" data-sel-l="' + s.L + '" data-f="sel-' + s.L + '" aria-pressed="' + (s.L === E.L) + '">Más de ' + A.fL(s.L) + '</button>' +
           '<span class="sr-only"> · semáforo ' + c + '</span>' + (s.L === g.L ? '<span class="ins ins-casa">Betano</span>' : '') + A.insignias(g, s.L) + '</th>' +
-        '<td class="jt-cu">' + A.fC(s.cu) + '</td>' + celda(a.l5) + celda(a.l10) + celda(a.l20) + celda(a.t) +
+        '<td class="jt-cu' + (mejor === 'betano' ? ' jt-mejor' : '') + '">' + A.fC(s.cu) + (mejor === 'betano' ? paga : '') + '</td>' +
+        (hayB3 ? '<td class="jt-cu jt-b3' + (mejor === 'bet365' ? ' jt-mejor' : '') + '">' + (b3 == null ? '—' : A.fC(b3) + (mejor === 'bet365' ? paga : '')) + '</td>' : '') +
+        celda(a.l5) + celda(a.l10) + celda(a.l20) + celda(a.t) +
         '<td class="jt-p">' + A.fP(s.p) + '</td><td class="jt-e ' + A.claseSigno(s.edge) + '">' + U.fEdge(s.edge) + A.marcaAlta(s.edge) + '</td>' +
         '<td class="jt-add">' + A.botonMas(s.L, activo, bloq && !activo, true, g.j + ' ' + A.lectura(g)).replace('class="add', 'data-f="add-' + s.L + '" class="add') + '</td></tr>';
     }).join('');
@@ -330,16 +337,17 @@
     if (A.S.menos && g.menos) {
       var m = g.menos, am = !!t && t.lado === 'menos', mc = A.color(m.c);
       menos = '<tr class="c-' + mc + ' jt-menos"><th scope="row"><span class="jt-l jt-l-txt">Menos de ' + A.fL(m.L) + '</span><span class="sr-only"> · semáforo ' + mc + '</span></th>' +
-        '<td class="jt-cu">' + A.fC(m.cu) + '</td><td>—</td><td>—</td><td>—</td><td>—</td><td class="jt-p">' + A.fP(m.p) + '</td><td>—</td>' +
+        '<td class="jt-cu">' + A.fC(m.cu) + '</td>' + (hayB3 ? '<td>—</td>' : '') + '<td>—</td><td>—</td><td>—</td><td>—</td><td class="jt-p">' + A.fP(m.p) + '</td><td>—</td>' +
         '<td class="jt-add"><button type="button" class="add add-esc' + (am ? ' en-ticket' : '') + '" data-add="menos" data-l="' + g.L + '" data-f="add-menos" aria-pressed="' + am + '"' + (bloq && !am ? ' disabled' : '') +
         ' aria-label="' + (am ? 'Quitar' : 'Agregar') + ' menos de ' + A.fL(g.L) + '">' + (am ? '✓' : bloq ? '—' : '+') + '</button></td></tr>';
     }
     return '<section class="jsec jsec-tabla" aria-labelledby="h-j-tab"><div class="jsec-cab"><h3 id="h-j-tab">Todas las líneas</h3>' +
       (g.menos ? '<label class="check check-chico"><input type="checkbox" id="j-menos"' + (A.S.menos ? ' checked' : '') + '> Ver «menos de»</label>' : '') + '</div>' +
-      '<div class="tabla-x jtabla-x"><table class="jtabla"><thead><tr><th scope="col">Línea</th><th scope="col">Betano</th><th scope="col">L5</th><th scope="col">L10</th><th scope="col">L20</th>' +
+      '<div class="tabla-x jtabla-x"><table class="jtabla"><thead><tr><th scope="col">Línea</th><th scope="col">Betano</th>' + (hayB3 ? '<th scope="col">bet365</th>' : '') + '<th scope="col">L5</th><th scope="col">L10</th><th scope="col">L20</th>' +
       '<th scope="col">Temp</th><th scope="col">Modelo</th><th scope="col"><abbr title="Ventaja: modelo − Betano, en puntos">Vent.</abbr></th><th scope="col"><span class="sr-only">Agregar</span></th></tr></thead>' +
       '<tbody>' + filas + menos + '</tbody></table></div>' +
-      '<p class="nota">Tocá una línea para verla en el gráfico. «+» la suma a tu combinada (reemplaza otra línea de ' + A.esc(g.j) + ' en este mercado).</p></section>';
+      '<p class="nota">Tocá una línea para verla en el gráfico. «+» la suma a tu combinada (reemplaza otra línea de ' + A.esc(g.j) + ' en este mercado).' +
+        (hayB3 ? ' La cuota de bet365 es solo para comparar: el modelo y la combinada usan la de Betano.' : '') + '</p></section>';
   }
 
   // ------------------------------------------------------------------ contexto (splits), promedios, alertas y lesiones
@@ -384,6 +392,7 @@
   function alertas(g, s) {
     var tags = A.etiquetasHtml(g, s), p = A.partidoDe(g.gid);
     return '<section class="jsec jsec-al" aria-labelledby="h-j-al"><div class="jsec-cab"><h3 id="h-j-al">Alertas y lesiones</h3></div>' +
+      A.avisoPataLes(g) +                                          // el reporte oficial de la NBA lo da como baja, dudoso o cuestionable
       (tags ? '<div class="jtags">' + tags + '</div>' : '<p class="nota">Sin alertas para esta línea.</p>') +
       (p ? A.lesiones(p) : '') + '</section>';
   }
@@ -452,7 +461,7 @@
   function cabLC(f) {
     var s = f.paso;
     return '<p class="lc-l">Más de <b>' + A.fL(f.L) + '</b></p>' + (f.principal ? '<span class="ins ins-casa">Betano</span>' : '') +
-      (f.L === E.L ? '<span class="ins lc-ins-sel">Elegida</span>' : '') + (s ? A.pillCuota(s.cu, false) : '<span class="lc-nocuota">Sin cuota</span>');
+      (f.L === E.L ? '<span class="ins lc-ins-sel">Elegida</span>' : '') + (s ? A.pillsCuota(s, false) : '<span class="lc-nocuota">Sin cuota</span>');
   }
   /* Detalle de la línea de la barra: acierto (temporada primero y destacada, después L20, L10 y L5), tira de los últimos 10, modelo y botón de agregar. */
   function detLC(g, f) {
