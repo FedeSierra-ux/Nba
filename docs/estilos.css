@@ -1,4 +1,4 @@
-/* NBA Semáforo v0.18.0 — tema oscuro estilo props.cash: fondo casi negro, tarjetas apenas más claras, un verde brillante para
+/* NBA Semáforo v0.19.0 — tema oscuro estilo props.cash: fondo casi negro, tarjetas apenas más claras, un verde brillante para
    lo positivo (acierto, ventaja, acción principal), rojo para lo que no llega y ámbar para el amarillo del semáforo.
    Números grandes en Barlow Condensed; texto en Barlow (con fuentes del sistema mientras carga o sin red). */
 :root {
@@ -1868,13 +1868,12 @@ a.les-jug:hover { text-decoration-color: var(--texto); }
 .sg-como-txt p { margin: 0 0 6px; }
 .sg-vacio { text-align: left; padding: 22px 18px; }
 .sg-vacio p { margin: 0 0 6px; max-width: 70ch; } .sg-vacio b { color: var(--texto); }
-/* tablero: tres opciones (radiogroup); en el celular el rótulo corto, con el resto para el lector de pantalla */
+/* tablero: tres opciones (radiogroup); en el celular ocupan todo el ancho */
 .sg-tableros { justify-self: start; max-width: 100%; }
 .sg-tableros button { min-height: 36px; padding: 0 14px; font-size: 13.5px; }
 @media (max-width: 640px) {
   .sg-tableros { display: flex; justify-self: stretch; }
   .sg-tableros button { flex: 1 1 auto; padding: 0 8px; }
-  .sg-largo { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
 @media (pointer: coarse) { .sg-tableros button { min-height: var(--alto-ctl-l); } }
 /* resumen: seis cifras */

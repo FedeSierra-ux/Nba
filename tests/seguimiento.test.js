@@ -1,5 +1,5 @@
-// Pruebas de las apuestas ficticias del seguimiento (docs/seguimiento.js): qué 5 simples se eligen, con qué stake, las combinadas que se arman
-// con ellas y la foto que queda en el historial (scripts/foto_sugeridas.js).
+// Pruebas de las apuestas ficticias del seguimiento (docs/seguimiento.js): qué simples, dobles y soñadora se eligen, con qué stake,
+// y la foto que queda en el historial (scripts/foto_sugeridas.js).
 // Ejecutar: node --test tests/seguimiento.test.js
 const test = require('node:test');
 const assert = require('node:assert');
@@ -17,17 +17,24 @@ function grupo(j, gid, m, pasos, menos, x) {
 }
 const texto = (l) => l.map((x) => `${x.g.j} ${x.lado} ${x.L} @${x.cu}`);
 
-test('candidatas: «más» de toda la escalera y «menos» de la línea principal, con cuota de 1,40 o más, ordenadas por probabilidad', () => {
+test('candidatas: «más» de toda la escalera y «menos» solo si es muy claro o muy beneficioso, con cuota de 1,40 o más, ordenadas por probabilidad', () => {
   const gs = [
-    grupo('Ana', 'g1', 'pts', [paso(8.5, 1.30, 0.75), paso(10.5, 1.45, 0.66), paso(12.5, 1.90, 0.50)], [10.5, 2.40, 0.34]),
-    grupo('Beto', 'g2', 'stl', [paso(1.5, 2.60, 0.30)], [1.5, 1.42, 0.70]),
-    grupo('Caro', 'g2', 'reb', [paso(6.5, 1.40, 0.66)], [6.5, 1.39, 0.69]),                 // el «menos» paga 1,39: afuera
+    grupo('Ana', 'g1', 'pts', [paso(8.5, 1.30, 0.75), paso(10.5, 1.45, 0.66), paso(12.5, 1.90, 0.50)], [10.5, 2.40, 0.34]),   // el «menos» no es claro ni paga bien
+    grupo('Beto', 'g2', 'stl', [paso(1.5, 2.60, 0.30)], [1.5, 1.42, 0.72]),                                                      // muy claro
+    grupo('Caro', 'g2', 'reb', [paso(6.5, 1.40, 0.66)], [6.5, 1.39, 0.80]),                                                      // el «menos» paga 1,39: afuera
+    grupo('Dani', 'g3', 'blk', [], [0.5, 1.80, 0.62]),                                                                           // muy beneficioso: +11,6 %
+    grupo('Ema', 'g3', 'tov', [], [2.5, 1.45, 0.71]),                                                                            // ni claro (71 %) ni beneficioso (+3 %)
   ];
-  assert.deepStrictEqual(texto(S.candidatas(gs)), ['Beto menos 1.5 @1.42', 'Ana mas 10.5 @1.45', 'Caro mas 6.5 @1.4', 'Ana mas 12.5 @1.9', 'Ana menos 10.5 @2.4', 'Beto mas 1.5 @2.6']);
+  assert.deepStrictEqual(texto(S.candidatas(gs)), ['Beto menos 1.5 @1.42', 'Ana mas 10.5 @1.45', 'Caro mas 6.5 @1.4', 'Dani menos 0.5 @1.8', 'Ana mas 12.5 @1.9', 'Beto mas 1.5 @2.6']);
   assert.deepStrictEqual(texto(S.candidatas(gs, { lados: ['mas'] })).filter((t) => /menos/.test(t)), []);
-  assert.deepStrictEqual(texto(S.candidatas(gs, { cuotaMin: 2 })), ['Ana menos 10.5 @2.4', 'Beto mas 1.5 @2.6']);
+  assert.deepStrictEqual(texto(S.candidatas(gs, { cuotaMin: 2 })), ['Beto mas 1.5 @2.6']);
   assert.strictEqual(S.candidatas(gs)[0].pi, null, 'el «menos» no trae probabilidad de la casa');
   assert.strictEqual(S.candidatas(gs)[1].pi, 0.65);
+});
+
+test('menosVale: 72 % o más, o valor esperado de +10 % o más con 60 % o más', () => {
+  const casos = [[0.72, 1.40, true], [0.719, 1.40, false], [0.60, 1.84, true], [0.60, 1.83, false], [0.55, 2.10, false], [0.65, 1.70, true], [NaN, 1.5, false], [0.7, null, false]];
+  for (const [p, cu, vale] of casos) assert.strictEqual(S.menosVale(p, cu), vale, p + ' @' + cu);
 });
 
 test('candidatas: afuera los de un cuarto, los mercados que no se pueden corregir, los lesionados y lo que excluya la página', () => {
@@ -56,32 +63,33 @@ test('los mercados que se pueden seguir son exactamente los que resultados.py sa
   assert.deepStrictEqual(S.CALIFICABLES.slice().sort(), lista.concat(claves).sort());
 });
 
-test('simples: una por jugador y una por partido mientras alcance; con pocos partidos se permite la segunda y la tercera', () => {
-  const gs = [
-    grupo('A1', 'g1', 'stl', [], [1.5, 1.42, 0.72]), Object.assign(grupo('A1', 'g1', 'pts', [paso(9.5, 1.40, 0.71)]), { id: 1001 }),
-    grupo('A2', 'g1', 'stl', [], [1.5, 1.42, 0.70]),
-    grupo('B1', 'g2', 'blk', [], [0.5, 1.50, 0.69]),
-    grupo('C1', 'g3', 'tov', [], [2.5, 1.45, 0.68]),
-    grupo('D1', 'g4', 'reb', [paso(5.5, 1.44, 0.67)]),
-    grupo('E1', 'g5', 'ast', [paso(3.5, 1.41, 0.66)]),
-    grupo('F1', 'g6', 'pts', [paso(7.5, 1.40, 0.65)]),
-  ];
+// un grupo con una sola línea «más de»
+const mas = (j, gid, p, cu, x) => grupo(j, gid, 'pts', [paso(9.5, cu || 1.5, p)], null, x);
+
+test('simples: cuota de 1,50 o más, una por jugador y una por partido mientras alcance; con pocos partidos se permite la segunda y la tercera', () => {
+  const gs = [mas('A1', 'g1', 0.68), mas('A1', 'g1', 0.67), mas('A2', 'g1', 0.66), mas('B1', 'g2', 0.65), mas('C1', 'g3', 0.64), mas('D1', 'g4', 0.63), mas('E1', 'g5', 0.62), mas('F1', 'g6', 0.61),
+    mas('Baja', 'g7', 0.70, 1.49)];
   gs[1].id = gs[0].id;                                                    // el mismo jugador en otro mercado
   const cinco = S.simples(gs);
-  assert.deepStrictEqual(texto(cinco), ['A1 menos 1.5 @1.42', 'B1 menos 0.5 @1.5', 'C1 menos 2.5 @1.45', 'D1 mas 5.5 @1.44', 'E1 mas 3.5 @1.41']);
-  assert.strictEqual(new Set(cinco.map((x) => x.g.gid)).size, 5, 'A2 (0,70) queda afuera: su partido ya tiene una');
+  assert.deepStrictEqual(cinco.map((x) => x.g.j), ['A1', 'B1', 'C1', 'D1', 'E1'], 'A2 queda afuera: su partido ya tiene una; la de 1,49 también');
+  assert.ok(cinco.every((x) => x.cu >= S.CUOTA_SIMPLES));
+  assert.strictEqual(S.simples(gs, { cuotaMin: 1.4 })[0].g.j, 'Baja');
   // solo dos partidos: primero una de cada uno, después la segunda de cada uno, después la tercera
-  const pocos = [grupo('P1', 'g1', 'stl', [], [1.5, 1.42, 0.72]), grupo('P2', 'g1', 'stl', [], [1.5, 1.42, 0.71]), grupo('P3', 'g1', 'stl', [], [1.5, 1.42, 0.70]),
-    grupo('P4', 'g1', 'stl', [], [1.5, 1.42, 0.69]), grupo('Q1', 'g2', 'stl', [], [1.5, 1.42, 0.60]), grupo('Q2', 'g2', 'stl', [], [1.5, 1.42, 0.59])];
+  const pocos = [mas('P1', 'g1', 0.68), mas('P2', 'g1', 0.67), mas('P3', 'g1', 0.66), mas('P4', 'g1', 0.65), mas('Q1', 'g2', 0.60), mas('Q2', 'g2', 0.59)];
   assert.deepStrictEqual(S.simples(pocos).map((x) => x.g.j), ['P1', 'Q1', 'P2', 'Q2', 'P3']);
   assert.deepStrictEqual(S.simples(pocos, { n: 2 }).map((x) => x.g.j), ['P1', 'Q1']);
   assert.deepStrictEqual(S.simples(pocos, { n: 0 }), []);
-  // un solo partido con dos jugadores: salen las que hay
-  assert.strictEqual(S.simples(pocos.slice(4)).length, 2);
+  assert.strictEqual(S.simples(pocos.slice(4)).length, 2, 'un solo partido con dos jugadores: salen las que hay');
+});
+
+test('simples: un «menos» como mucho, y solo si vale', () => {
+  const menos = (j, gid, p) => grupo(j, gid, 'stl', [], [1.5, 1.5, p]);
+  const gs = [menos('U1', 'g1', 0.76), menos('U2', 'g2', 0.75), menos('U3', 'g3', 0.71)].concat(['g4', 'g5', 'g6', 'g7', 'g8'].map((g, i) => mas('M' + i, g, 0.60 - i / 100)));
+  assert.deepStrictEqual(S.simples(gs).map((x) => x.g.j), ['U1', 'M0', 'M1', 'M2', 'M3']);
 });
 
 test('simples: a igual probabilidad gana la que paga más, y el orden no depende del orden de los datos', () => {
-  const gs = [grupo('Zeta', 'g1', 'pts', [paso(9.5, 1.40, 0.70)]), grupo('Alfa', 'g2', 'pts', [paso(9.5, 1.40, 0.70)]), grupo('Beta', 'g3', 'pts', [paso(9.5, 1.48, 0.70)])];
+  const gs = [mas('Zeta', 'g1', 0.65, 1.50), mas('Alfa', 'g2', 0.65, 1.50), mas('Beta', 'g3', 0.65, 1.58)];
   const a = S.simples(gs).map((x) => x.g.j), b = S.simples(gs.slice().reverse()).map((x) => x.g.j);
   assert.deepStrictEqual(a, ['Beta', 'Alfa', 'Zeta']);
   assert.deepStrictEqual(b, a);
@@ -95,59 +103,84 @@ test('stake de una simple: 3 u con valor esperado de +1 % o más, 2 u desde −2
   assert.strictEqual(S.stakeSimple(0.505, 2.00), 3);            // +1,0 % justo
   assert.strictEqual(S.stakeSimple(null, 1.4), 1);
   assert.strictEqual(S.stakeSimple(0.7, undefined), 1);
-  const x = S.simples([grupo('Uno', 'g1', 'pf', [], [2.5, 1.5, 0.685])])[0];
+  const x = S.simples([mas('Uno', 'g1', 0.685)])[0];
   assert.deepStrictEqual([x.stake, x.ve], [3, 0.0275]);
 });
 
-test('combinadas: doble, triple y las cinco con las primeras simples; solo si las patas son de partidos distintos', () => {
-  const gs = ['g1', 'g2', 'g3', 'g4', 'g5'].map((gid, i) => grupo('J' + i, gid, 'stl', [], [1.5, 1.40 + i / 100, 0.72 - i / 100]));
-  const cs = S.combinadas(S.simples(gs));
-  assert.deepStrictEqual(cs.map((c) => [c.id, c.nombre, c.n, c.stake, c.legs.length]), [['doble', 'Doble', 2, 2, 2], ['triple', 'Triple', 3, 1, 3], ['cinco', 'Las cinco', 5, 0.5, 5]]);
-  assert.strictEqual(cs[0].cuota, Math.round(1.40 * 1.41 * 1e3) / 1e3);
-  assert.strictEqual(cs[0].p, Math.round(0.72 * 0.71 * 1e4) / 1e4);
-  assert.ok(Math.abs(cs[2].cuota - 1.40 * 1.41 * 1.42 * 1.43 * 1.44) < 1e-3);
-  // tres partidos: hay doble y triple, pero no «las cinco» (dos patas repetirían partido)
-  const tres = S.simples(gs.slice(0, 3).concat([grupo('K1', 'g1', 'stl', [], [1.5, 1.4, 0.6]), grupo('K2', 'g2', 'stl', [], [1.5, 1.4, 0.59])]));
-  assert.strictEqual(tres.length, 5);
-  assert.deepStrictEqual(S.combinadas(tres).map((c) => c.id), ['doble', 'triple']);
-  assert.deepStrictEqual(S.combinadas(S.simples(gs.slice(0, 1))), []);
-  [null, undefined, 'x', {}].forEach((x) => assert.deepStrictEqual(S.combinadas(x), []));
+// La mejor combinada por fuerza bruta (todas las de nMin a nMax patas), para comparar
+function fuerzaBruta(cands, nMin, nMax, cuotaMin) {
+  let mejor = 0;
+  (function ir(i, legs, p, cu, u) {
+    if (legs.length >= nMin && cu >= cuotaMin - 1e-9 && p > mejor) mejor = p;
+    if (legs.length === nMax) return;
+    for (let k = i; k < cands.length; k++) {
+      const x = cands[k], u2 = u + (x.lado === 'menos' ? 1 : 0);
+      if (u2 <= S.MENOS.max && !legs.includes(x.g.gid)) ir(k + 1, legs.concat(x.g.gid), p * x.p, cu * x.cu, u2);
+    }
+  })(0, [], 1, 1, 0);
+  return mejor;
+}
+
+test('mejorCombinada: la más probable con esa cuota o más, una pata por partido y un «menos» como mucho (igual que probar todas)', () => {
+  let s = 7; const azar = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  for (let v = 0; v < 40; v++) {
+    const gs = [];
+    for (let i = 0; i < 12; i++) {
+      const p = 0.45 + azar() * 0.25, cu = (x) => +Math.max(1.4, (0.9 + azar() * 0.12) / x).toFixed(2);
+      gs.push(azar() < 0.3 ? grupo('J' + i, 'g' + (i % 6), 'stl', [], [1.5, cu(p), 0.72 + azar() * 0.05]) : mas('J' + i, 'g' + (i % 6), p, cu(p)));
+    }
+    const cands = S.candidatas(gs);
+    for (const [a, b, T] of [[2, 2, 1.95], [3, 6, 5], [3, 4, 9]]) {
+      const legs = S.mejorCombinada(cands, a, b, T), esperado = fuerzaBruta(cands, a, b, T);
+      if (!legs) { assert.strictEqual(esperado, 0); continue; }
+      assert.ok(Math.abs(legs.reduce((x, l) => x * l.p, 1) - esperado) < 1e-9, `vuelta ${v}, ${a}-${b} a ${T}`);
+      assert.ok(legs.reduce((x, l) => x * l.cu, 1) >= T - 1e-6 && legs.length >= a && legs.length <= b);
+      assert.strictEqual(new Set(legs.map((l) => l.g.gid)).size, legs.length, 'una por partido');
+      assert.ok(legs.filter((l) => l.lado === 'menos').length <= 1);
+    }
+  }
+  assert.strictEqual(S.mejorCombinada([], 2, 2, 1.95), null);
 });
 
-test('sugeridas que se siguen: una por nivel (la primera variante), con su stake', () => {
-  const legs = (...ms) => ms.map((m, k) => ({ id: k + 1, gid: 'g' + k, m: m, per: null, L: 9.5, cu: 1.5, p: 0.6 }));
-  const sug = [{ id: 'segura', n: 3, legs: legs('pts', 'reb', 'ast') }, { id: 'segura', n: 4, legs: legs('pts', 'reb', 'ast', 'pra') },
-    { id: 'intermedia', n: 4, legs: legs('pts', 'reb', 'ast', 'fg2m') }, { id: 'intermedia', n: 5, legs: legs('pts', 'reb', 'ast', 'pa', 'ra') },
-    { id: 'sonadora', n: 7, legs: legs('pts', 'reb') }, { id: 'otra', legs: legs('pts', 'reb') }, null, 'x'];
-  assert.deepStrictEqual(S.sugeridasSeguidas(sug), [{ i: 0, id: 'segura', stake: 2 }, { i: 2, id: 'intermedia', stake: 1 }, { i: 4, id: 'sonadora', stake: 0.5 }]);
-  assert.deepStrictEqual(S.sugeridasSeguidas(sug.slice(2, 5)), [{ i: 0, id: 'intermedia', stake: 1 }, { i: 2, id: 'sonadora', stake: 0.5 }]);
-  // una combinada con una pata que el box score no permite corregir no se sigue (podría perder pero nunca ganar): se pasa a la otra variante
-  const cuarto = legs('pts', 'reb'); cuarto[1].per = '1Q';
-  const raras = [{ id: 'segura', legs: legs('pts', 'fg3a') }, { id: 'segura', legs: legs('pts', 'reb') }, { id: 'intermedia', legs: cuarto },
-    { id: 'sonadora', legs: legs('pts') }, { id: 'sonadora' }, { id: 'sonadora', legs: [null, 7] }];
-  assert.deepStrictEqual(S.sugeridasSeguidas(raras), [{ i: 1, id: 'segura', stake: 2 }]);
-  assert.deepStrictEqual(S.sugeridasSeguidas(null), []);
-  assert.strictEqual(S.stakeSugerida('constructor'), null);
-  assert.strictEqual(S.stakeSugerida('__proto__'), null);
+test('dobles: hasta 3, de partidos distintos, cuota de 1,95 o más y sin repetir jugadores entre ellas', () => {
+  const gs = ['g1', 'g2', 'g3', 'g4', 'g5', 'g6', 'g7'].map((g, i) => mas('J' + i, g, 0.68 - i / 100, 1.40 + i / 100));
+  const ds = S.dobles(gs);
+  assert.deepStrictEqual(ds.map((d) => d.legs.map((x) => x.g.j).join('+')), ['J0+J1', 'J2+J3', 'J4+J5']);
+  ds.forEach((d) => { assert.strictEqual(d.stake, 2); assert.ok(d.cuota >= 1.95); });
+  assert.deepStrictEqual([ds[0].cuota, ds[0].p], [Math.round(1.40 * 1.41 * 1e3) / 1e3, Math.round(0.68 * 0.67 * 1e4) / 1e4]);
+  assert.strictEqual(S.dobles(gs.slice(0, 3)).length, 1, 'con tres jugadores alcanza para una sola');
+  assert.deepStrictEqual(S.dobles([mas('A', 'g1', 0.6), mas('B', 'g1', 0.6)]), [], 'dos del mismo partido no se combinan');
+  [null, undefined, 'x', {}].forEach((x) => { assert.deepStrictEqual(S.dobles(x), []); assert.deepStrictEqual(S.sonadora(x), []); });
+});
+
+test('soñadora: una de cuota 5 o más, de 3 a 6 patas; con dos partidos, de 2', () => {
+  const gs = ['g1', 'g2', 'g3', 'g4'].map((g, i) => grupo('J' + i, g, 'pts', [paso(9.5, 1.45, 0.65), paso(14.5, 1.80, 0.52), paso(19.5, 2.60, 0.36)]));
+  const una = S.sonadora(gs);
+  assert.strictEqual(una.length, 1);
+  assert.ok(una[0].cuota >= 5 && una[0].legs.length >= 3 && una[0].stake === 0.5);
+  const dos = S.sonadora(gs.slice(0, 2));
+  assert.deepStrictEqual([dos.length, dos[0].legs.length, dos[0].cuota], [1, 2, 6.76]);
+  assert.deepStrictEqual(S.sonadora(gs.slice(0, 1)), []);
 });
 
 test('foto: el bloque «seg» que queda en el historial', () => {
-  const gs = ['g1', 'g2', 'g3'].map((gid, i) => grupo('J' + i, gid, 'stl', [], [1.5, 1.42, 0.72 - i / 100], { eq: 'E' + i }));
-  const dos = [{ id: 1, gid: 'g1', m: 'pts', per: null, L: 9.5, cu: 1.5, p: 0.6 }, { id: 2, gid: 'g2', m: 'reb', per: null, L: 5.5, cu: 1.5, p: 0.6 }];
-  const f = S.foto(gs, [{ id: 'intermedia', legs: dos }, { id: 'sonadora', legs: dos }]);
-  assert.deepStrictEqual(Object.keys(f), ['v', 'regla', 'simples', 'combinadas', 'sugeridas']);
-  assert.deepStrictEqual([f.v, f.regla], [1, S.REGLA]);
-  assert.deepStrictEqual(f.simples[0], { id: gs[0].id, j: 'J0', eq: 'E0', gid: 'g1', m: 'stl', per: null, L: 1.5, lado: 'menos', cu: 1.42, p: 0.72, pi: null, stake: 3 });
-  assert.deepStrictEqual(f.combinadas.map((c) => Object.keys(c)), [['id', 'n', 'stake', 'cuota', 'p'], ['id', 'n', 'stake', 'cuota', 'p']]);
-  assert.deepStrictEqual(f.sugeridas, [{ i: 0, id: 'intermedia', stake: 1 }, { i: 1, id: 'sonadora', stake: 0.5 }]);
-  assert.strictEqual(S.foto([], []), null);
-  assert.doesNotThrow(() => JSON.stringify(f));
+  const gs = ['g1', 'g2', 'g3', 'g4'].map((gid, i) => mas('J' + i, gid, 0.66 - i / 100, 1.8, { eq: 'E' + i }));
+  const f = S.foto(gs);
+  assert.deepStrictEqual(Object.keys(f), ['v', 'regla', 'simples', 'dobles', 'sonadora']);
+  assert.deepStrictEqual([f.v, f.regla], [2, S.REGLA]);
+  assert.deepStrictEqual(f.simples[0], { id: gs[0].id, j: 'J0', eq: 'E0', gid: 'g1', m: 'pts', per: null, L: 9.5, lado: 'mas', cu: 1.8, p: 0.66, pi: 0.65, stake: 3 });
+  assert.strictEqual(f.dobles.length, 2);
+  assert.strictEqual(f.sonadora.length, 1);
+  assert.deepStrictEqual(Object.keys(f.dobles[0]), ['stake', 'cuota', 'p', 'legs']);
+  assert.deepStrictEqual(f.dobles[0].legs[0], { id: gs[0].id, j: 'J0', eq: 'E0', gid: 'g1', m: 'pts', per: null, L: 9.5, lado: 'mas', cu: 1.8, p: 0.66, pi: 0.65 });
+  assert.strictEqual(S.foto([]), null);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(f)), f);
 });
 
 // ---------------------------------------------------------------- foto del historial (scripts/foto_sugeridas.js)
 function hoy(estados) {
   const partidos = estados.map((e, i) => ({ gid: 'g' + (i + 1), estado: e }));
-  const grupos = partidos.map((p, i) => grupo('H' + i, p.gid, 'stl', [], [1.5, 1.42, 0.72 - i / 100]));
+  const grupos = partidos.map((p, i) => mas('H' + i, p.gid, 0.68 - i / 100));
   return { fecha: '2026-12-29', partidos, grupos };
 }
 
@@ -163,12 +196,12 @@ test('actualizarFoto(): las apuestas del seguimiento se renuevan hasta que empie
   const r2 = Foto.actualizarFoto(r1.foto, h1, 'x');
   assert.ok(!r2.cambio && r2.mensajes.some((m) => /no cambiaron/.test(m)));
   // cambia una cuota antes del primer partido: se renueva
-  const h3 = hoy([1, 1, 1]); h3.grupos[1].menos.p = 0.75;
+  const h3 = hoy([1, 1, 1]); h3.grupos[1].pasos[0].p = 0.75;
   const r3 = Foto.actualizarFoto(r1.foto, h3, 'x');
   assert.ok(r3.cambio);
   assert.strictEqual(r3.foto.seg.simples[0].j, 'H1');
   // empezó un partido: no se toca más, aunque los datos digan otra cosa
-  const h4 = hoy([2, 1, 1]); h4.grupos[2].menos.p = 0.9;
+  const h4 = hoy([2, 1, 1]); h4.grupos[2].pasos[0].p = 0.9;
   const r4 = Foto.actualizarFoto(r3.foto, h4, 'x');
   assert.ok(!r4.cambio);
   assert.deepStrictEqual(r4.foto.seg, r3.foto.seg);

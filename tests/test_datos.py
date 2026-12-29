@@ -180,8 +180,8 @@ class Foto(unittest.TestCase):
         partidos que faltan) tiene que dejarlas exactamente como estaban, también cuando ya empezaron todos."""
         self.assertEqual(set(act.FOTO_CONSERVA), {"sugeridas", "top", "seg"})
         previa = act.foto_del_dia("2026-12-29", "t0", [{"gid": "g1", "estado": 1}, {"gid": "g2", "estado": 1}], [self.grupo(1, "g1"), self.grupo(2, "g2")])
-        seg = {"v": 1, "regla": 1, "simples": [{"id": 1, "gid": "g1", "m": "pts", "L": 10.5, "lado": "menos", "cu": 1.45, "p": 0.7, "stake": 2}],
-               "combinadas": [], "sugeridas": []}
+        seg = {"v": 2, "regla": 2, "simples": [{"id": 1, "gid": "g1", "m": "pts", "L": 10.5, "lado": "menos", "cu": 1.45, "p": 0.7, "stake": 2}],
+               "dobles": [], "sonadora": []}
         previa["seg"] = json.loads(json.dumps(seg))
         en_juego = act.foto_del_dia("2026-12-29", "t1", [{"gid": "g1", "estado": 2}, {"gid": "g2", "estado": 1}], [self.grupo(2, "g2", 30.5)], previa)
         self.assertEqual(en_juego["seg"], seg)
@@ -194,8 +194,8 @@ class Foto(unittest.TestCase):
             with open(os.path.join(d, "historial", "2026-12-29.json"), "w", encoding="utf-8") as f:
                 json.dump(en_juego, f)
             hoy = {"fecha": "2026-12-29", "partidos": [{"gid": "g1", "estado": 2}, {"gid": "g2", "estado": 1}],
-                   "grupos": [{"id": 2, "j": "Otro", "eq": "BBB", "gid": "g2", "m": "stl", "per": None, "est": None, "pasos": [],
-                               "menos": {"L": 1.5, "cu": 1.42, "p": 0.72}}]}
+                   "grupos": [{"id": 2, "j": "Otro", "eq": "BBB", "gid": "g2", "m": "stl", "per": None, "est": None,
+                               "pasos": [{"L": 1.5, "cu": 1.52, "p": 0.66, "pi": 0.65}]}]}
             with open(os.path.join(d, "hoy.json"), "w", encoding="utf-8") as f:
                 json.dump(hoy, f)
             r = subprocess.run(["node", ruta, "--datos", d], capture_output=True, text=True)

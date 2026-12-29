@@ -13,16 +13,16 @@ const clon = (x) => JSON.parse(JSON.stringify(x == null ? FIX : x));
 const NBSP = '\u00a0';
 const plano = (x) => Object.assign({}, x);            // los desgloses salen sin prototipo: para compararlos con un objeto común
 const simple = (x) => Object.assign({ id: 7, j: 'Ana Pérez', eq: 'BOS', gid: '0022600001', partido: 'BOS @ NYK', m: 'stl', L: 1.5, lado: 'menos', cu: 1.42, p: 0.7, stake: 2, res: null, valor: null, neto: null }, x || {});
-const dia = (fecha, apuestas, x) => Object.assign({ fecha, estado: 'pendiente', simples: { apuestas, apostado: 0, neto: 0, banco: 100 }, combinadas: { apuestas: [] }, sugeridas: { apuestas: [] } }, x || {});
-const doc = (dias, x) => Object.assign({ v: 1, desde: '2026-12-29', banco_inicial: 100, muestra_min: 300, tableros: {}, dias }, x || {});
+const dia = (fecha, apuestas, x) => Object.assign({ fecha, estado: 'pendiente', simples: { apuestas, apostado: 0, neto: 0, banco: 100 }, dobles: { apuestas: [] }, sonadora: { apuestas: [] } }, x || {});
+const doc = (dias, x) => Object.assign({ v: 2, desde: '2026-12-29', banco_inicial: 100, muestra_min: 300, tableros: {}, dias }, x || {});
 
 test('leer: el archivo de ejemplo queda entero, con los días del más viejo al más nuevo', () => {
   const d = S.leer(clon());
   assert.deepStrictEqual(Object.keys(d), ['v', 'generado_en', 'desde', 'banco_inicial', 'muestra_min', 'dias_espera', 'ejemplo', 'tableros', 'dias']);
-  assert.deepStrictEqual([d.v, d.desde, d.banco_inicial, d.muestra_min, d.ejemplo], [1, '2026-12-23', 100, 300, false]);
+  assert.deepStrictEqual([d.v, d.desde, d.banco_inicial, d.muestra_min, d.ejemplo], [2, '2026-12-23', 100, 300, false]);
   assert.deepStrictEqual(d.dias.map((x) => x.fecha), FIX.dias.map((x) => x.fecha));
   assert.deepStrictEqual(d.dias.map((x) => x.estado), ['cerrado', 'cerrado', 'cerrado', 'cerrado', 'cerrado', 'pendiente']);
-  assert.deepStrictEqual(Object.keys(d.tableros), ['simples', 'combinadas', 'sugeridas']);
+  assert.deepStrictEqual(Object.keys(d.tableros), ['simples', 'dobles', 'sonadora']);
   for (const t of S.TABLEROS) {
     for (const k of ['apuestas', 'ganadas', 'perdidas', 'anuladas', 'pendientes', 'apostado', 'neto', 'rendimiento', 'error', 'acierto', 'cuota_media', 'equilibrio', 'banco', 'banco_min', 'caida_max', 'dias', 'dias_positivos']) {
       assert.strictEqual(d.tableros[t][k], FIX.tableros[t][k], t + '.' + k);
@@ -33,35 +33,35 @@ test('leer: el archivo de ejemplo queda entero, con los días del más viejo al 
   }
   const a = d.dias[0].simples.apuestas[0], o = FIX.dias[0].simples.apuestas[0];
   assert.deepStrictEqual(a, { id: o.id, j: o.j, eq: o.eq, gid: o.gid, partido: o.partido, m: o.m, L: o.L, lado: o.lado, cu: o.cu, p: o.p, res: o.res, valor: o.valor, vencida: false, stake: o.stake, neto: o.neto });
-  const c = d.dias[1].combinadas.apuestas[0];
+  const c = d.dias[1].dobles.apuestas[0];
   assert.deepStrictEqual(Object.keys(c), ['id', 'nombre', 'stake', 'cuota', 'p', 'res', 'pago', 'neto', 'legs']);
-  assert.deepStrictEqual([c.id, c.nombre, c.res, c.cuota, c.pago], ['doble', 'Doble', 'ganada', 2.074, 1.44], 'una pata anulada: la cuota se recalculó');
+  assert.deepStrictEqual([c.id, c.nombre, c.res, c.cuota, c.pago], ['doble', 'Doble 1', 'ganada', 2.074, 1.44], 'una pata anulada: la cuota se recalculó');
   assert.strictEqual(S.leer(d), d, 'leer un documento ya limpio lo devuelve tal cual');
   assert.strictEqual(S.leer(Object.assign(clon(), { ejemplo: true })).ejemplo, true);
   assert.strictEqual(S.leer(Object.assign(clon(), { ejemplo: 'sí' })).ejemplo, false);
 });
 
 test('leer: lo que no es un seguimiento v = 1 da null (la página muestra el estado vacío, nunca un error)', () => {
-  for (const x of [null, undefined, 0, 1, '', 'hola', true, [], [1, 2], () => 1, { v: 2, dias: [] }, { v: '1', dias: [] }, { dias: [] }, {}]) {
+  for (const x of [null, undefined, 0, 1, '', 'hola', true, [], [1, 2], () => 1, { v: 1, dias: [] }, { v: '2', dias: [] }, { dias: [] }, {}]) {
     assert.strictEqual(S.leer(x), null, JSON.stringify(x));
   }
-  const vacio = S.leer({ v: 1 });
+  const vacio = S.leer({ v: 2 });
   assert.deepStrictEqual([vacio.dias, vacio.desde, vacio.banco_inicial, vacio.muestra_min, vacio.generado_en], [[], null, 100, 300, null]);
-  assert.deepStrictEqual([vacio.tableros.simples.banco, vacio.tableros.simples.apuestas, vacio.tableros.simples.rendimiento, plano(vacio.tableros.sugeridas.por_tipo)], [100, 0, null, {}]);
+  assert.deepStrictEqual([vacio.tableros.simples.banco, vacio.tableros.simples.apuestas, vacio.tableros.simples.rendimiento, plano(vacio.tableros.sonadora.por_tipo)], [100, 0, null, {}]);
   assert.deepStrictEqual(S.muestra(vacio, 'simples'), { n: 0, min: 300, alcanza: false });
 });
 
 test('leer: un archivo roto o malicioso no rompe nada: tipos revisados, lo ilegible se descarta', () => {
   const malo = {
-    v: 1, generado_en: '<img src=x onerror=alert(1)>', desde: '2026-13-45', banco_inicial: -5, muestra_min: 'muchas', ejemplo: 1,
+    v: 2, generado_en: '<img src=x onerror=alert(1)>', desde: '2026-13-45', banco_inicial: -5, muestra_min: 'muchas', ejemplo: 1,
     tableros: { simples: { apuestas: '12', ganadas: -3, perdidas: 1e99, banco: 'cien', rendimiento: NaN, acierto: 7, error: Infinity, cuota_media: 0.5, dias: 2, dias_positivos: 9,
-      por_stake: { '2': { n: 3, ganadas: 9, apostado: 'x', neto: 1 }, '<b>': { n: 1 }, sinN: { ganadas: 1 }, lista: [1] }, por_tipo: 'no' }, combinadas: [1, 2], sugeridas: null },
+      por_stake: { '2': { n: 3, ganadas: 9, apostado: 'x', neto: 1 }, '<b>': { n: 1 }, sinN: { ganadas: 1 }, lista: [1] }, por_tipo: 'no' }, dobles: [1, 2], sonadora: null },
     dias: [
       null, 7, 'x', [], { fecha: '2026-02-30', simples: { apuestas: [simple()] } }, { fecha: 20261229 }, { fecha: '2026-12-20' }, { fecha: '2026-12-21', simples: 'no' },
       dia('2026-12-28', [simple({ j: '<script>alert(1)</script>\u0000\n  Juan', eq: '<b>', partido: '<i>x</i>'.repeat(20), gid: '../../x', id: '0x10', p: 5, res: 'robada', valor: 'dos', neto: {}, vencida: 'sí' }),
         simple({ m: 'PTS<' }), simple({ L: '1.5' }), simple({ lado: 'ambos' }), simple({ cu: 1 }), simple({ cu: Infinity }), simple({ stake: 0 }), simple({ stake: 99 }), simple({ stake: '2' }), null, 'x', [simple()]],
-        { estado: '<x>', combinadas: { apuestas: [{ id: 'doble', stake: 2, cuota: 2.1, legs: [simple(), null, simple({ m: 9 })] }, { id: 'DOBLE!', stake: 2, cuota: 2, legs: [simple()] }, { id: 'triple', stake: 1, cuota: 3, legs: [] },
-          { id: 'cinco', stake: 1, cuota: 'x', legs: [simple()] }, { id: 'rara', nombre: '<u>Rara</u>', stake: 0.5, cuota: 4, res: 'ganada', pago: -1, neto: 1e9, legs: [simple()] }] }, sugeridas: 5 }),
+        { estado: '<x>', dobles: { apuestas: [{ id: 'doble', stake: 2, cuota: 2.1, legs: [simple(), null, simple({ m: 9 })] }, { id: 'DOBLE!', stake: 2, cuota: 2, legs: [simple()] }, { id: 'triple', stake: 1, cuota: 3, legs: [] },
+          { id: 'cinco', stake: 1, cuota: 'x', legs: [simple()] }, { id: 'rara', nombre: '<u>Rara</u>', stake: 0.5, cuota: 4, res: 'ganada', pago: -1, neto: 1e9, legs: [simple()] }] }, sonadora: 5 }),
       dia('2026-12-28', [simple({ j: 'Repetido' })]),
       dia('2026-12-27', [simple({ res: 'ganada', valor: 1, neto: 0.84 })], { estado: 'cerrado' }),
     ],
@@ -76,15 +76,15 @@ test('leer: un archivo roto o malicioso no rompe nada: tipos revisados, lo ilegi
   assert.strictEqual(a.j, '<script>alert(1)</script> Juan', 'el nombre queda como texto de una línea (la pantalla lo escapa)');
   assert.deepStrictEqual([a.eq, a.gid, a.id, a.p, a.res, a.valor, a.neto, a.vencida], ['', null, null, null, null, null, null, false]);
   assert.ok(a.partido.length <= 24);
-  assert.deepStrictEqual(hoy.combinadas.apuestas.map((c) => [c.id, c.nombre, c.legs.length, c.pago, c.neto]), [['doble', 'Doble', 1, null, null], ['rara', '<u>Rara</u>', 1, null, null]]);
-  assert.deepStrictEqual(hoy.sugeridas.apuestas, []);
+  assert.deepStrictEqual(hoy.dobles.apuestas.map((c) => [c.id, c.nombre, c.legs.length, c.pago, c.neto]), [['doble', 'Doble', 1, null, null], ['rara', '<u>Rara</u>', 1, null, null]]);
+  assert.deepStrictEqual(hoy.sonadora.apuestas, []);
   // el bloque «tableros» no se entiende (cuentas en texto, negativas, infinitas) y los días traen apuestas: el resumen sale de los días
   const t = d.tableros.simples;
   assert.deepStrictEqual([t.apuestas, t.ganadas, t.perdidas, t.pendientes, t.apostado, t.neto, t.banco, t.rendimiento, t.acierto, t.error, t.cuota_media, t.dias, t.dias_positivos],
     [1, 1, 0, 1, 2, 0.84, 100.84, 0.42, 1, null, 1.42, 1, 1]);
   assert.deepStrictEqual(plano(t.por_stake), { 2: { n: 1, ganadas: 1, apostado: 2, neto: 0.84 } });
   assert.deepStrictEqual(plano(t.por_tipo), { menos: { n: 1, ganadas: 1, apostado: 2, neto: 0.84 } });
-  assert.deepStrictEqual([d.tableros.combinadas.banco, d.tableros.combinadas.ganadas, d.tableros.sugeridas.apuestas, d.tableros.sugeridas.banco], [101.5, 1, 0, 100]);
+  assert.deepStrictEqual([d.tableros.dobles.banco, d.tableros.dobles.ganadas, d.tableros.sonadora.apuestas, d.tableros.sonadora.banco], [101.5, 1, 0, 100]);
   // nada de lo que sale tiene un tipo inesperado: se puede volver a escribir como JSON y leer de nuevo
   assert.deepStrictEqual(JSON.parse(JSON.stringify(S.leer(JSON.parse(JSON.stringify(d))))), JSON.parse(JSON.stringify(d)));
   // topes de cordura: ni mil días ni cien apuestas por día
@@ -108,7 +108,7 @@ test('leer: los días se ordenan ANTES de cortar a 400: de un archivo del más n
 });
 
 test('leer: claves «__proto__», «constructor» y «prototype» no entran ni como tipo de un desglose ni como combinada, y los desgloses no tienen prototipo', () => {
-  const p = S.leer(JSON.parse('{"v":1,"__proto__":{"dias":[1]},"tableros":{"simples":{"apuestas":4,"por_stake":{"__proto__":{"n":3},"2":{"n":1,"ganadas":1,"apostado":2,"neto":1}},' +
+  const p = S.leer(JSON.parse('{"v":2,"__proto__":{"dias":[1]},"tableros":{"simples":{"apuestas":4,"por_stake":{"__proto__":{"n":3},"2":{"n":1,"ganadas":1,"apostado":2,"neto":1}},' +
     '"por_tipo":{"__proto__":{"n":1},"constructor":{"n":2,"ganadas":1},"prototype":{"n":1},"mas":{"n":1,"ganadas":1,"apostado":1,"neto":0.5},"tostring":{"n":1}}}},"dias":[]}'));
   const s = p.tableros.simples;
   for (const k of ['por_tipo', 'por_stake']) {
@@ -123,7 +123,7 @@ test('leer: claves «__proto__», «constructor» y «prototype» no entran ni c
   // desglose() con un objeto que no pasó por leer(): tampoco muestra «function Object() { [native code] }» ni «[object Object]»
   const sucio = { por_tipo: JSON.parse('{"constructor":{"n":2,"ganadas":1,"apostado":2,"neto":1},"__proto__":{"n":1,"ganadas":1,"apostado":1,"neto":1},"toString":{"n":1,"ganadas":0,"apostado":1,"neto":-1},"doble":{"n":1,"ganadas":1,"apostado":2,"neto":2}}') };
   const filas = S.desglose(sucio, 'por_tipo');
-  assert.deepStrictEqual(filas.map((f) => f.nombre), ['Doble', 'toString']);
+  assert.deepStrictEqual(filas.map((f) => f.nombre).sort(), ['Doble', 'toString']);
   filas.forEach((f) => assert.strictEqual(typeof f.nombre, 'string'));
   assert.deepStrictEqual(S.desglose(sucio, 'constructor'), []);
   assert.deepStrictEqual(S.desglose(sucio, '__proto__'), []);
@@ -132,12 +132,12 @@ test('leer: claves «__proto__», «constructor» y «prototype» no entran ni c
   for (const k of ['constructor', '__proto__', 'prototype', 'toString', 'valueOf', 'hasOwnProperty', '', 'otra', null, undefined, 1, {}, ['doble']]) assert.strictEqual(S.nombreTipo(k), null, String(k));
   // una combinada con esos nombres de id se descarta; las demás conservan un nombre de texto
   const patas = [simple(), simple({ id: 8, j: 'Otro' })];
-  const c = S.leer(doc([dia('2026-12-30', [simple()], { combinadas: { apuestas: [{ id: '__proto__', stake: 1, cuota: 2, legs: patas }, { id: 'constructor', stake: 1, cuota: 2, res: 'ganada', neto: 1, legs: patas },
+  const c = S.leer(doc([dia('2026-12-30', [simple()], { dobles: { apuestas: [{ id: '__proto__', stake: 1, cuota: 2, legs: patas }, { id: 'constructor', stake: 1, cuota: 2, res: 'ganada', neto: 1, legs: patas },
     { id: 'prototype', stake: 1, cuota: 2, legs: patas }, { id: 'tostring', stake: 1, cuota: 2, res: 'ganada', neto: 1, legs: patas }, { id: 'triple', stake: 1, cuota: 2, legs: patas }] } })]));
-  assert.deepStrictEqual(c.dias[0].combinadas.apuestas.map((x) => [x.id, x.nombre]), [['tostring', 'tostring'], ['triple', 'Triple']]);
+  assert.deepStrictEqual(c.dias[0].dobles.apuestas.map((x) => [x.id, x.nombre]), [['tostring', 'tostring'], ['triple', 'triple']]);
   // …y el resumen sacado de los días tampoco las cuenta ni cambia el prototipo de sus tablas
-  const r = c.tableros.combinadas;
-  assert.deepStrictEqual([r.apuestas, r.ganadas, r.pendientes, Object.getPrototypeOf(r.por_tipo), Object.keys(r.por_tipo)], [1, 1, 1, null, ['tostring']]);
+  const r = c.tableros.dobles;
+  assert.deepStrictEqual([r.apuestas, r.ganadas, r.pendientes, Object.getPrototypeOf(r.por_tipo), Object.keys(r.por_tipo)], [1, 1, 1, null, ['con_menos']]);
 });
 
 test('leer: valores absurdos se descartan (la pantalla muestra «—»): ni «+999.900,0%» ni un banco de millones', () => {
@@ -166,10 +166,10 @@ test('leer: valores absurdos se descartan (la pantalla muestra «—»): ni «+9
   assert.strictEqual(S.fPctS(tab({ rendimiento: 9999 }).rendimiento), '—');
   // en un día: neto, apostado y banco con los mismos topes; cuota y pago de una combinada, hasta 1000 (como scripts/seguimiento.py)
   const d = S.leer(doc([dia('2026-12-30', [simple({ res: 'ganada', valor: 1, neto: 1e9 })], { simples: { apuestas: [simple({ res: 'ganada', valor: 1, neto: 1e9 })], apostado: 1e12, neto: -1e12, banco: 1e12 },
-    combinadas: { apuestas: [{ id: 'doble', stake: 2, cuota: 1001, legs: [simple(), simple({ id: 8 })] }, { id: 'triple', stake: 1, cuota: 1000, res: 'ganada', pago: 5000, neto: 1e9, legs: [simple(), simple({ id: 8 })] }] } })]));
+    dobles: { apuestas: [{ id: 'doble', stake: 2, cuota: 1001, legs: [simple(), simple({ id: 8 })] }, { id: 'triple', stake: 1, cuota: 1000, res: 'ganada', pago: 5000, neto: 1e9, legs: [simple(), simple({ id: 8 })] }] } })]));
   const x = d.dias[0];
   assert.deepStrictEqual([x.simples.apuestas[0].neto, x.simples.banco, x.simples.neto, x.simples.apostado], [null, null, 0.84, 2], 'lo que no vale se saca de las apuestas');
-  assert.deepStrictEqual(x.combinadas.apuestas.map((c) => [c.id, c.cuota, c.pago, c.neto]), [['triple', 1000, null, null]]);
+  assert.deepStrictEqual(x.dobles.apuestas.map((c) => [c.id, c.cuota, c.pago, c.neto]), [['triple', 1000, null, null]]);
   const py = fs.readFileSync(path.join(__dirname, '../scripts/seguimiento.py'), 'utf8');
   assert.ok(new RegExp('^CUOTA_MAX = ' + S.TOPE.cuota + '(\\.0)?\\b', 'm').test(py), 'CUOTA_MAX de scripts/seguimiento.py');
   assert.ok(new RegExp('^STAKE_MAX = ' + S.TOPE.stake + '(\\.0)?\\b', 'm').test(py), 'STAKE_MAX de scripts/seguimiento.py');
@@ -177,7 +177,7 @@ test('leer: valores absurdos se descartan (la pantalla muestra «—»): ni «+9
 
 test('leer: días con resultados y sin el bloque «tableros» → el resumen sale de los días (nunca «banco 100, sin movimientos» arriba de un día con neto)', () => {
   const entero = S.leer(clon());
-  for (const quitar of [(x) => { delete x.tableros; }, (x) => { x.tableros = {}; }, (x) => { x.tableros = { simples: {}, combinadas: null, sugeridas: [] }; }, (x) => { x.tableros = 'no'; }]) {
+  for (const quitar of [(x) => { delete x.tableros; }, (x) => { x.tableros = {}; }, (x) => { x.tableros = { simples: {}, dobles: null, sonadora: [] }; }, (x) => { x.tableros = 'no'; }]) {
     const crudo = clon(); quitar(crudo);
     const d = S.leer(crudo);
     for (const t of S.TABLEROS) {
@@ -213,9 +213,9 @@ test('leer: una apuesta anulada porque el resultado nunca llegó queda marcada (
   const d = S.leer(doc([dia('2026-12-20', [simple({ res: 'anulada', vencida: 1, neto: 0 }), simple({ id: 8, res: 'anulada', neto: 0 })], { estado: 'cerrado' })]));
   assert.deepStrictEqual(d.dias[0].simples.apuestas.map((a) => a.vencida), [true, false]);
   // también en una pata de una combinada
-  const c = S.leer(doc([dia('2026-12-20', [simple()], { combinadas: { apuestas: [{ id: 'doble', stake: 2, cuota: 2, res: 'ganada', pago: 1.42, neto: 0.84,
+  const c = S.leer(doc([dia('2026-12-20', [simple()], { dobles: { apuestas: [{ id: 'doble', stake: 2, cuota: 2, res: 'ganada', pago: 1.42, neto: 0.84,
     legs: [simple({ res: 'anulada', vencida: 1 }), simple({ id: 8, res: 'ganada', valor: 1 }), simple({ id: 9, res: 'anulada' })] }] } })]));
-  assert.deepStrictEqual(c.dias[0].combinadas.apuestas[0].legs.map((l) => [l.res, l.vencida]), [['anulada', true], ['ganada', false], ['anulada', false]]);
+  assert.deepStrictEqual(c.dias[0].dobles.apuestas[0].legs.map((l) => [l.res, l.vencida]), [['anulada', true], ['ganada', false], ['anulada', false]]);
   // los días de espera vienen en el archivo; si no, los 7 de scripts/seguimiento.py
   assert.deepStrictEqual([undefined, 7, 5, 0, -1, 61, '7', 3.9].map((v) => S.leer(doc([], { dias_espera: v })).dias_espera), [7, 7, 5, 7, 7, 7, 7, 3]);
   const py = fs.readFileSync(path.join(__dirname, '../scripts/seguimiento.py'), 'utf8');
@@ -223,8 +223,8 @@ test('leer: una apuesta anulada porque el resultado nunca llegó queda marcada (
 });
 
 test('leerTableroElegido: lo guardado en el navegador, o «simples» si no vale', () => {
-  assert.deepStrictEqual(['simples', 'combinadas', 'sugeridas'].map(S.leerTableroElegido), ['simples', 'combinadas', 'sugeridas']);
-  for (const x of [null, undefined, '', 'Simples', 'constructor', '__proto__', 1, {}, [], ['sugeridas']]) assert.strictEqual(S.leerTableroElegido(x), 'simples', JSON.stringify(x));
+  assert.deepStrictEqual(['simples', 'dobles', 'sonadora'].map(S.leerTableroElegido), ['simples', 'dobles', 'sonadora']);
+  for (const x of [null, undefined, '', 'Simples', 'constructor', '__proto__', 1, {}, [], ['sonadora']]) assert.strictEqual(S.leerTableroElegido(x), 'simples', JSON.stringify(x));
 });
 
 test('formatos: unidades y porcentajes con coma decimal y signo de verdad', () => {
@@ -235,7 +235,7 @@ test('formatos: unidades y porcentajes con coma decimal y signo de verdad', () =
   assert.deepStrictEqual([-0.026, 0.194, 0, -0.0004, -1].map(S.fPctS), ['−2,6%', '+19,4%', '0,0%', '0,0%', '−100,0%']);
   // el intervalo de la reconstrucción se muestra con un decimal, sin redondearlo a favor («−6,5%», no «−6%»)
   assert.deepStrictEqual([-0.065, 0.177].map(S.fPctS), ['−6,5%', '+17,7%']);
-  assert.match(S.fPctS(S.RECONSTRUIDO.roi_ic[0]), /^[−+]?\d+,\d%$/); assert.match(S.fPct(S.RECONSTRUIDO.equilibrio), /^\d+,\d%$/);
+  for (const t of S.TABLEROS) { assert.match(S.fPctS(S.RECONSTRUIDO[t].roi_ic[0]), /^[−+]?\d+,\d%$/); assert.match(S.fPct(S.RECONSTRUIDO[t].equilibrio), /^\d+,\d%$/); }
   for (const f of [S.fU, S.fUS, S.fPct, S.fPctS]) for (const x of [null, undefined, NaN, Infinity, '3', {}]) assert.strictEqual(f(x), '—');
 });
 
@@ -257,7 +257,7 @@ test('fechas: «Lunes 28/12», «Lun 28/12», «29/12/2026»; una fecha que no e
 test('muestra: cuenta ganadas + perdidas (ni anuladas ni pendientes) contra el mínimo del archivo', () => {
   const d = S.leer(clon());
   assert.deepStrictEqual(S.muestra(d, 'simples'), { n: 24, min: 300, alcanza: false });
-  assert.deepStrictEqual(S.muestra(d, 'combinadas'), { n: 14, min: 300, alcanza: false });
+  assert.deepStrictEqual(S.muestra(d, 'dobles'), { n: 15, min: 300, alcanza: false });
   assert.deepStrictEqual(S.muestra(S.leer(Object.assign(clon(), { muestra_min: 24 })), 'simples'), { n: 24, min: 24, alcanza: true });
   assert.deepStrictEqual(S.muestra(S.leer(Object.assign(clon(), { muestra_min: 25 })), 'simples'), { n: 24, min: 25, alcanza: false });
   assert.deepStrictEqual(S.muestra(d, 'otra'), { n: 0, min: 300, alcanza: false });
@@ -273,7 +273,7 @@ test('serie: el banco día por día desde el inicial; un día sin resultados en 
   assert.strictEqual(s[s.length - 1].banco, d.tableros.simples.banco, 'el último punto es el banco del resumen');
   let b = 100;
   s.slice(1).forEach((p) => { b = Math.round((b + p.neto) * 100) / 100; assert.strictEqual(p.banco, b, p.fecha); });
-  for (const t of ['combinadas', 'sugeridas']) assert.strictEqual(S.serie(d, t)[5].banco, d.tableros[t].banco);
+  for (const t of ['dobles', 'sonadora']) assert.strictEqual(S.serie(d, t)[5].banco, d.tableros[t].banco);
   assert.deepStrictEqual(S.serie(d, 'otra'), []);
   assert.deepStrictEqual(S.serie(null, 'simples'), []);
   // sin el banco del día en el archivo se acumula el neto
@@ -325,16 +325,17 @@ test('desglose: filas por stake (de menor a mayor) y por tipo (en el orden de la
   assert.strictEqual(Math.round(st.reduce((a, f) => a + f.apostado, 0) * 100) / 100, d.tableros.simples.apostado);
   st.forEach((f) => { assert.strictEqual(f.acierto, f.ganadas / f.n); assert.strictEqual(f.rendimiento, f.neto / f.apostado); });
   assert.deepStrictEqual(S.desglose(d.tableros.simples, 'por_tipo').map((f) => [f.k, f.nombre]), [['mas', 'Más de'], ['menos', 'Menos de']]);
-  assert.deepStrictEqual(S.desglose(d.tableros.combinadas, 'por_tipo').map((f) => f.nombre), ['Doble', 'Triple', 'Las cinco']);
-  assert.deepStrictEqual(S.desglose(d.tableros.combinadas, 'por_stake').map((f) => f.nombre), ['0,5' + NBSP + 'u', '1' + NBSP + 'u', '2' + NBSP + 'u']);
-  assert.deepStrictEqual(S.desglose(d.tableros.sugeridas, 'por_tipo').map((f) => f.nombre), ['Intermedia', 'Soñadora']);
-  assert.deepStrictEqual(S.desglose(S.leer({ v: 1 }).tableros.simples, 'por_stake'), []);
+  assert.deepStrictEqual(S.desglose(d.tableros.dobles, 'por_tipo').map((f) => f.nombre), ['Con un «menos de»']);
+  assert.deepStrictEqual(S.desglose(d.tableros.dobles, 'por_stake').map((f) => f.nombre), ['2' + NBSP + 'u']);
+  assert.deepStrictEqual(S.desglose(d.tableros.sonadora, 'por_tipo').map((f) => f.nombre), ['Solo «más de»']);
+  assert.deepStrictEqual(S.desglose({ por_tipo: { con_menos: { n: 1 }, solo_mas: { n: 1 } } }, 'por_tipo').map((f) => f.k), ['solo_mas', 'con_menos'], 'en el orden de la pantalla');
+  assert.deepStrictEqual(S.desglose(S.leer({ v: 2 }).tableros.simples, 'por_stake'), []);
   assert.deepStrictEqual(S.desglose(null, 'por_stake'), []);
   assert.deepStrictEqual(S.desglose(d.tableros.simples, 'otra'), []);
   // un tipo que la pantalla no conoce va al final con su clave; sin apostado no hay rendimiento
-  const raro = S.leer(doc([], { tableros: { combinadas: { por_tipo: { zeta: { n: 2, ganadas: 1, apostado: 0, neto: 0 }, doble: { n: 1, ganadas: 1, apostado: 2, neto: 2 } }, por_stake: { x: { n: 1 }, '-1': { n: 1 }, 2: { n: 1, ganadas: 1, apostado: 2, neto: 2 } } } } }));
-  assert.deepStrictEqual(S.desglose(raro.tableros.combinadas, 'por_tipo').map((f) => [f.nombre, f.rendimiento]), [['Doble', 1], ['zeta', null]]);
-  assert.deepStrictEqual(S.desglose(raro.tableros.combinadas, 'por_stake').map((f) => f.k), ['2']);
+  const raro = S.leer(doc([], { tableros: { dobles: { por_tipo: { zeta: { n: 2, ganadas: 1, apostado: 0, neto: 0 }, doble: { n: 1, ganadas: 1, apostado: 2, neto: 2 } }, por_stake: { x: { n: 1 }, '-1': { n: 1 }, 2: { n: 1, ganadas: 1, apostado: 2, neto: 2 } } } } }));
+  assert.deepStrictEqual(S.desglose(raro.tableros.dobles, 'por_tipo').map((f) => [f.nombre, f.rendimiento]), [['Doble', 1], ['zeta', null]]);
+  assert.deepStrictEqual(S.desglose(raro.tableros.dobles, 'por_stake').map((f) => f.k), ['2']);
 });
 
 test('diaDe y deHoy: las fijas del archivo si el día ya está; si no, las provisorias con la regla del día', () => {
@@ -343,7 +344,7 @@ test('diaDe y deHoy: las fijas del archivo si el día ya está; si no, las provi
   for (const x of ['2026-12-24', '', null, undefined, 20261228]) assert.strictEqual(S.diaDe(d, x), null);
   assert.strictEqual(S.diaDe(null, '2026-12-28'), null);
   let n = 0;
-  const grupo = (j, gid, p, x) => Object.assign({ id: ++n, j, eq: 'AAA', gid, m: 'stl', mn: 'Robos', per: null, est: null, pasos: [], menos: { L: 1.5, cu: 1.42, p } }, x || {});
+  const grupo = (j, gid, p, x) => Object.assign({ id: ++n, j, eq: 'AAA', gid, m: 'stl', mn: 'Robos', per: null, est: null, pasos: [{ L: 1.5, cu: 1.52, p, pi: p }] }, x || {});
   const gs = [grupo('Uno', 'g1', 0.72), grupo('Dos', 'g2', 0.71), grupo('Tres', 'g3', 0.70), grupo('Cuatro', 'g4', 0.69), grupo('Cinco', 'g5', 0.68), grupo('Seis', 'g6', 0.67)];
   // el día está en el archivo: son esas (con su resultado), sin mirar los datos de hoy
   const fijas = S.deHoy(d, '2026-12-28', gs);
@@ -351,12 +352,12 @@ test('diaDe y deHoy: las fijas del archivo si el día ya está; si no, las provi
   assert.deepStrictEqual(fijas.filas.map((x) => [x.j, x.res, x.stake]), FIX.dias[4].simples.apuestas.map((x) => [x.j, x.res, x.stake]));
   assert.deepStrictEqual(S.deHoy(d, '2026-12-29', gs).filas.map((x) => x.res), [null, null, null, null, null]);
   // el día no está (o no hay archivo): provisorias, con el mismo formato de fila
-  for (const dd of [d, null, S.leer({ v: 1 })]) {
+  for (const dd of [d, null, S.leer({ v: 2 })]) {
     const prov = S.deHoy(dd, '2026-12-30', gs);
     assert.strictEqual(prov.fijas, false);
     assert.deepStrictEqual(prov.filas.map((x) => x.j), ['Uno', 'Dos', 'Tres', 'Cuatro', 'Cinco']);
-    assert.deepStrictEqual(prov.filas[0], { id: gs[0].id, j: 'Uno', eq: 'AAA', gid: 'g1', partido: '', m: 'stl', L: 1.5, lado: 'menos', cu: 1.42, p: 0.72, stake: 3, res: null, valor: null, neto: null });
-    assert.deepStrictEqual(prov.filas.map((x) => x.stake), gs.slice(0, 5).map((g) => S.stakeSimple(g.menos.p, g.menos.cu)));
+    assert.deepStrictEqual(prov.filas[0], { id: gs[0].id, j: 'Uno', eq: 'AAA', gid: 'g1', partido: '', m: 'stl', L: 1.5, lado: 'mas', cu: 1.52, p: 0.72, stake: 3, res: null, valor: null, neto: null });
+    assert.deepStrictEqual(prov.filas.map((x) => x.stake), gs.slice(0, 5).map((g) => S.stakeSimple(g.pasos[0].p, g.pasos[0].cu)));
   }
   // las mismas que elige la regla (las que quedarían fijas en la foto del historial)
   assert.deepStrictEqual(S.deHoy(null, '2026-12-30', gs).filas.map((x) => [x.id, x.lado, x.L, x.stake]), S.simples(gs).map((x) => [x.g.id, x.lado, x.L, x.stake]));
@@ -365,7 +366,7 @@ test('diaDe y deHoy: las fijas del archivo si el día ya está; si no, las provi
   assert.deepStrictEqual(sin.filas.map((x) => x.j), ['Dos', 'Cuatro', 'Cinco', 'Seis']);
   assert.strictEqual(S.deHoy(d, '2026-12-28', gs, { excluir: () => true }).filas.length, 5);
   // un día del archivo sin simples legibles no cuenta como fijo
-  const roto = S.leer(doc([dia('2026-12-30', [], { combinadas: { apuestas: [{ id: 'doble', stake: 2, cuota: 2, legs: [simple()] }] } })]));
+  const roto = S.leer(doc([dia('2026-12-30', [], { dobles: { apuestas: [{ id: 'doble', stake: 2, cuota: 2, legs: [simple()] }] } })]));
   assert.strictEqual(S.deHoy(roto, '2026-12-30', gs).fijas, false);
   // sin candidatas no hay filas (la sección del inicio se esconde)
   assert.deepStrictEqual(S.deHoy(null, '2026-12-30', []), { fijas: false, filas: [] });
@@ -395,8 +396,17 @@ test('tituloHoy: «Las 5 de hoy» solo si los datos son de hoy; si no, el día d
   for (const x of [null, undefined, '', '28/12', 20261228]) assert.strictEqual(S.tituloHoy(x, '2026-12-29'), 'Las 5 de hoy', 'sin fecha legible no se inventa un día');
 });
 
+test('resumen sacado de los días: con todas perdidas no hay margen de error (daría «± 0,0%», como si fuera seguro)', () => {
+  const patas = [simple(), simple({ id: 8, j: 'Otro' })], una = (f) => dia(f, [], { estado: 'cerrado', sonadora: { apuestas: [{ id: 'sonadora', nombre: 'Soñadora', stake: 0.5, cuota: 5, res: 'perdida', neto: -0.5, legs: patas }] } });
+  const t = S.leer(doc([una('2026-12-30'), una('2026-12-31')])).tableros.sonadora;
+  assert.deepStrictEqual([t.perdidas, t.rendimiento, t.error], [2, -1, null]);
+});
+
 test('nombres de la pantalla: tres tableros y sus tipos, todos con rótulo', () => {
   assert.deepStrictEqual(Object.keys(S.NOMBRE_TABLERO), S.TABLEROS);
-  for (const c of S.COMBINADAS) assert.strictEqual(S.NOMBRE_TIPO[c.id], c.nombre);
-  for (const k of Object.keys(S.STAKE_SUGERIDAS).concat(S.LADOS)) assert.ok(S.NOMBRE_TIPO[k], k);
+  assert.deepStrictEqual(S.TABLEROS.map((t) => S.NOMBRE_TABLERO[t]), ['Simples', 'Dobles', 'Soñadora']);
+  for (const t of S.TABLEROS) for (const d of FIX.dias) for (const a of d[t].apuestas) assert.ok(S.NOMBRE_TIPO[S.tipoDe(a)], t);
+  assert.strictEqual(S.tipoDe({ lado: 'menos' }), 'menos');
+  assert.strictEqual(S.tipoDe({ legs: [{ lado: 'mas' }, { lado: 'mas' }] }), 'solo_mas');
+  assert.strictEqual(S.tipoDe({ legs: [{ lado: 'mas' }, { lado: 'menos' }] }), 'con_menos');
 });

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* Guarda en la foto del día (docs/data/historial/<fecha>.json) las combinadas sugeridas pre-partido, «las 10 que más vienen saliendo»
-   y las apuestas ficticias del seguimiento (las 5 simples del día con su stake, docs/seguimiento.js), para poder medir después cuántas
+   y las apuestas ficticias del seguimiento (simples, dobles y soñadora con su stake, docs/seguimiento.js), para poder medir después cuántas
    se ganaron (scripts/resultados.py y scripts/seguimiento.py).
 
    Usa el mismo optimizador que la página (docs/sugeridas.js), la misma probabilidad conjunta con correlación (docs/correlacion.js,
@@ -64,10 +64,10 @@ function fotoTop(hoy) {
 }
 const hayTop = (top) => Top.VENTANAS.some((v) => top[v.k].length > 0);
 
-/* hoy: contenido de hoy.json; sugeridas: las combinadas sugeridas que quedaron en la foto. Devuelve el bloque «seg» (las 5 simples del día
-   con su stake, las combinadas que se arman con ellas y el stake de cada sugerida; ver Seguimiento.foto) o null si no hay ninguna simple. */
-function fotoSeguimiento(hoy, sugeridas) {
-  return Seguimiento.foto(gruposSinEmpezar(hoy), sugeridas);
+/* hoy: contenido de hoy.json. Devuelve el bloque «seg» (las 5 simples, las 3 dobles y la soñadora del día con su stake; ver Seguimiento.foto)
+   o null si no hay ninguna simple. */
+function fotoSeguimiento(hoy) {
+  return Seguimiento.foto(gruposSinEmpezar(hoy));
 }
 
 /* Lo que hay que sumarle a la foto del día con los datos de hoy. No modifica nada: devuelve {foto (la misma, o una copia con lo nuevo),
@@ -112,7 +112,7 @@ function actualizarFoto(foto, hoy, donde) {
   if (tiene('seg') && !nadieEmpezo) {
     mensajes.push(`${hoy.fecha}: las apuestas del seguimiento ya estaban guardadas y hay partidos empezados; no se tocan.`);
   } else {
-    const seg = fotoSeguimiento(hoy, nueva.sugeridas);
+    const seg = fotoSeguimiento(hoy);
     if (!seg) {
       mensajes.push(`${hoy.fecha}: no hay apuestas para el seguimiento con partidos sin empezar; no se guardan.`);
     } else if (tiene('seg') && JSON.stringify(foto.seg) === JSON.stringify(seg)) {
@@ -120,8 +120,10 @@ function actualizarFoto(foto, hoy, donde) {
     } else {
       nueva.seg = seg; cambio = true;
       mensajes.push(`${hoy.fecha}: apuestas del seguimiento ${tiene('seg') ? 'actualizadas' : 'guardadas'} en ${donde} (${seg.simples.length} simples, ` +
-        `${seg.combinadas.length} combinadas armadas con ellas, ${seg.sugeridas.length} sugeridas).`);
-      seg.simples.forEach((x) => mensajes.push(`  ${x.stake} u · ${x.j} ${x.lado === 'menos' ? 'menos' : 'más'} de ${x.L} ${x.m} @ ${x.cu} (p ${x.p})`));
+        `${seg.dobles.length} dobles, ${seg.sonadora.length} soñadora).`);
+      const apuesta = (x) => `${x.j} ${x.lado === 'menos' ? 'menos' : 'más'} de ${x.L} ${x.m} @ ${x.cu} (p ${x.p})`;
+      seg.simples.forEach((x) => mensajes.push(`  ${x.stake} u · ${apuesta(x)}`));
+      seg.dobles.concat(seg.sonadora).forEach((c) => mensajes.push(`  ${c.stake} u · cuota ${c.cuota} (p ${c.p}): ${c.legs.map(apuesta).join(' + ')}`));
     }
   }
   return { foto: cambio ? nueva : foto, cambio, mensajes };

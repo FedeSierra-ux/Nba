@@ -1,53 +1,61 @@
 /* «Seguimiento»: las apuestas ficticias de cada día, para medir con plata de mentira si lo que muestra la página sirve.
-   Tres tableros, cada uno con su banco de 100 unidades:
-     · simples:     las 5 apuestas simples del día;
-     · combinadas:  una doble, una triple y una de cinco patas armadas con esas 5;
-     · sugeridas:   las combinadas de la pantalla Sugeridas, una por nivel (Segura, Intermedia y Soñadora).
+   Tres tableros, cada uno con su banco de 100 unidades y su cuenta aparte:
+     · simples:   5 apuestas simples por día, de cuota 1,50 o más;
+     · dobles:    3 combinadas de dos patas por día, de cuota cercana a 2 o más;
+     · sonadora:  1 combinada por día de cuota 5 o más («Soñadora»; no es la de 7 patas de la pantalla Sugeridas).
 
-   Este archivo elige las 5 simples y pone los stakes. Funciones puras, sin DOM: se usan en el navegador (window.Seguimiento) y en Node
+   Este archivo elige las apuestas y pone los stakes. Funciones puras, sin DOM: se usan en el navegador (window.Seguimiento) y en Node
    (module.exports) para las pruebas y para la foto del historial (scripts/foto_sugeridas.js), que deja las apuestas fijas antes de los
    partidos. El resultado de cada una lo calcula scripts/seguimiento.py (docs/data/seguimiento.json).
 
-   REGLA 1 (la 0.18.0) para las 5 simples:
-     1. Candidatas: de cada jugador-mercado de un partido que no empezó, todas las líneas «más de» de la escalera y el «menos de» de la
-        línea principal, con cuota de Betano de 1,40 o más. Quedan afuera los mercados de un cuarto, los que el box score no permite corregir
-        (tiros de dos, triples intentados) y los jugadores con cualquier estado de lesión que no sea «Probable».
-     2. Se ordenan por la probabilidad del modelo (de mayor a menor); a igual probabilidad, la que paga más.
-     3. Una sola apuesta por jugador y, mientras alcance, una sola por partido (si el día tiene menos de 5 partidos se permite una segunda
-        y después una tercera por partido).
-   Por qué así: con 19 días reconstruidos (7 al 28/12/2026, probabilidades recalculadas sin mirar el futuro; scripts/backtest.py, bloque
-   «Simples del día») ordenar por la probabilidad del modelo acertó 70 de 95 (73,7 %) a cuota media 1,44, cuando hacía falta 69,7 % para
-   no perder. Eligiendo solo «más» o solo «menos» dio lo mismo (71 de 95): no hay diferencia medible entre las tres. Ordenar por la
-   probabilidad de la casa acertó 62 % (hacía falta 71 %) y por valor esperado 58 % (hacía falta 57 %). Y «una por partido» acertó más
-   que dejar varias del mismo partido (71,5 % contra 64,5 % con 20 por día). No es una promesa: el intervalo del rendimiento va de
-   −6,5 % a +17,7 %, y esa cuenta solo usa apuestas que se pudieron corregir (en vivo, alrededor de 1 de cada 10 se anula).
+   REGLA 2 (la 0.19.0), orientada al «más de»:
+     1. Candidatas (las mismas para los tres tableros): de cada jugador-mercado de un partido que no empezó, todas las líneas «más de» de la
+        escalera con cuota de Betano de 1,40 o más (1,50 en las simples). El «menos de» de la línea principal entra SOLO si es muy claro (el modelo le da 72 % o
+        más) o muy beneficioso (valor esperado de +10 % o más, con 60 % de probabilidad o más). Quedan afuera los mercados de un cuarto,
+        los que el box score no permite corregir (tiros de dos, triples intentados) y los jugadores con cualquier estado de lesión que no
+        sea «Probable».
+     2. Simples: las 5 de cuota 1,50 o más con mayor probabilidad del modelo (si empatan, la que paga más); una por jugador y, mientras alcance, una por
+        partido (con menos de 5 partidos se permite una segunda y después una tercera). Como mucho un «menos» entre las 5.
+     3. Dobles: la pareja de partidos distintos con mayor probabilidad conjunta y cuota total de 1,95 o más; después la segunda y la tercera,
+        sin repetir jugadores entre las tres. Como mucho un «menos» en cada una.
+     4. Soñadora: la combinación de 3 a 6 patas (2 si no hay partidos para más), una por partido, con mayor probabilidad conjunta y cuota
+        total de 5 o más. Como mucho un «menos».
+   La misma línea puede estar en más de un tablero: se siguen por separado.
+   Lo que dio reconstruida con el historial está en RECONSTRUIDO (scripts/backtest.py, bloque «Seguimiento»). No es una promesa.
+
+   La regla 1 (0.18.0) elegía entre los dos lados por igual y terminaba apostando casi siempre al «menos» (86 de 95); no llegó a juntar registro.
 
    Stake de las simples (en unidades), según el valor esperado que les da el modelo (probabilidad × cuota − 1):
      3 u si es +1 % o más · 2 u si es −2 % o más · 1 u si es menos.
-   Stake de las combinadas, según cuántas patas tienen: doble 2 u, triple 1 u, cinco patas 0,5 u. Sugeridas: Segura 2 u, Intermedia 1 u,
-   Soñadora 0,5 u. Cuantas más patas, más se queda la casa y más raro es acertar: por eso baja. */
+   Cada doble, 2 u; la soñadora, 0,5 u: cuantas más patas, más se queda la casa y más raro es acertar. */
 (function (root) {
   'use strict';
 
-  var REGLA = 1;
-  var CUOTA_MIN = 1.40;
+  var REGLA = 2;
+  var CUOTA_MIN = 1.40;                                              // de cada pata de una combinada
+  var CUOTA_SIMPLES = 1.50;                                          // de cada simple
   var N = 5;
   var BANCO = 100;                                                   // unidades con las que arranca cada tablero
-  var TABLEROS = ['simples', 'combinadas', 'sugeridas'];
+  var TABLEROS = ['simples', 'dobles', 'sonadora'];
   var STAKE_VE = [{ desde: 0.01, stake: 3 }, { desde: -0.02, stake: 2 }];   // por valor esperado; si no llega a ninguno, 1 u
-  var COMBINADAS = [{ id: 'doble', nombre: 'Doble', n: 2, stake: 2 }, { id: 'triple', nombre: 'Triple', n: 3, stake: 1 },
-    { id: 'cinco', nombre: 'Las cinco', n: 5, stake: 0.5 }];
-  var STAKE_SUGERIDAS = { segura: 2, intermedia: 1, sonadora: 0.5 };
+  /* Cuándo un «menos de» entra en la lista: muy claro (p) o muy beneficioso (ve, con al menos pmin); max = cuántos puede haber entre las 5
+     simples y en cada combinada. */
+  var MENOS = { p: 0.72, ve: 0.10, pmin: 0.60, max: 1 };
+  var DOBLES = { n: 3, patas: 2, cuotaMin: 1.95, stake: 2 };
+  var SONADORA = { patasMin: 3, patasMax: 6, cuotaMin: 5, stake: 0.5 };
   var LADOS = ['mas', 'menos'];
   /* Mercados que después se pueden corregir con el box score (scripts/resultados.py: ESTADISTICAS y COMBOS; tests/test_seguimiento.py cuida
      que sigan iguales). Los tiros de dos y los triples intentados no vienen en el box score: una apuesta ahí quedaría pendiente para siempre. */
   var CALIFICABLES = ['pts', 'reb', 'ast', 'pra', 'pr', 'pa', 'ra', 'fg3m', 'stl', 'blk', 'tov', 'fgm', 'fga', 'fta', 'ftm', 'pf'];
-  /* Lo que dio la regla reconstruida con el historial (scripts/backtest.py, bloque «Simples del día»): se muestra como referencia mientras
-     el seguimiento de verdad junta apuestas. No es el registro: el registro empieza vacío el día DESDE (scripts/seguimiento.py). */
-  var DERIVADOS = ['fg2m'];   // no vienen en el box score pero se calculan con dos datos que sí (seguimiento.py: DERIVADOS)
-  var RECONSTRUIDO = { dias: 19, desde: '2026-12-07', hasta: '2026-12-28', n: 95, ganadas: 70, cuota_media: 1.435, equilibrio: 0.697, roi: 0.059, roi_ic: [-0.065, 0.177], menos: 86 };
+  /* Lo que dio la regla reconstruida con el historial (scripts/backtest.py, bloque «Seguimiento»): se muestra como referencia mientras el
+     seguimiento de verdad junta apuestas. No es el registro: el registro empieza vacío. menos = cuántas llevaron un «menos de». */
+  var RECONSTRUIDO = { dias: 19, desde: '2026-12-07', hasta: '2026-12-28',
+    simples: { n: 95, ganadas: 56, cuota_media: 1.521, equilibrio: 0.658, roi: -0.107, roi_ic: [-0.234, 0.02], menos: 3 },
+    dobles: { n: 57, ganadas: 30, cuota_media: 2.019, equilibrio: 0.495, roi: 0.06, roi_ic: [-0.186, 0.339], menos: 6 },
+    sonadora: { n: 19, ganadas: 0, cuota_media: 5.05, equilibrio: 0.198, roi: -1.0, roi_ic: [-1.0, -1.0], menos: 8 },
+    simples140: { n: 95, ganadas: 70, cuota_media: 1.416, equilibrio: 0.706, roi: 0.042, roi_ic: [-0.077, 0.161], menos: 4 } };   // las simples, si la cuota mínima fuera 1,40
   var MUESTRA_MIN = 300;                                             // apuestas cerradas hasta las cuales el rendimiento es puro ruido
-  var DESDE = '2026-12-29';                                          // primer día del seguimiento (el mismo DESDE de scripts/seguimiento.py): lo dice la pantalla mientras no hay archivo
+  var DESDE = '2026-12-29';                                          // primer día posible del seguimiento (el mismo DESDE de scripts/seguimiento.py): lo dice la pantalla mientras no hay archivo
 
   var esN = function (x) { return typeof x === 'number' && isFinite(x); };
   var txt = function (x) { return String(x == null ? '' : x); };
@@ -71,6 +79,9 @@
       cmpTxt(txt(a.g.id), txt(b.g.id));
   }
 
+  /* ¿Este «menos de» es muy claro o muy beneficioso? Los demás no se apuestan: la regla está orientada al «más de». */
+  function menosVale(p, cu) { var ve = valorEsperado(p, cu); return ve != null && (p >= MENOS.p - 1e-9 || (p >= MENOS.pmin - 1e-9 && ve >= MENOS.ve - 1e-9)); }
+
   var dudoso = function (g) { return !!g.est && g.est !== 'Probable'; };
 
   /* Todas las apuestas simples que se pueden hacer hoy según la regla (sin elegir todavía), ordenadas.
@@ -89,19 +100,20 @@
         });
       }
       var m = g.menos;
-      if (conMenos && m && typeof m === 'object' && sirve(m.cu, m.p, m.L)) out.push({ g: g, lado: 'menos', L: m.L, cu: m.cu, p: m.p, pi: null });
+      if (conMenos && m && typeof m === 'object' && sirve(m.cu, m.p, m.L) && menosVale(m.p, m.cu)) out.push({ g: g, lado: 'menos', L: m.L, cu: m.cu, p: m.p, pi: null });
     });
     return out.sort(comparar);
   }
 
-  /* Las simples del día: como mucho opciones.n (5). → [{g, lado, L, cu, p, pi, ve, stake}], en el orden en que se eligieron. */
+  /* Las simples del día: como mucho opciones.n (5), con cuota de opciones.cuotaMin (1,50) o más. → [{g, lado, L, cu, p, pi, ve, stake}], en el orden en que se eligieron. */
   function simples(grupos, opciones) {
     var op = opciones || {}, n = esN(op.n) && op.n >= 0 ? Math.floor(op.n) : N;
-    var cands = candidatas(grupos, op), out = [], jugadores = new Set(), porPartido = new Map();
+    var cands = candidatas(grupos, Object.assign({}, op, { cuotaMin: esN(op.cuotaMin) ? op.cuotaMin : CUOTA_SIMPLES })), out = [], jugadores = new Set(), porPartido = new Map(), menos = 0;
     for (var ronda = 1; ronda <= 3 && out.length < n; ronda++) {
       for (var i = 0; i < cands.length && out.length < n; i++) {
         var x = cands[i], jid = txt(x.g.id), gid = txt(x.g.gid);
-        if (jugadores.has(jid) || (porPartido.get(gid) || 0) >= ronda) continue;
+        if (jugadores.has(jid) || (porPartido.get(gid) || 0) >= ronda || (x.lado === 'menos' && menos >= MENOS.max)) continue;
+        if (x.lado === 'menos') menos++;
         jugadores.add(jid); porPartido.set(gid, (porPartido.get(gid) || 0) + 1);
         out.push({ g: x.g, lado: x.lado, L: x.L, cu: x.cu, p: x.p, pi: x.pi, ve: r4(valorEsperado(x.p, x.cu)), stake: stakeSimple(x.p, x.cu) });
       }
@@ -109,62 +121,81 @@
     return out;
   }
 
-  /* Las combinadas que se arman con las simples del día: las 2, las 3 y las 5 primeras. Una combinada solo se juega si todas sus patas son de
-     partidos distintos (así no hay correlación entre patas y la probabilidad es el producto).
-     → [{id, nombre, n, stake, cuota, p, legs: [las simples que la forman]}]. */
-  function combinadas(lista) {
-    var xs = Array.isArray(lista) ? lista : [], out = [];
-    COMBINADAS.forEach(function (c) {
-      if (xs.length < c.n) return;
-      var legs = xs.slice(0, c.n), gids = new Set(legs.map(function (x) { return txt(x.g ? x.g.gid : x.gid); }));
-      if (gids.size < c.n) return;
-      var cuota = 1, p = 1;
-      legs.forEach(function (x) { cuota *= x.cu; p *= x.p; });
-      out.push({ id: c.id, nombre: c.nombre, n: c.n, stake: c.stake, cuota: Math.round(cuota * 1e3) / 1e3, p: r4(p), legs: legs });
+  /* La combinada de mayor probabilidad conjunta con cuota total ≥ cuotaMin y entre nMin y nMax patas, una por partido (así no hay correlación
+     entre patas y la probabilidad es el producto) y con MENOS.max «menos de» como mucho. Exacta: se recorre partido por partido y, para cada
+     cantidad de patas y de «menos», solo se guardan las combinaciones que ninguna otra mejora a la vez en probabilidad y en cuota.
+     cands: lo que devuelve candidatas(). → [candidata, …] de mayor a menor probabilidad, o null si no se puede armar. */
+  function mejorCombinada(cands, nMin, nMax, cuotaMin) {
+    var T = Math.log(cuotaMin), porPartido = new Map(), estados = new Map([['0|0', { k: 0, u: 0, v: [{ lp: 0, lc: 0, legs: [] }] }]]);
+    cands.forEach(function (x) {                                       // ya vienen ordenadas: una línea solo sirve si paga más que todas las más probables de su lado
+      var gid = txt(x.g.gid), t = porPartido.get(gid);
+      if (!t) porPartido.set(gid, t = { mas: [], menos: [] });
+      var l = t[x.lado];
+      if (!l.length || x.cu > l[l.length - 1].cu) l.push(x);
     });
-    return out;
+    porPartido.forEach(function (t) {
+      var lineas = t.mas.concat(t.menos), nuevos = new Map();
+      estados.forEach(function (e, clave) { nuevos.set(clave, { k: e.k, u: e.u, v: e.v.slice() }); });
+      estados.forEach(function (e) {
+        if (e.k >= nMax) return;
+        lineas.forEach(function (x) {
+          var u = e.u + (x.lado === 'menos' ? 1 : 0), clave = (e.k + 1) + '|' + u, n = nuevos.get(clave), lp = Math.log(x.p), lc = Math.log(x.cu);
+          if (u > MENOS.max) return;
+          if (!n) nuevos.set(clave, n = { k: e.k + 1, u: u, v: [] });
+          e.v.forEach(function (c) { n.v.push({ lp: c.lp + lp, lc: Math.min(T, c.lc + lc), legs: c.legs.concat([x]) }); });   // pasada la cuota mínima, pagar más no cuenta
+        });
+      });
+      nuevos.forEach(function (n) {
+        n.v.sort(function (a, b) { return b.lp - a.lp || b.lc - a.lc; });
+        var tope = -1;
+        n.v = n.v.filter(function (c) { if (c.lc <= tope + 1e-12) return false; tope = c.lc; return true; });
+      });
+      estados = nuevos;
+    });
+    var mejor = null;
+    estados.forEach(function (e) {
+      if (e.k < nMin || e.k > nMax) return;
+      e.v.forEach(function (c) { if (c.lc >= T - 1e-9 && (!mejor || c.lp > mejor.lp + 1e-12)) mejor = c; });
+    });
+    return mejor ? mejor.legs.slice().sort(comparar) : null;
+  }
+  function combinada(legs, stake) {
+    var cuota = 1, p = 1;
+    legs.forEach(function (x) { cuota *= x.cu; p *= x.p; });
+    return { stake: stake, cuota: Math.round(cuota * 1e3) / 1e3, p: r4(p), legs: legs };
   }
 
-  /* Stake de una combinada de la pantalla Sugeridas por su id ('segura' | 'intermedia' | 'sonadora'); null si no es ninguna. */
-  function stakeSugerida(id) { return Object.prototype.hasOwnProperty.call(STAKE_SUGERIDAS, id) ? STAKE_SUGERIDAS[id] : null; }
+  /* Las dobles del día (hasta DOBLES.n), de la más a la menos probable y sin repetir jugadores entre ellas. → [{stake, cuota, p, legs}]. */
+  function dobles(grupos, opciones) {
+    var cands = candidatas(grupos, opciones), out = [];
+    while (out.length < DOBLES.n) {
+      var legs = mejorCombinada(cands, DOBLES.patas, DOBLES.patas, DOBLES.cuotaMin);
+      if (!legs) break;
+      out.push(combinada(legs, DOBLES.stake));
+      var usados = new Set(legs.map(function (x) { return txt(x.g.id); }));
+      cands = cands.filter(function (x) { return !usados.has(txt(x.g.id)); });
+    }
+    return out;
+  }
+  /* La soñadora del día, en una lista de 0 o 1 (así los tres tableros se leen igual). → [{stake, cuota, p, legs}]. */
+  function sonadora(grupos, opciones) {
+    var cands = candidatas(grupos, opciones);
+    var legs = mejorCombinada(cands, SONADORA.patasMin, SONADORA.patasMax, SONADORA.cuotaMin) || mejorCombinada(cands, 2, 2, SONADORA.cuotaMin);
+    return legs ? [combinada(legs, SONADORA.stake)] : [];
+  }
 
   /* El bloque «seg» que se guarda en la foto del día (historial/<fecha>.json): las apuestas tal como quedaron fijas antes de los partidos.
-     sugeridas: las de la foto ([{id, ...}]); solo se anota cuáles se siguen y con qué stake (las patas ya están en foto.sugeridas).
-     → {v, regla, simples: [{id, j, eq, gid, m, per: null, L, lado, cu, p, pi, stake}], combinadas: [{id, n, stake, cuota, p}], sugeridas: [{i, id, stake}]}
-     o null si hoy no hay ninguna simple. */
-  function foto(grupos, sugeridas, opciones) {
+     → {v, regla, simples: [{id, j, eq, gid, m, per: null, L, lado, cu, p, pi, stake}], dobles: [{stake, cuota, p, legs: [igual que una simple, sin stake]}],
+        sonadora: [igual que dobles]} o null si hoy no hay ninguna simple. */
+  function foto(grupos, opciones) {
     var xs = simples(grupos, opciones);
     if (!xs.length) return null;
-    return {
-      v: 1, regla: REGLA,
-      simples: xs.map(function (x) {
-        return { id: x.g.id, j: txt(x.g.j), eq: x.g.eq == null ? null : txt(x.g.eq), gid: txt(x.g.gid), m: txt(x.g.m), per: null, L: x.L, lado: x.lado, cu: x.cu, p: x.p,
-          pi: x.pi, stake: x.stake };
-      }),
-      combinadas: combinadas(xs).map(function (c) { return { id: c.id, n: c.n, stake: c.stake, cuota: c.cuota, p: c.p }; }),
-      sugeridas: sugeridasSeguidas(sugeridas)
+    var pata = function (x) {
+      return { id: x.g.id, j: txt(x.g.j), eq: x.g.eq == null ? null : txt(x.g.eq), gid: txt(x.g.gid), m: txt(x.g.m), per: null, L: x.L, lado: x.lado, cu: x.cu, p: x.p, pi: x.pi };
     };
-  }
-
-  /* De las combinadas sugeridas de la foto, las que se siguen: una por nivel (la primera variante de cada uno, que es la de menos patas).
-     → [{i (posición en la lista de la foto), id, stake}]. Un nivel que hoy no se pudo armar no aparece. */
-  function sugeridasSeguidas(sugeridas) {
-    var vistos = new Set(), out = [];
-    (Array.isArray(sugeridas) ? sugeridas : []).forEach(function (c, i) {
-      var stake = c && typeof c === 'object' ? stakeSugerida(c.id) : null;
-      if (stake == null || vistos.has(c.id) || !sePuedeCorregir(c)) return;
-      vistos.add(c.id); out.push({ i: i, id: c.id, stake: stake });
-    });
-    return out;
-  }
-
-  /* Una combinada solo se sigue si todas sus patas se pueden corregir con el box score: si no, podría perder (por otra pata) pero nunca
-     ganar, y el tablero quedaría torcido en contra. Los dobles convertidos (fg2m) sí se corrigen: tiros de campo − triples (seguimiento.py). */
-  function sePuedeCorregir(c) {
-    var legs = c && Array.isArray(c.legs) ? c.legs : [];
-    return legs.length >= 2 && legs.every(function (x) {
-      return x && typeof x === 'object' && x.per == null && (CALIFICABLES.indexOf(x.m) >= 0 || DERIVADOS.indexOf(x.m) >= 0);
-    });
+    var fijar = function (c) { return { stake: c.stake, cuota: c.cuota, p: c.p, legs: c.legs.map(pata) }; };
+    return { v: 2, regla: REGLA, simples: xs.map(function (x) { return Object.assign(pata(x), { stake: x.stake }); }),
+      dobles: dobles(grupos, opciones).map(fijar), sonadora: sonadora(grupos, opciones).map(fijar) };
   }
 
   // ===================================================================== lectura y presentación de docs/data/seguimiento.json
@@ -173,10 +204,12 @@
      no rompe la página (la vista, además, escapa todos los textos). */
   var RESULTADOS = ['ganada', 'perdida', 'anulada'];
   var ESTADOS_DIA = ['pendiente', 'parcial', 'cerrado'];
-  var NOMBRE_TABLERO = { simples: 'Las 5 del día', combinadas: 'Combinadas con las 5', sugeridas: 'Sugeridas de la página' };
-  var NOMBRE_TIPO = { mas: 'Más de', menos: 'Menos de', doble: 'Doble', triple: 'Triple', cinco: 'Las cinco', segura: 'Segura', intermedia: 'Intermedia', sonadora: 'Soñadora' };
-  var ORDEN_TIPO = ['mas', 'menos', 'doble', 'triple', 'cinco', 'segura', 'intermedia', 'sonadora'];
-  /* Topes de cordura: la regla da 5 simples, 3 combinadas y stakes de 0,5 a 3; una temporada son unos 170 días. Lo que se pasa de acá no es un
+  var NOMBRE_TABLERO = { simples: 'Simples', dobles: 'Dobles', sonadora: 'Soñadora' };
+  /* Tipo de una simple: su lado. De una combinada: si lleva algún «menos de» o no (para medir si los pocos «menos» que entran suman o restan). */
+  var NOMBRE_TIPO = { mas: 'Más de', menos: 'Menos de', solo_mas: 'Solo «más de»', con_menos: 'Con un «menos de»', doble: 'Doble', sonadora: 'Soñadora' };
+  var ORDEN_TIPO = ['mas', 'menos', 'solo_mas', 'con_menos'];
+  var tipoDe = function (a) { return !a.legs ? a.lado : a.legs.some(function (l) { return l.lado === 'menos'; }) ? 'con_menos' : 'solo_mas'; };
+  /* Topes de cordura: la regla da 5 simples, 3 dobles, 1 soñadora y stakes de 0,5 a 3; una temporada son unos 170 días. Lo que se pasa de acá no es un
      seguimiento de verdad: el campo se descarta (la pantalla muestra «—») en vez de dibujar «+999.900,0%». */
   var TOPE = { dias: 400, crudos: 4000, apuestas: 12, patas: 12, claves: 12, nombre: 60, stake: 10, cuota: 1000, cuenta: 1e4, plata: 1e5, tasa: 100 };
   var DIAS_ESPERA = 7;                                                 // días tras los cuales una apuesta sin resultado se anula (igual que scripts/seguimiento.py)
@@ -192,7 +225,7 @@
   var cuenta = function (x) { return esN(x) && x >= 0 && x <= TOPE.cuenta ? Math.floor(x) : 0; };
   var plata = function (x) { return numEn(x, -TOPE.plata, TOPE.plata); };                 // unidades (puede ser negativa)
   var r2 = function (x) { return Math.round(x * 100) / 100; };
-  /* Nombre de un tipo de apuesta ('mas', 'doble', 'segura'…): solo las claves propias del diccionario (nunca «constructor» ni «__proto__»). */
+  /* Nombre de un tipo de apuesta ('mas', 'solo_mas'…): solo las claves propias del diccionario (nunca «constructor» ni «__proto__»). */
   var nombreTipo = function (k) { return typeof k === 'string' && tiene(NOMBRE_TIPO, k) ? NOMBRE_TIPO[k] : null; };
   /* Texto de una línea, sin caracteres de control y con tope de largo; '' si no es un texto. */
   var texto = function (x, max) { return typeof x === 'string' ? x.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : ''; };
@@ -299,13 +332,13 @@
         if (gano) c.ganadas++; else c.perdidas++;
         c.apostado += a.stake; c.neto += neto; c.cuotas += cuota; c.plano += gano ? pago - 1 : -1;
         netoDia += neto; apDia += a.stake;
-        anotar(porStake, String(a.stake), gano, a.stake, neto); anotar(porTipo, a.legs ? a.id : a.lado, gano, a.stake, neto);
+        anotar(porStake, String(a.stake), gano, a.stake, neto); anotar(porTipo, tipoDe(a), gano, a.stake, neto);
       });
       if (apDia > 0) { porDia.push([apDia, netoDia]); nDias++; if (netoDia > 0) positivos++; }
       banco += netoDia; pico = Math.max(pico, banco); bancoMin = Math.min(bancoMin, banco); caida = Math.max(caida, pico - banco);
     });
     var jugadas = c.ganadas + c.perdidas, rend = c.apostado ? c.neto / c.apostado : null, error = null, cm = jugadas ? c.cuotas / jugadas : null;
-    if (porDia.length >= 2 && c.apostado) {                                  // error estándar del rendimiento con los días como unidad
+    if (porDia.length >= 2 && c.apostado && c.ganadas && c.perdidas) {                                  // error estándar del rendimiento con los días como unidad
       var suma = 0; porDia.forEach(function (x) { suma += Math.pow(x[1] - rend * x[0], 2); });
       error = Math.sqrt(suma * porDia.length / (porDia.length - 1)) / c.apostado;
     }
@@ -315,13 +348,13 @@
       equilibrio: cm ? r4(1 / cm) : null, stake_medio: jugadas ? r2(c.apostado / jugadas) : null, banco: r2(banco), banco_min: r2(bancoMin), caida_max: r2(caida), dias: nDias, dias_positivos: positivos,
       rendimiento_plano: jugadas ? r4(c.plano / jugadas) : null, por_stake: limpiar(porStake), por_tipo: limpiar(porTipo) }, banco0);
   }
-  /* seguimiento.json (cualquier cosa) → el documento limpio, o null si no es un seguimiento v = 1.
-     → {v, generado_en, desde, banco_inicial, muestra_min, ejemplo, tableros: {simples, combinadas, sugeridas}, dias: [del más viejo al más nuevo]}.
+  /* seguimiento.json (cualquier cosa) → el documento limpio, o null si no es un seguimiento v = 2 (la v = 1 de la 0.18 tenía otros tableros).
+     → {v, generado_en, desde, banco_inicial, muestra_min, ejemplo, tableros: {simples, dobles, sonadora}, dias: [del más viejo al más nuevo]}.
      Un día sin fecha válida, repetido o sin ninguna apuesta legible se descarta; una apuesta a la que le falta algo, también. */
   function leer(x) {
     if (!esObj(x)) return null;
     if (LIMPIOS.has(x)) return x;                                           // ya pasó por acá
-    if (x.v !== 1) return null;
+    if (x.v !== 2) return null;
     var banco = esN(x.banco_inicial) && x.banco_inicial > 0 && x.banco_inicial <= TOPE.plata ? x.banco_inicial : BANCO;
     var vistos = new Set(), dias = [];
     arr(x.dias).slice(0, TOPE.crudos).forEach(function (d) {
@@ -337,7 +370,7 @@
       var hay = dias.some(function (d) { return d[k].apuestas.length > 0; });
       tableros[k] = leido && (leido.apuestas + leido.pendientes > 0 || !hay) ? leido : resumir(dias, k, banco);
     });
-    var doc = { v: 1, generado_en: typeof x.generado_en === 'string' && x.generado_en.length <= 40 && !isNaN(Date.parse(x.generado_en)) ? x.generado_en : null,
+    var doc = { v: 2, generado_en: typeof x.generado_en === 'string' && x.generado_en.length <= 40 && !isNaN(Date.parse(x.generado_en)) ? x.generado_en : null,
       desde: leerFecha(x.desde), banco_inicial: banco, muestra_min: esN(x.muestra_min) && x.muestra_min >= 1 && x.muestra_min <= TOPE.cuenta ? Math.floor(x.muestra_min) : MUESTRA_MIN,
       dias_espera: esN(x.dias_espera) && x.dias_espera >= 1 && x.dias_espera <= 60 ? Math.floor(x.dias_espera) : DIAS_ESPERA,
       ejemplo: x.ejemplo === true, tableros: tableros, dias: dias };
@@ -456,12 +489,12 @@
      «Estos datos son del…, no de hoy»); si no, el día de los datos: «Las 5 del lunes 28/12». */
   function tituloHoy(fecha, hoy) { var f = leerFecha(fecha); return !f || f === hoy ? 'Las 5 de hoy' : 'Las 5 del ' + diaTexto(f).toLowerCase(); }
 
-  var api = { REGLA: REGLA, CUOTA_MIN: CUOTA_MIN, N: N, BANCO: BANCO, TABLEROS: TABLEROS, STAKE_VE: STAKE_VE, COMBINADAS: COMBINADAS, STAKE_SUGERIDAS: STAKE_SUGERIDAS,
+  var api = { REGLA: REGLA, CUOTA_MIN: CUOTA_MIN, CUOTA_SIMPLES: CUOTA_SIMPLES, N: N, BANCO: BANCO, TABLEROS: TABLEROS, STAKE_VE: STAKE_VE, MENOS: MENOS, DOBLES: DOBLES, SONADORA: SONADORA,
     LADOS: LADOS, CALIFICABLES: CALIFICABLES, RECONSTRUIDO: RECONSTRUIDO, MUESTRA_MIN: MUESTRA_MIN, DESDE: DESDE, DIAS_ESPERA: DIAS_ESPERA, TOPE: TOPE,
-    valorEsperado: valorEsperado, stakeSimple: stakeSimple, comparar: comparar, candidatas: candidatas, simples: simples, combinadas: combinadas,
-    stakeSugerida: stakeSugerida, sugeridasSeguidas: sugeridasSeguidas, foto: foto,
+    valorEsperado: valorEsperado, stakeSimple: stakeSimple, comparar: comparar, candidatas: candidatas, menosVale: menosVale, simples: simples,
+    mejorCombinada: mejorCombinada, dobles: dobles, sonadora: sonadora, foto: foto,
     // pantalla «Seguimiento» y «Las 5 de hoy»
-    NOMBRE_TABLERO: NOMBRE_TABLERO, NOMBRE_TIPO: NOMBRE_TIPO, nombreTipo: nombreTipo, resumir: resumir, leer: leer, leerTableroElegido: leerTableroElegido, fU: fU, fUS: fUS, fPct: fPct, fPctS: fPctS,
+    NOMBRE_TABLERO: NOMBRE_TABLERO, NOMBRE_TIPO: NOMBRE_TIPO, nombreTipo: nombreTipo, tipoDe: tipoDe, resumir: resumir, leer: leer, leerTableroElegido: leerTableroElegido, fU: fU, fUS: fUS, fPct: fPct, fPctS: fPctS,
     diaTexto: diaTexto, fechaCorta: fechaCorta, muestra: muestra, serie: serie, grafico: grafico, desglose: desglose, diaDe: diaDe, deHoy: deHoy, cuotaHoy: cuotaHoy, tituloHoy: tituloHoy };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Seguimiento = api;
 })(typeof window !== 'undefined' ? window : globalThis);

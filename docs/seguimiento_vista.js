@@ -125,20 +125,23 @@
       htmlComo(doc);
   }
   function htmlComo(doc) {
-    var R = Sg.RECONSTRUIDO, ve = Sg.STAKE_VE, c = Sg.COMBINADAS, ss = Sg.STAKE_SUGERIDAS, espera = (doc && doc.dias_espera) || Sg.DIAS_ESPERA;
-    var pct = function (x) { return (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(Math.round(x * 100)) + '%'; };     // los umbrales del stake son enteros (+1%, −2%)
+    var R = Sg.RECONSTRUIDO, ve = Sg.STAKE_VE, mn = Sg.MENOS, db = Sg.DOBLES, so = Sg.SONADORA, espera = (doc && doc.dias_espera) || Sg.DIAS_ESPERA;
+    var pct = function (x) { return (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(Math.round(x * 100)) + '%'; };     // los umbrales son enteros (+1%, −2%, +10%)
+    var recon = function (rot, x) { return '<li><b>' + rot + '</b>: ' + x.ganadas + ' de ' + x.n + ' (' + Sg.fPct(x.ganadas / x.n) + ') a cuota media ' + A.fC(x.cuota_media) + '; hacía falta ' + Sg.fPct(x.equilibrio) +
+      '. Rendimiento a apuesta fija ' + Sg.fPctS(x.roi) + (x.roi_ic[0] !== x.roi_ic[1] ? ' (entre ' + Sg.fPctS(x.roi_ic[0]) + ' y ' + Sg.fPctS(x.roi_ic[1]) + ')' : '') + '.</li>'; };
     return '<details class="ayuda-det sg-como"><summary>Cómo se eligen</summary><div class="sg-como-txt">' +
-      '<h3>Las 5 del día</h3><ul>' +
-        '<li><b>Candidatas</b>: de cada jugador y mercado de un partido que no empezó, todas las líneas «más de» de la escalera y el «menos de» de la línea principal, con cuota de Betano de ' + A.fC(Sg.CUOTA_MIN) +
-          ' o más. No entran los mercados de un cuarto, los que el box score no permite corregir (tiros de dos, triples intentados) ni los jugadores con algún estado de lesión que no sea «Probable».</li>' +
-        '<li><b>Orden</b>: por la probabilidad del modelo, de mayor a menor; si empatan, primero la que paga más.</li>' +
-        '<li><b>Una sola apuesta por jugador</b> y, mientras alcance, una sola por partido (con menos de 5 partidos se permite una segunda y después una tercera).</li>' +
+      '<h3>Qué líneas entran</h3><ul>' +
+        '<li><b>Orientado al «más de»</b>: de cada jugador y mercado de un partido que no empezó, todas las líneas «más de» de la escalera con cuota de Betano de ' + A.fC(Sg.CUOTA_MIN) + ' o más (' + A.fC(Sg.CUOTA_SIMPLES) + ' en las simples).</li>' +
+        '<li>El <b>«menos de»</b> entra solo si es <b>muy claro</b> (el modelo le da ' + pct(mn.p).slice(1) + ' o más) o <b>muy beneficioso</b> (valor esperado de ' + pct(mn.ve) + ' o más, con al menos ' + pct(mn.pmin).slice(1) + ' de probabilidad). ' +
+          'Como mucho uno entre las 5 simples y uno en cada combinada.</li>' +
+        '<li>No entran los mercados de un cuarto, los que el box score no permite corregir (tiros de dos, triples intentados) ni los jugadores con algún estado de lesión que no sea «Probable».</li></ul>' +
+      '<h3>Simples</h3><ul>' +
+        '<li>Las <b>' + Sg.N + '</b> de mayor probabilidad del modelo; si empatan, primero la que paga más. Una por jugador y, mientras alcance, una por partido (con menos de 5 partidos se permite una segunda y después una tercera).</li>' +
         '<li><b>Stake</b> según el valor esperado que les da el modelo (probabilidad × cuota − 1): ' + Sg.fU(ve[0].stake) + ' si es ' + pct(ve[0].desde) + ' o más, ' + Sg.fU(ve[1].stake) + ' si es ' + pct(ve[1].desde) + ' o más y 1\u00a0u si es menos.</li></ul>' +
-      '<h3>Combinadas con las 5</h3><p>' + c.map(function (x) { return '<b>' + A.esc(x.nombre) + '</b> (' + (x.n === Sg.N ? 'las ' + x.n : 'las ' + x.n + ' primeras') + ', ' + Sg.fU(x.stake) + ')'; }).join(', ') +
-        '. Cada una se juega solo si todas sus patas son de partidos distintos.</p>' +
-      '<h3>Sugeridas de la página</h3><p>Las combinadas de la pantalla Sugeridas, una por nivel (la de menos patas): <b>Segura</b> ' + Sg.fU(ss.segura) + ', <b>Intermedia</b> ' + Sg.fU(ss.intermedia) + ' y <b>Soñadora</b> ' + Sg.fU(ss.sonadora) +
-        '. Cuantas más patas, más se queda la casa y más raro es acertar: por eso el stake baja. De cada nivel solo se siguen las combinadas en las que <b>todas las patas se pueden corregir</b> después con el box score: ' +
-        'si un nivel no tiene ninguna así, ese día no se sigue. Los dobles convertidos sí se pueden: se corrigen como tiros de campo convertidos menos triples convertidos.</p>' +
+      '<h3>Dobles</h3><p><b>' + db.n + ' combinadas de ' + db.patas + ' patas</b> con cuota total cercana a 2 o más (desde ' + A.fC(db.cuotaMin) + '), ' + Sg.fU(db.stake) + ' cada una: las parejas de partidos distintos con más probabilidad de salir, sin repetir jugadores entre ellas.</p>' +
+      '<h3>Soñadora</h3><p><b>1 combinada</b> de cuota ' + A.fC(so.cuotaMin) + ' o más, ' + Sg.fU(so.stake) + ': la de más probabilidad entre las de ' + so.patasMin + ' a ' + so.patasMax + ' patas, una por partido (2 patas si hay solo dos partidos). ' +
+        'No es la Soñadora de 7 patas de la pantalla Sugeridas.</p>' +
+      '<p>Los tres tableros se siguen por separado y una misma línea puede estar en más de uno.</p>' +
       '<h3>Cómo se corrigen</h3><ul>' +
         '<li>«Más de» gana si el jugador supera la línea; «menos de», si queda por debajo. Con una línea entera, el empate <b>anula</b> la apuesta.</li>' +
         '<li>Si el jugador no juega, la apuesta se <b>anula</b>: se devuelve el stake y no cuenta como acierto ni como falla.</li>' +
@@ -146,27 +149,25 @@
         '<li>Hasta que el partido termina, la apuesta queda pendiente y no entra en ninguna cuenta. Si a los ' + espera + ' días sigue sin resultado (un partido suspendido o un dato que nunca llegó), se <b>anula</b>.</li></ul>' +
       '<h3>Qué es cada número</h3><ul>' +
         '<li><b>Neto</b>: una apuesta ganada deja stake × (cuota − 1); una perdida, −stake; una anulada, 0.</li>' +
-        '<li><b>Rendimiento</b> = neto ÷ unidades apostadas en apuestas ganadas o perdidas. El «±» es su margen de error: se calcula por día (las combinadas de un mismo día comparten patas y no son apuestas independientes), ' +
+        '<li><b>Rendimiento</b> = neto ÷ unidades apostadas en apuestas ganadas o perdidas. El «±» es su margen de error: se calcula por día (las apuestas de un mismo día comparten partidos y no son independientes), ' +
           'aparece recién desde el segundo día con apuestas cerradas y con pocos días es enorme.</li>' +
         '<li><b>Banco</b> = ' + Sg.fU(Sg.BANCO) + ' + neto acumulado. <b>Peor caída</b>: la mayor baja del banco desde su punto más alto.</li>' +
         '<li><b>Hace falta</b>: el acierto necesario para no perder a la cuota media de las apuestas (1 ÷ cuota media).</li></ul>' +
-      '<h3>Por qué esta regla</h3><p>Reconstruida con ' + R.dias + ' días de historial (' + A.esc(Sg.fechaCorta(R.desde)) + ' al ' + A.esc(Sg.fechaCorta(R.hasta, true)) + '), ordenar por la probabilidad del modelo acertó ' +
-        R.ganadas + ' de ' + R.n + ' (' + Sg.fPct(R.ganadas / R.n) + ') a cuota media ' + A.fC(R.cuota_media) + ', cuando hacía falta ' + Sg.fPct(R.equilibrio) + ' para no perder. ' +
-        'Elegir solo «más de» o solo «menos de» acertó prácticamente lo mismo: no hay diferencia medible entre las tres' + (R.menos ? ' (de esas ' + R.n + ', ' + R.menos + ' fueron «menos de»)' : '') + '. ' +
-        '<b>Es una reconstrucción, no el registro</b>, y no es una promesa: el intervalo del rendimiento va de ' + Sg.fPctS(R.roi_ic[0]) + ' a ' + Sg.fPctS(R.roi_ic[1]) + ', o sea que también puede dar pérdida, ' +
-        'y esa cuenta solo usa apuestas que se pudieron corregir (en vivo, alrededor de 1 de cada 10 se anula). Una regla elegida mirando el pasado siempre luce bien en el pasado; por eso el seguimiento solo cuenta de acá en adelante.</p>' +
+      '<h3>Qué habría pasado</h3><p>La misma regla reconstruida con ' + R.dias + ' días de historial (' + A.esc(Sg.fechaCorta(R.desde)) + ' al ' + A.esc(Sg.fechaCorta(R.hasta, true)) + '):</p><ul>' +
+        recon('Simples', R.simples) + recon('Dobles', R.dobles) + recon('Soñadora', R.sonadora) + '</ul>' +
+        '<p>Con cuota mínima de ' + A.fC(Sg.CUOTA_MIN) + ' en vez de ' + A.fC(Sg.CUOTA_SIMPLES) + ', las simples acertaban ' + R.simples140.ganadas + ' de ' + R.simples140.n + ' y rendían ' + Sg.fPctS(R.simples140.roi) + ': pedir más cuota hizo bajar el acierto más de lo que sube el pago. ' +
+        '<b>Es una reconstrucción, no el registro</b>, y son pocas apuestas: los márgenes son enormes. Además solo usa las que se pudieron corregir (en vivo, alrededor de 1 de cada 10 se anula). Por eso el seguimiento solo cuenta de acá en adelante.</p>' +
       '</div></details>';
   }
   function htmlVacio(doc) {
     var desde = (doc && doc.desde) || Sg.DESDE;
     return '<div class="vacio sg-vacio"><p><b>El seguimiento empieza el ' + A.esc(Sg.fechaCorta(desde, true)) + '.</b> Las primeras apuestas aparecen después de la próxima actualización completa, antes de los partidos.</p>' +
-      '<p class="nota">Cada día van a quedar fijas 5 apuestas simples, las combinadas que se arman con ellas y las sugeridas de la página. Cuando terminen los partidos vas a ver acá cómo salió cada una y cómo va el banco de cada tablero.</p></div>';
+      '<p class="nota">Cada día van a quedar fijas 5 simples, 3 dobles y 1 soñadora. Cuando terminen los partidos vas a ver acá cómo salió cada una y cómo va el banco de cada tablero.</p></div>';
   }
   function htmlTableros() {
-    var corto = { simples: ['Las 5', ' del día'], combinadas: ['Combinadas', ' con las 5'], sugeridas: ['Sugeridas', ' de la página'] };
     return '<div class="seg-v sg-tableros" id="sg-tableros" role="radiogroup" aria-label="Tablero">' + Sg.TABLEROS.map(function (t) {
       var on = t === E.tablero;
-      return '<button type="button" role="radio" aria-checked="' + on + '" data-sg-t="' + t + '"' + (on ? '' : ' tabindex="-1"') + '>' + corto[t][0] + '<span class="sg-largo">' + corto[t][1] + '</span></button>';
+      return '<button type="button" role="radio" aria-checked="' + on + '" data-sg-t="' + t + '"' + (on ? '' : ' tabindex="-1"') + '>' + A.esc(Sg.NOMBRE_TABLERO[t]) + '</button>';
     }).join('') + '</div>';
   }
 
@@ -180,7 +181,7 @@
     var nota = !hay
       ? '<b>Todavía no hay apuestas cerradas.</b> Los números aparecen cuando terminen los primeros partidos. Hacen falta unas ' + m.min + ' apuestas cerradas para que el rendimiento diga algo.'
       : !m.alcanza
-        ? '<b>Muestra chica: van ' + m.n + ' de ' + m.min + ' apuestas cerradas.</b> Con tan pocas, el resultado es sobre todo suerte: una racha buena o mala lo da vuelta. Por eso los números van sin color.'
+        ? '<b>Muestra chica: van ' + m.n + ' de ' + m.min + ' apuestas cerradas.</b> Con tan pocas, el resultado es sobre todo suerte: una racha buena o mala lo da vuelta. Por eso los números van sin color.' + (E.tablero === 'sonadora' ? ' Con una por día no se llega en una temporada: tomala como un juego, no como una medida.' : '')
         : '<b>Van ' + m.n + ' apuestas cerradas.</b> El rendimiento ya dice algo, pero sigue teniendo error' + (t.error != null ? ' (± ' + Sg.fPct(t.error) + ')' : '') + ': no es una promesa.';
     return '<section class="sg-resumen" aria-labelledby="h-sg-res"><h3 class="res-sub" id="h-sg-res">' + A.esc(Sg.NOMBRE_TABLERO[E.tablero]) + ': cómo va</h3>' +
       '<dl class="sg-tiles">' +
@@ -269,7 +270,8 @@
             '</td><td class="' + claseNum(f.rendimiento, m.alcanza).trim() + '">' + Sg.fPctS(f.rendimiento) + '</td></tr>';
         }).join('') + '</tbody></table></div></section>';
     };
-    var h = tabla('h-sg-stake', 'Por stake', 'Stake', Sg.desglose(t, 'por_stake')) + tabla('h-sg-tipo', E.tablero === 'simples' ? 'Por lado' : 'Por combinada', E.tablero === 'simples' ? 'Lado' : 'Combinada', Sg.desglose(t, 'por_tipo'));
+    // en dobles y soñadora todas llevan el mismo stake: esa tabla repetiría el resumen
+    var h = (E.tablero === 'simples' ? tabla('h-sg-stake', 'Por stake', 'Stake', Sg.desglose(t, 'por_stake')) : '') + tabla('h-sg-tipo', 'Por lado', E.tablero === 'simples' ? 'Lado' : 'Patas', Sg.desglose(t, 'por_tipo'));
     return h ? '<div class="sg-desgloses">' + h + '</div>' + (m.alcanza ? '' : '<p class="real-nota sg-desg-nota">Con tan pocas apuestas en cada fila, las diferencias entre filas son ruido.</p>') : '';
   }
 
@@ -309,7 +311,7 @@
       (x.banco != null ? '<span>Banco <b>' + Sg.fU(x.banco) + '</b></span>' : '') + '</p>';
     var cuerpo = x.apuestas.length
       ? '<ul class="sg-aps" role="list">' + x.apuestas.map(E.tablero === 'simples' ? htmlSimple : htmlCombinada).join('') + '</ul>'
-      : '<p class="sg-dia-vacio">' + (E.tablero === 'combinadas' ? 'Este día no se jugó ninguna combinada con las 5: había patas del mismo partido.' : E.tablero === 'sugeridas' ? 'Este día no se pudo armar ninguna sugerida.' : 'Este día no hubo apuestas en este tablero.') + '</p>';
+      : '<p class="sg-dia-vacio">' + (E.tablero === 'dobles' ? 'Este día no se pudo armar ninguna doble.' : E.tablero === 'sonadora' ? 'Este día no se pudo armar la soñadora.' : 'Este día no hubo apuestas en este tablero.') + '</p>';
     return '<article class="sg-dia" data-estado="' + d.estado + '" aria-labelledby="' + id + '"><header class="sg-dia-cab"><h4 id="' + id + '" tabindex="-1">' + A.esc(Sg.diaTexto(d.fecha)) + '</h4>' +
       '<span class="sg-estado sg-estado-' + d.estado + '" title="' + est[1] + '">' + est[0] + '</span>' + nums + '</header>' + cuerpo + '</article>';
   }
