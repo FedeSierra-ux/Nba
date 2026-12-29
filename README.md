@@ -38,6 +38,28 @@ El **Seguimiento** pasa a tener tres tableros, cada uno con su banco de 100 unid
 - **Los «menos» que deja entrar la regla tampoco rindieron en esta muestra**: 8 de 19 a cuota 1,40 o más (−29 %); con valor esperado de +8 % o más, sin otra condición, 40 de 86 (−10 %). Son muy pocos para concluir, pero es otra razón para el tope de uno.
 - La cuenta no filtra por lesiones y solo usa apuestas que se pudieron corregir.
 
+### Lo que dejó la investigación de esta vuelta: nada nuevo mejora el acierto de forma confiable
+
+**Afuera.** No apareció ningún modelo de props (hecho con Claude, Grok, ChatGPT u otro) con récord auditado que gane. Los que publican +25 % o 67 % de acierto son vendedores sin auditoría. Lo que mejor respaldo tiene es comparar precios entre casas, no predecir jugadores:
+
+- [Un desarrollador que publicó sus cuentas](https://www.buildwithallen.com/posts/positive-ev-sports-betting-app/): 2.252 apuestas de props de NHL cerradas, simuladas, a favor del precio de Pinnacle o del consenso: +2,6 % (+3,6 % con ventaja de 3 puntos o más). Sus seis modelos estadísticos no pasaron su propio examen.
+- [Oddsfloor](https://oddsfloor.com/sharpest-sportsbooks) (391.679 líneas de props NBA): entre las casas comunes, DraftKings es de las más precisas y las otras siguen el 37 % de sus movimientos; a bet365, el 8 %. **Conviene más DraftKings que bet365 como referencia.**
+
+**Con nuestros datos** (*walk-forward*, 19 días; «más» de cuota 1,50 o más, hasta 20 por día, 296 apuestas; hoy acierta 58,8 % y hace falta 65,9 %):
+
+| Idea | Acierto | Precisión general (Brier) | Veredicto |
+|---|---|---|---|
+| Línea que contradice a su propia escalera | 60,5 % | igual | dentro del azar |
+| Línea que contradice a los otros mercados del jugador (P+R+A contra la suma) | 59,8 % | igual | dentro del azar |
+| Memoria de los errores de la casa con cada jugador | 60,1 % | algo peor | no |
+| Tendencia y variabilidad de minutos | 63,8 % | peor | no: el efecto de la tendencia es −0,03 ± 0,10 en los días anteriores (19/11 al 6/12), todo salía de los últimos |
+| Árboles de decisión (LightGBM) con todo junto | 59,1 % | mucho peor | no |
+| Descartar el «más» que DraftKings contradice (cuota de apertura) | 59,1 % | — | no: en las 5 simples da 54 de 95 contra 58 |
+
+- **DraftKings, en el promedio de las líneas principales, sí dice algo**: cuando pone la línea más abajo que Betano, el «más» de Betano rinde entre −12 % y −15 %; cuando la pone más arriba, entre −6 % y −13 %. Sigue siendo pérdida y no se traslada a las apuestas elegidas. Solo se pudo medir con la cuota de apertura, que es vieja.
+- **De dónde salen**: ESPN (`sports.core.api.espn.com/…/odds/100/propBets`) da gratis y sin clave las props de DraftKings con los dos lados, y conserva las de partidos viejos con la apertura y la última cuota. Ojo: la última se sigue actualizando con el partido empezado (`lastUpdated`), así que no sirve para elegir.
+- **Lo que más mueve el acierto es la cuota mínima**, no el modelo: 73,7 % con 1,40 contra 58,9 % con 1,50 en las 5 simples.
+
 ### Datos
 
 - **`historial/<fecha>.json`**, bloque `seg` v = 2: `{v, regla, simples: [{id, j, eq, gid, m, per: null, L, lado, cu, p, pi, stake}], dobles: [{stake, cuota, p, legs: [...]}], sonadora: [...]}`. Cada combinada lleva sus patas enteras.
