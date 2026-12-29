@@ -1,7 +1,7 @@
 """Pruebas del backtest (scripts/backtest.py): carga con la misma calificación que resultados.py, bootstrap por día,
 ajuste logístico, walk-forward sin mirar el futuro y la corrida entera sobre datos sintéticos (sin red).
 Ejecutar: python3 -m unittest discover -s tests -v"""
-import importlib.util, json, math, os, random, tempfile, unittest
+import importlib.util, json, math, os, random, subprocess, tempfile, unittest
 
 AQUI = os.path.dirname(__file__)
 
@@ -173,8 +173,8 @@ class Carga(unittest.TestCase):
                          {"fecha": fecha, "completo": True, "partidos": {"g1": {"estado": 3, "local": "AAA", "visita": "BBB", "box": True}},
                           "jugadores": jug})
             rep = bt.correr(tmp)
-            self.assertIn("simples_del_dia", rep)
-            self.assertIn("Simples del día", bt.texto(rep))
+            self.assertIn("seguimiento", rep)
+            self.assertIn("== Seguimiento: 5 simples", bt.texto(rep))
             self.assertEqual(rep["datos"]["dias_escalera"], 8)
             self.assertEqual(set(rep["variantes"]), set(bt.VARIANTES))
             for v in rep["variantes"].values():
@@ -183,8 +183,8 @@ class Carga(unittest.TestCase):
             self.assertTrue(bt.texto(rep))
 
 
-class SimplesDelDia(unittest.TestCase):
-    def c(self, i, gid, q, cuota=1.45, lado="menos", g=1, fecha="2026-12-10", qi=None):
+class SeguimientoDelDia(unittest.TestCase):
+    def c(self, i, gid, q, cuota=1.55, lado="menos", g=1, fecha="2026-12-10", qi=None):
         return {"fecha": fecha, "id": i, "gid": gid, "m": "stl", "L": 1.5, "lado": lado, "cuota": cuota, "q": q, "qi": q if qi is None else qi, "g": g}
 
     def test_elige_como_la_pagina_una_por_jugador_y_por_partido(self):
@@ -200,43 +200,79 @@ class SimplesDelDia(unittest.TestCase):
 
     def test_candidatas_el_mas_de_la_escalera_y_el_menos_de_la_principal(self):
         base = {"fecha": "2026-12-10", "id": 1, "gid": "g1", "m": "pts", "L": 10.5, "pi": 0.50, "y": 1}
-        filas = [dict(base, cu=1.90, cu_menos=1.85), dict(base, L=8.5, cu=1.45, cu_menos=None, pi=0.66), dict(base, L=6.5, cu=1.30, cu_menos=None, pi=0.74),
+        filas = [dict(base, cu=1.90, cu_menos=1.85), dict(base, L=8.5, cu=1.55, cu_menos=None, pi=0.66), dict(base, L=6.5, cu=1.45, cu_menos=None, pi=0.74),
                  dict(base, id=2, cu=2.50, cu_menos=1.39, y=0)]
         pred = {id(filas[0]): 0.48, id(filas[1]): 0.65, id(filas[2]): 0.75}
         cs = bt.candidatas_simples(filas, pred)
         self.assertEqual([(x["lado"], x["L"], x["cuota"], round(x["q"], 2), x["g"]) for x in cs],
-                         [("mas", 10.5, 1.90, 0.48, 1), ("menos", 10.5, 1.85, 0.52, 0), ("mas", 8.5, 1.45, 0.65, 1)])
+                         [("mas", 10.5, 1.90, 0.48, 1), ("menos", 10.5, 1.85, 0.52, 0), ("mas", 8.5, 1.55, 0.65, 1)])
         self.assertEqual(round(cs[1]["qi"], 2), 0.50)
+        self.assertEqual(len(bt.candidatas_simples(filas, pred, bt.PATA_CUOTA_MIN)), 4, "para las combinadas entra también la de 1,45")
 
     def test_constantes_iguales_a_las_de_la_pagina(self):
-        with open(os.path.join(AQUI, "..", "docs", "seguimiento.js"), encoding="utf-8") as f:
-            js = f.read()
-        self.assertIn(f"var N = {bt.SIMPLES_N};", js)
-        self.assertIn(f"var CUOTA_MIN = {bt.SIMPLES_CUOTA_MIN:.2f};", js)
+        guion = "const S = require(process.argv[1]); console.log(JSON.stringify([S.N, S.CUOTA_SIMPLES, S.CUOTA_MIN, S.MENOS, S.DOBLES, S.SONADORA]))"
+        r = subprocess.run(["node", "-e", guion, os.path.abspath(os.path.join(AQUI, "..", "docs", "seguimiento.js"))], capture_output=True, text=True, check=True)
+        n, simples, pata, menos, dobles, sonadora = json.loads(r.stdout)
+        self.assertEqual([n, simples, pata, menos], [bt.SIMPLES_N, bt.SIMPLES_CUOTA_MIN, bt.PATA_CUOTA_MIN, bt.MENOS])
+        self.assertEqual([dobles["n"], dobles["patas"], dobles["cuotaMin"]], [bt.DOBLES["n"], bt.DOBLES["patas"], bt.DOBLES["cuota_min"]])
+        self.assertEqual([sonadora["patasMin"], sonadora["patasMax"], sonadora["cuotaMin"]], [bt.SONADORA["patas_min"], bt.SONADORA["patas_max"], bt.SONADORA["cuota_min"]])
 
-    def test_resumen_por_regla(self):
+    def dias_al_azar(self, dias=6):
         rnd = random.Random(2)
         filas, pred = [], {}
-        for d in range(6):
+        for d in range(dias):
             for i in range(40):
-                pi = rnd.uniform(0.35, 0.70)
+                pi = round(rnd.uniform(0.30, 0.70), 3)
                 r = {"fecha": f"2026-12-{d + 1:02d}", "id": i, "gid": f"g{i % 8}", "m": "pts", "L": 10.5, "cu": round(1 / (pi * 1.05), 2), "pi": pi,
                      "cu_menos": round(1 / ((1 - pi) * 1.05), 2), "y": 1 if rnd.random() < pi else 0}
                 filas.append(r)
-                pred[id(r)] = pi
-        rep = bt.simples_del_dia(filas, pred)
-        self.assertEqual(set(rep), {"dos_lados_por_probabilidad", "solo_mas_por_probabilidad", "solo_menos_por_probabilidad",
-                                    "dos_lados_por_probabilidad_de_la_casa", "dos_lados_por_valor_esperado"})
-        r1 = rep["dos_lados_por_probabilidad"]
-        self.assertEqual([r1["n"], r1["dias"]], [30, 6])
-        self.assertEqual(rep["solo_mas_por_probabilidad"]["menos"], 0)
-        self.assertEqual(rep["solo_menos_por_probabilidad"]["menos"], 30)
-        self.assertAlmostEqual(r1["equilibrio"], 1 / r1["cuota_media"], places=3)
-        self.assertLessEqual(r1["roi_ic"][0], r1["roi"])
-        self.assertGreaterEqual(r1["roi_ic"][1], r1["roi"])
-        self.assertGreaterEqual(r1["cuota_media"], bt.SIMPLES_CUOTA_MIN)
+                pred[id(r)] = round(min(0.8, max(0.2, pi + rnd.uniform(-0.12, 0.12))), 3)
+        return filas, pred
+
+    def test_elige_lo_mismo_que_la_pagina(self):
+        """El backtest tiene su propia copia de la regla: con los mismos datos, simples, dobles y soñadora tienen que ser las de docs/seguimiento.js."""
+        filas, pred = self.dias_al_azar()
+        por = {}
+        for x in bt.candidatas_simples(filas, pred, bt.PATA_CUOTA_MIN):
+            por.setdefault(x["fecha"], []).append(dict(x, q=round(x["q"], 3)))
+        entrada, esperado, clave = [], [], lambda x: [x["id"], x["lado"]]
+        for d in sorted(por):
+            entrada.append([dict({"id": x["id"], "j": f"{x['id']:03d}", "gid": x["gid"], "m": x["m"], "per": None},
+                                 **({"pasos": [{"L": x["L"], "cu": x["cuota"], "p": x["q"]}]} if x["lado"] == "mas" else {"menos": {"L": x["L"], "cu": x["cuota"], "p": x["q"]}}))
+                            for x in por[d]])
+            xs = bt.orientadas_a_mas(por[d])
+            esperado.append([[clave(x) for x in bt.elegir_simples([x for x in xs if x["cuota"] >= bt.SIMPLES_CUOTA_MIN], max_menos=bt.MENOS["max"])],
+                             [sorted(map(clave, c)) for c in bt.elegir_dobles(xs)], [sorted(map(clave, c)) for c in bt.elegir_sonadora(xs)]])
+        guion = """const S = require(process.argv[1]), f = (x) => [x.g.id, x.lado], c = (l) => l.map((x) => x.legs.map(f).sort((a, b) => a[0] - b[0]));
+            const d = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+            console.log(JSON.stringify(d.map((g) => [S.simples(g).map(f), c(S.dobles(g)), c(S.sonadora(g))])));"""
+        r = subprocess.run(["node", "-e", guion, os.path.abspath(os.path.join(AQUI, "..", "docs", "seguimiento.js"))], input=json.dumps(entrada), capture_output=True, text=True, check=True)
+        self.assertEqual(json.loads(r.stdout), esperado)
+        self.assertTrue(any(lado == "menos" for dia in esperado for _, lado in dia[0]), "la muestra tiene algún «menos» que vale")
+
+    def test_betano_contra_bet365(self):
+        r = lambda dia, cu, b3, y: {"fecha": f"2026-12-{dia:02d}", "cu": cu, "b3": b3, "y": y}
+        d = bt.contra_bet365([r(1, 1.5, 1.6, 0), r(1, 1.5, 1.5, 1), r(2, 1.6, 1.5, 1), r(2, 1.6, 1.5, 0), r(2, 1.3, 1.2, 1), r(2, 3.0, 2.0, 1), r(2, 1.5, None, 1)])
+        self.assertEqual({k: (c["n"], c["acierto"], c["roi"]) for k, c in d.items()},
+                         {"Betano paga menos": (1, 0.0, -1.0), "igual o hasta 5 % más": (1, 1.0, 0.5), "5 % más o mejor": (2, 0.5, -0.2)})
+        self.assertEqual(bt.contra_bet365([r(1, 1.5, None, 1)]), {}, "sin cuotas de bet365 el bloque no sale")
+
+    def test_resumen_por_regla(self):
+        filas, pred = self.dias_al_azar()
+        rep = bt.seguimiento_del_dia(filas, pred)
+        self.assertEqual(set(rep), {"simples", "dobles", "sonadora", "simples_con_cuota_1.40", "simples_solo_mas", "simples_solo_menos", "simples_dos_lados"})
+        r = rep["simples"]
+        self.assertEqual([[rep[k]["n"], rep[k]["dias"]] for k in ("simples", "dobles", "sonadora")], [[30, 6], [18, 6], [6, 6]])
+        self.assertLessEqual(r["menos"], 6, "un «menos» por día como mucho")
+        self.assertEqual([rep["simples_solo_mas"]["menos"], rep["simples_solo_menos"]["menos"]], [0, 30])
+        self.assertAlmostEqual(r["equilibrio"], 1 / r["cuota_media"], places=3)
+        self.assertLessEqual(r["roi_ic"][0], r["roi"])
+        self.assertGreaterEqual(r["roi_ic"][1], r["roi"])
+        self.assertGreaterEqual(r["cuota_media"], bt.SIMPLES_CUOTA_MIN)
+        self.assertGreaterEqual(rep["dobles"]["cuota_media"], 1.95)
+        self.assertGreaterEqual(rep["sonadora"]["cuota_media"], 5)
         json.dumps(rep)
-        self.assertEqual(bt.simples_del_dia([], {})["dos_lados_por_probabilidad"], {"n": 0})
+        self.assertEqual(bt.seguimiento_del_dia([], {})["simples"], {"n": 0})
 
 
 if __name__ == "__main__":

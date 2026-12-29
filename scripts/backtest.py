@@ -143,13 +143,13 @@ def cargar(datos):
                 r = res.calificar_entrada(x, rs, gid_de)
                 if r not in (res.GANADA, res.PERDIDA):
                     continue
-                # cu_menos: la cuota del «menos», solo en la línea principal (para las simples del día, que eligen entre los dos lados)
+                # cu_menos: la cuota del «menos», solo en la línea principal (el historial no guarda la de las demás)
                 es_main = i_main is not None and i == i_main and mn.get("cu_mas") == x["cu"]
                 escalera.append({"fecha": fe, "id": x["id"], "gid": k[1], "m": x["m"], "L": x["L"], "cu": x["cu"], "pi": x["pi"],
                                  "pe": x["pe"], "pp": x["pp"], "p": x["p"], "c": x.get("c"),
                                  "y": 1 if r == res.GANADA else 0,
                                  "pos": None if i_main is None else i - i_main,
-                                 "local": local, "b2b": b2b, "eq": eq, "cu_menos": mn.get("cu_menos") if es_main else None})
+                                 "local": local, "b2b": b2b, "eq": eq, "cu_menos": mn.get("cu_menos") if es_main else None, "b3": x.get("b3")})
         for x in foto.get("lineas") or []:
             if x.get("per") is not None or not x.get("cu_mas") or not x.get("cu_menos"):
                 continue
@@ -366,81 +366,156 @@ def colores(filas, pred):
     return out
 
 
-# =========================================================================== las simples del día (docs/seguimiento.js)
+# =========================================================================== las apuestas del seguimiento (docs/seguimiento.js)
 SIMPLES_N = 5                    # igual que Seguimiento.N
-SIMPLES_CUOTA_MIN = 1.40         # igual que Seguimiento.CUOTA_MIN
+SIMPLES_CUOTA_MIN = 1.50         # igual que Seguimiento.CUOTA_SIMPLES
+PATA_CUOTA_MIN = 1.40            # igual que Seguimiento.CUOTA_MIN (cada pata de una combinada)
+MENOS = {"p": 0.72, "ve": 0.10, "pmin": 0.60, "max": 1}                    # igual que Seguimiento.MENOS
+DOBLES = {"n": 3, "patas": 2, "cuota_min": 1.95}                           # igual que Seguimiento.DOBLES
+SONADORA = {"patas_min": 3, "patas_max": 6, "cuota_min": 5.0}              # igual que Seguimiento.SONADORA
 
 
 # Diferencias con la página, todas menores: acá no hay nombres, así que el desempate final (misma probabilidad y misma cuota) es por
 # id y no por nombre del jugador (cambia alguna apuesta en 1 de cada 20 días); no se filtra por lesiones; y `cargar` solo trae líneas
 # que se pudieron corregir, así que acá las 5 siempre tienen resultado (en vivo, alrededor de 1 de cada 10 se anula).
-def elegir_simples(cands, n=SIMPLES_N, clave=None):
+def elegir_simples(cands, n=SIMPLES_N, clave=None, max_menos=None):
     """La misma elección que Seguimiento.simples (docs/seguimiento.js): de mayor a menor (probabilidad y, a igual probabilidad, cuota),
-    una por jugador y una por partido mientras alcance (después dos y tres por partido). cands: [{id, gid, q, cuota, ...}]."""
+    una por jugador y una por partido mientras alcance (después dos y tres por partido) y, si se pide, con max_menos «menos» como mucho. cands: [{id, gid, q, cuota, ...}]."""
     clave = clave or (lambda x: (-x["q"], -x["cuota"], str(x["id"]), x["m"], x["lado"], x["L"]))
     cands = sorted(cands, key=clave)
-    out, jugadores, por_partido = [], set(), {}
+    out, jugadores, por_partido, menos = [], set(), {}, 0
     for ronda in (1, 2, 3):
         for x in cands:
             if len(out) >= n:
                 return out
-            if x["id"] in jugadores or por_partido.get(x["gid"], 0) >= ronda:
+            if x["id"] in jugadores or por_partido.get(x["gid"], 0) >= ronda or (max_menos is not None and x["lado"] == "menos" and menos >= max_menos):
                 continue
+            menos += x["lado"] == "menos"
             jugadores.add(x["id"])
             por_partido[x["gid"]] = por_partido.get(x["gid"], 0) + 1
             out.append(x)
     return out
 
 
-def candidatas_simples(filas, pred):
+def candidatas_simples(filas, pred, cuota_min=SIMPLES_CUOTA_MIN):
     """Las apuestas simples posibles de cada fila evaluada: el «más» de cada línea de la escalera y el «menos» de la línea principal
-    (probabilidad 1 − p), con cuota ≥ SIMPLES_CUOTA_MIN. q = probabilidad de ganar según pred, qi = según la casa, g = 1 si ganó."""
+    (probabilidad 1 − p), con cuota ≥ cuota_min. q = probabilidad de ganar según pred, qi = según la casa, g = 1 si ganó."""
     out = []
     for r in filas:
         p = pred.get(id(r))
         if p is None:
             continue
         base = {"fecha": r["fecha"], "id": r["id"], "gid": r.get("gid"), "m": r["m"], "L": r["L"]}
-        if r["cu"] >= SIMPLES_CUOTA_MIN:
+        if r["cu"] >= cuota_min:
             out.append(dict(base, lado="mas", cuota=r["cu"], q=p, qi=r["pi"], g=r["y"]))
-        if r.get("cu_menos") and r["cu_menos"] >= SIMPLES_CUOTA_MIN:
+        if r.get("cu_menos") and r["cu_menos"] >= cuota_min:
             out.append(dict(base, lado="menos", cuota=r["cu_menos"], q=1 - p, qi=1 - r["pi"], g=1 - r["y"]))
     return out
 
 
-def simples_del_dia(filas, pred, n=SIMPLES_N):
-    """Cómo le habría ido a la regla de las simples del día (y a otras, para comparar), día por día con probabilidades walk-forward.
-    Cada regla: {n, ganadas, acierto, acierto_ic, cuota_media, equilibrio, roi, roi_ic, dias, menos (cuántas fueron «menos»)}."""
-    cands = candidatas_simples(filas, pred)
-    por = {}
-    for x in cands:
-        por.setdefault(x["fecha"], []).append(x)
-    reglas = {
-        "dos_lados_por_probabilidad": lambda xs: elegir_simples(xs, n),                       # la regla 1 de docs/seguimiento.js
-        "solo_mas_por_probabilidad": lambda xs: elegir_simples([x for x in xs if x["lado"] == "mas"], n),
-        "solo_menos_por_probabilidad": lambda xs: elegir_simples([x for x in xs if x["lado"] == "menos"], n),
-        "dos_lados_por_probabilidad_de_la_casa": lambda xs: elegir_simples(xs, n, lambda x: (-x["qi"], -x["cuota"], str(x["id"]), x["m"], x["lado"], x["L"])),
-        "dos_lados_por_valor_esperado": lambda xs: elegir_simples([x for x in xs if x["q"] >= 0.55], n,
-                                                                    lambda x: (-(x["q"] * x["cuota"]), -x["q"], str(x["id"]), x["m"], x["lado"], x["L"])),
-    }
-    out = {}
-    for nombre, f in reglas.items():
-        sel = [x for d in sorted(por) for x in f(por[d])]
-        if not sel:
-            out[nombre] = {"n": 0}
-            continue
-        dias = {}
-        for x in sel:
-            a = dias.setdefault(x["fecha"], [0.0, 0.0, 0])
-            a[0] += x["g"]
-            a[1] += (x["cuota"] - 1) if x["g"] else -1.0
-            a[2] += 1
-        ha, hlo, hhi = bootstrap_dias([(a[0], a[2]) for a in dias.values()])
-        ro, rlo, rhi = bootstrap_dias([(a[1], a[2]) for a in dias.values()])
-        cu = sum(x["cuota"] for x in sel) / len(sel)
-        out[nombre] = {"n": len(sel), "ganadas": int(sum(x["g"] for x in sel)), "acierto": _r(ha), "acierto_ic": [_r(hlo), _r(hhi)], "cuota_media": _r(cu, 3),
-                       "equilibrio": _r(1 / cu), "roi": _r(ro), "roi_ic": [_r(rlo), _r(rhi)], "dias": len(dias), "menos": sum(1 for x in sel if x["lado"] == "menos")}
+def orientadas_a_mas(xs):
+    """Las candidatas de la regla 2: todos los «más» y solo los «menos» muy claros o muy beneficiosos (Seguimiento.menosVale)."""
+    vale = lambda x: x["q"] >= MENOS["p"] or (x["q"] >= MENOS["pmin"] and x["q"] * x["cuota"] - 1 >= MENOS["ve"])
+    return [x for x in xs if x["lado"] == "mas" or vale(x)]
+
+
+def mejor_combinada(cands, n_min, n_max, cuota_min):
+    """La misma búsqueda que Seguimiento.mejorCombinada (docs/seguimiento.js): la combinada más probable con esa cuota o más, una pata por
+    partido y MENOS["max"] «menos» como mucho; None si no se puede armar."""
+    T, por_partido, estados = math.log(cuota_min), {}, {(0, 0): [(0.0, 0.0, ())]}
+    for x in sorted(cands, key=lambda x: (-x["q"], -x["cuota"], str(x["id"]), x["m"], x["lado"], x["L"])):
+        lineas = por_partido.setdefault(x["gid"], {"mas": [], "menos": []})[x["lado"]]
+        if not lineas or x["cuota"] > lineas[-1]["cuota"]:
+            lineas.append(x)
+    for t in por_partido.values():
+        nuevos = {k: list(v) for k, v in estados.items()}
+        for (k, u), v in estados.items():
+            for x in (t["mas"] + t["menos"] if k < n_max else ()):
+                u2 = u + (x["lado"] == "menos")
+                if u2 <= MENOS["max"]:
+                    lp, lc = math.log(x["q"]), math.log(x["cuota"])
+                    nuevos.setdefault((k + 1, u2), []).extend((a + lp, min(T, b + lc), legs + (x,)) for a, b, legs in v)
+        for k, v in nuevos.items():
+            frente = []
+            for c in sorted(v, key=lambda c: (-c[0], -c[1])):
+                if not frente or c[1] > frente[-1][1] + 1e-12:
+                    frente.append(c)
+            nuevos[k] = frente
+        estados = nuevos
+    ok = [c for (k, _), v in estados.items() if n_min <= k <= n_max for c in v if c[1] >= T - 1e-9]
+    return max(ok, key=lambda c: c[0])[2] if ok else None
+
+
+def elegir_dobles(xs):
+    out, usados = [], set()
+    while len(out) < DOBLES["n"]:
+        legs = mejor_combinada([x for x in xs if x["id"] not in usados], DOBLES["patas"], DOBLES["patas"], DOBLES["cuota_min"])
+        if not legs:
+            break
+        out.append(legs)
+        usados.update(x["id"] for x in legs)
     return out
+
+
+def elegir_sonadora(xs):
+    legs = mejor_combinada(xs, SONADORA["patas_min"], SONADORA["patas_max"], SONADORA["cuota_min"]) or mejor_combinada(xs, 2, 2, SONADORA["cuota_min"])
+    return [legs] if legs else []
+
+
+def _medir_apuestas(apuestas):
+    """apuestas: tuplas de patas de una misma fecha (una simple = una sola pata). → {n, ganadas, acierto, acierto_ic, cuota_media, equilibrio,
+    p_media (la que daba el modelo), roi, roi_ic, dias, menos (cuántas llevan algún «menos»)}."""
+    if not apuestas:
+        return {"n": 0}
+    dias, cuotas, ps, ganadas = {}, 0.0, 0.0, 0
+    for legs in apuestas:
+        cuota, gano = math.prod(x["cuota"] for x in legs), all(x["g"] for x in legs)
+        a = dias.setdefault(legs[0]["fecha"], [0, 0.0, 0])
+        a[0] += gano
+        a[1] += cuota - 1 if gano else -1.0
+        a[2] += 1
+        cuotas, ps, ganadas = cuotas + cuota, ps + math.prod(x["q"] for x in legs), ganadas + gano
+    ha, hlo, hhi = bootstrap_dias([(a[0], a[2]) for a in dias.values()])
+    ro, rlo, rhi = bootstrap_dias([(a[1], a[2]) for a in dias.values()])
+    n = len(apuestas)
+    return {"n": n, "ganadas": int(ganadas), "acierto": _r(ha), "acierto_ic": [_r(hlo), _r(hhi)], "cuota_media": _r(cuotas / n, 3), "equilibrio": _r(n / cuotas),
+            "p_media": _r(ps / n), "roi": _r(ro), "roi_ic": [_r(rlo), _r(rhi)], "dias": len(dias), "menos": sum(1 for legs in apuestas if any(x["lado"] == "menos" for x in legs))}
+
+
+def seguimiento_del_dia(filas, pred, n=SIMPLES_N):
+    """Cómo le habría ido a la regla del seguimiento en sus tres tableros (y a otras maneras de elegir las simples, para comparar), día por
+    día con probabilidades walk-forward. → {regla: lo que devuelve _medir_apuestas}."""
+    def por_dia(cuota_min):
+        por = {}
+        for x in candidatas_simples(filas, pred, cuota_min):
+            por.setdefault(x["fecha"], []).append(x)
+        return [por[d] for d in sorted(por)]
+    unas = lambda f: lambda xs: [(x,) for x in f(xs)]
+    regla = unas(lambda xs: elegir_simples(orientadas_a_mas(xs), n, max_menos=MENOS["max"]))
+    simples, patas = por_dia(SIMPLES_CUOTA_MIN), por_dia(PATA_CUOTA_MIN)
+    reglas = {
+        "simples": (simples, regla),                                                                        # la regla 2 de docs/seguimiento.js
+        "dobles": (patas, lambda xs: elegir_dobles(orientadas_a_mas(xs))),
+        "sonadora": (patas, lambda xs: elegir_sonadora(orientadas_a_mas(xs))),
+        f"simples_con_cuota_{PATA_CUOTA_MIN:.2f}": (patas, regla),
+        "simples_solo_mas": (simples, unas(lambda xs: elegir_simples([x for x in xs if x["lado"] == "mas"], n))),
+        "simples_solo_menos": (simples, unas(lambda xs: elegir_simples([x for x in xs if x["lado"] == "menos"], n))),
+        "simples_dos_lados": (simples, unas(lambda xs: elegir_simples(xs, n))),                             # la regla 1, con la cuota de ahora
+    }
+    return {nombre: _medir_apuestas([a for xs in dias for a in f(xs)]) for nombre, (dias, f) in reglas.items()}
+
+
+def contra_bet365(filas):
+    """El «más» de cuota 1,40 a 2,50 según cuánto paga Betano contra bet365 en la misma línea (`b3`, en el historial desde el 29/12/2026):
+    para medir si conviene apostar solo donde Betano paga más, que es lo que mejor respaldo tiene afuera."""
+    sub = [r for r in filas if r.get("b3") and r["b3"] > 1 and 1.40 <= r["cu"] < 2.50]
+    out = {}
+    for nombre, lo, hi in (("Betano paga menos", 0, 1), ("igual o hasta 5 % más", 1, 1.05), ("5 % más o mejor", 1.05, 99)):
+        xs = [r for r in sub if lo <= r["cu"] / r["b3"] < hi]
+        ro, a, b = bootstrap_dias(por_dia(xs, lambda r: r["cu"] * r["y"] - 1))
+        out[nombre] = {"n": len(xs), "dias": len({r["fecha"] for r in xs}), "acierto": _r(sum(r["y"] for r in xs) / len(xs)) if xs else None,
+                       "equilibrio": _r(len(xs) / sum(r["cu"] for r in xs)) if xs else None, "roi": _r(ro), "roi_ic": [_r(a), _r(b)]}
+    return out if sub else {}
 
 
 def por_posicion(filas, pred):
@@ -482,7 +557,8 @@ def correr(datos, rapido=False):
     rep["por_mercado_prod"] = por_mercado(escalera, ref)
     rep["por_posicion_prod"] = por_posicion(escalera, ref)
     rep["colores"] = colores(escalera, ref)
-    rep["simples_del_dia"] = simples_del_dia(escalera, ref)
+    rep["seguimiento"] = seguimiento_del_dia(escalera, ref)
+    rep["contra_bet365"] = contra_bet365(escalera)
     rep["sesgo_casa_linea_principal"] = sesgo_casa(principales)
     rep["dispersion_por_mercado"] = dispersion(principales)
     rep["back_to_back"] = efecto_b2b(principales)
@@ -527,12 +603,17 @@ def texto(rep):
     mn = rep["colores"]["mismo_n"]
     L.append(f"  mismo N ({mn['n']}): publicadas acierto {mn['publicadas']['acierto'] * 100:.1f} % ROI {mn['publicadas']['roi'] * 100:+.1f} % | "
              f"top por p calibrada acierto {mn['top_por_p_calibrada']['acierto'] * 100:.1f} % ROI {mn['top_por_p_calibrada']['roi'] * 100:+.1f} %")
-    if rep.get("simples_del_dia"):
-        L.append(f"\n== Simples del día: las {SIMPLES_N} de cada día a cuota ≥ {SIMPLES_CUOTA_MIN:.2f}, una por jugador y por partido (docs/seguimiento.js) ==")
-        for k, c in rep["simples_del_dia"].items():
+    if rep.get("seguimiento"):
+        L.append(f"\n== Seguimiento: {SIMPLES_N} simples a cuota ≥ {SIMPLES_CUOTA_MIN:.2f}, {DOBLES['n']} dobles a ≥ {DOBLES['cuota_min']:.2f} y 1 soñadora a ≥ {SONADORA['cuota_min']:.0f} por día (docs/seguimiento.js) ==")
+        for k, c in rep["seguimiento"].items():
             if c["n"]:
-                L.append(f"  {k:38s} n={c['n']:4d} ({c['menos']} «menos») acierto {c['acierto'] * 100:.1f} % [{c['acierto_ic'][0] * 100:.1f}, {c['acierto_ic'][1] * 100:.1f}]  "
-                         f"cuota {c['cuota_media']:.2f} (hace falta {c['equilibrio'] * 100:.1f} %)  ROI {c['roi'] * 100:+.1f} % [{c['roi_ic'][0] * 100:+.1f}, {c['roi_ic'][1] * 100:+.1f}]  días {c['dias']}")
+                L.append(f"  {k:24s} n={c['n']:4d} ({c['menos']} con «menos») acierto {c['acierto'] * 100:.1f} % [{c['acierto_ic'][0] * 100:.1f}, {c['acierto_ic'][1] * 100:.1f}]  "
+                         f"cuota {c['cuota_media']:.2f} (hace falta {c['equilibrio'] * 100:.1f} %, el modelo decía {c['p_media'] * 100:.1f} %)  ROI {c['roi'] * 100:+.1f} % [{c['roi_ic'][0] * 100:+.1f}, {c['roi_ic'][1] * 100:+.1f}]  días {c['dias']}")
+    if rep["contra_bet365"]:
+        L.append("\n== Betano contra bet365: el «más» de cuota 1,40 a 2,50 según cuál paga más ==")
+        for k, c in rep["contra_bet365"].items():
+            if c["n"]:
+                L.append(f"  {k:24s} n={c['n']:5d} acierto {c['acierto'] * 100:.1f} % (hace falta {c['equilibrio'] * 100:.1f} %)  ROI {c['roi'] * 100:+.1f} % [{c['roi_ic'][0] * 100:+.1f}, {c['roi_ic'][1] * 100:+.1f}]  días {c['dias']}")
     s = rep["sesgo_casa_linea_principal"]
     if s:
         L.append(f"\n== Línea principal ({s['n']:,} líneas): overround medio {s['overround_medio']} ==")

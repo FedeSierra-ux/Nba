@@ -5,9 +5,9 @@ Lee las fotos del historial (docs/data/historial/<fecha>.json) que traen el bloq
 partidos, las arma docs/seguimiento.js desde scripts/foto_sugeridas.js) y los resultados de cada día (docs/data/resultados/<fecha>.json,
 los baja scripts/resultados.py), y escribe docs/data/seguimiento.json con tres tableros, cada uno con su banco de 100 unidades:
 
-  * simples      las 5 apuestas simples del día (stake de 1 a 3 unidades);
-  * combinadas   una doble, una triple y una de cinco patas armadas con esas 5 (2, 1 y 0,5 unidades);
-  * sugeridas    las combinadas de la pantalla Sugeridas, una por nivel (2, 1 y 0,5 unidades).
+  * simples    5 apuestas simples por día (stake de 1 a 3 unidades);
+  * dobles     3 combinadas de dos patas por día, de cuota cercana a 2 o más (2 unidades cada una);
+  * sonadora   1 combinada por día de cuota 5 o más (0,5 unidades).
 
 No usa la red ni toca el historial: solo lee y calcula. Corre en todas las corridas del workflow, después de la foto.
 
@@ -18,26 +18,26 @@ Reglas (las mismas de scripts/resultados.py, que es quien califica):
     todas, se devuelve el stake.
   * partido sin terminar: la apuesta queda pendiente y no entra en ninguna cuenta. Si a los DIAS_ESPERA días sigue sin resultado
     (partido suspendido, o un dato que nunca llegó: resultados.py deja de reintentar a los 7 días), se anula, como hacen las casas.
-  * dobles convertidos (fg2m) no vienen en el box score pero se calculan: tiros de campo convertidos − triples convertidos. Hace falta
-    para las combinadas sugeridas, que a veces traen esa pata.
   * neto de una apuesta ganada = stake × (cuota − 1); perdida = −stake; anulada = 0.
   * rendimiento (yield) = neto / unidades apostadas en apuestas ganadas o perdidas. El banco es 100 + neto acumulado.
-  * error = error estándar del rendimiento, agrupando por DÍA (la doble, la triple y «las cinco» de un día comparten patas: tratarlas
-    como apuestas independientes daría un error un tercio más chico de lo que corresponde). Hacen falta 2 días con apuestas cerradas.
+  * error = error estándar del rendimiento, agrupando por DÍA (las apuestas de un mismo día comparten partidos:
+    tratarlas como independientes daría un error más chico de lo que corresponde). Hacen falta 2 días con apuestas cerradas.
 
 Si la foto o los resultados de un día vienen rotos, ese día se saltea (con aviso por consola) y el resto se calcula igual.
 
-El seguimiento empieza el día DESDE y no se reconstruye hacia atrás: una regla elegida mirando el pasado siempre luce bien en el pasado.
+Solo se leen los bloques «seg» v = 2 (regla 2, versión 0.19.0): la regla 1 de la 0.18.0 elegía con otro criterio y armaba otros tableros.
+El seguimiento empieza el primer día con apuestas (desde DESDE) y no se reconstruye hacia atrás: una regla elegida mirando el pasado siempre luce bien en el pasado.
 
-Formato de seguimiento.json (v = 1):
+Formato de seguimiento.json (v = 2):
   {v, generado_en, desde, banco_inicial, regla, muestra_min, dias_espera,
-   tableros: {simples|combinadas|sugeridas: {apuestas, ganadas, perdidas, anuladas, pendientes, apostado, neto, rendimiento, error,
+   tableros: {simples|dobles|sonadora: {apuestas, ganadas, perdidas, anuladas, pendientes, apostado, neto, rendimiento, error,
               acierto, cuota_media, equilibrio, stake_medio, banco, banco_min, caida_max, dias, dias_positivos, rendimiento_plano,
-              por_stake: {"2": {n, ganadas, apostado, neto}}, por_tipo: {<lado o id>: {n, ganadas, apostado, neto}}}},
+              por_stake: {"2": {n, ganadas, apostado, neto}}, por_tipo: {<tipo>: {n, ganadas, apostado, neto}}}},
    dias: [{fecha, estado: "pendiente" | "parcial" | "cerrado",
            simples:    {apuestas: [{id, j, eq, gid, partido, m, L, lado, cu, p, stake, res, valor, neto[, vencida: 1]}], apostado, neto, banco},
-           combinadas: {apuestas: [{id, nombre, stake, cuota, p, res, pago, neto, legs: [{id, j, eq, gid, partido, m, L, lado, cu, p, res, valor}]}], …},
-           sugeridas:  {igual que combinadas}}]}        (dias va del más viejo al más nuevo)
+           dobles:     {apuestas: [{id, nombre, stake, cuota, p, res, pago, neto, legs: [{id, j, eq, gid, partido, m, L, lado, cu, p, res, valor}]}], …},
+           sonadora:   {igual que dobles}}]}        (dias va del más viejo al más nuevo)
+  tipo de una simple: su lado («mas» | «menos»); de una combinada: «con_menos» si alguna pata es «menos de», si no «solo_mas».
 
 Uso:
   python3 scripts/seguimiento.py [--datos docs/data] [--ahora AAAA-MM-DDTHH:MM:SSZ]
@@ -49,17 +49,16 @@ import argparse, copy, datetime as dt, glob, json, math, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))     # con «python -I» el directorio del script no entra solo
 import resultados as res                                           # noqa: E402
 
-DESDE = "2026-12-29"             # primer día del seguimiento (versión 0.18.0); las fotos anteriores no se miran
+DESDE = "2026-12-29"             # primer día posible del seguimiento; las fotos anteriores no se miran
 BANCO = 100.0                    # unidades con las que arranca cada tablero (igual que docs/seguimiento.js; hay una prueba que lo cuida)
 MUESTRA_MIN = 300                # apuestas cerradas hasta las cuales el rendimiento es ruido (igual que docs/seguimiento.js)
-TABLEROS = ("simples", "combinadas", "sugeridas")
-NOMBRES = {"doble": "Doble", "triple": "Triple", "cinco": "Las cinco", "segura": "Segura", "intermedia": "Intermedia", "sonadora": "Soñadora"}
+TABLEROS = ("simples", "dobles", "sonadora")
+VERSION_SEG = 2                  # el bloque «seg» que escribe docs/seguimiento.js (Seguimiento.foto)
 LADOS = ("mas", "menos")
 STAKE_MAX = 10.0                 # tope de cordura al leer una foto (los stakes de la regla van de 0,5 a 3)
 CUOTA_MAX = 1000.0               # ídem para una cuota (una pata de Betano no pasa de 50)
-PATAS_MAX = 12                   # ídem para las patas de una combinada (la Soñadora tiene 7)
+PATAS_MAX = 12                   # ídem para las patas de una combinada (la soñadora tiene hasta 6)
 DIAS_ESPERA = 7                  # días después de los cuales una apuesta sin resultado se anula (resultados.py reintenta 7 días)
-DERIVADOS = {"fg2m": ("fgm", "fg3m")}   # mercados que se calculan restando dos estadísticas del box score
 ARCHIVO = "seguimiento.json"
 
 
@@ -80,18 +79,6 @@ def _leer(ruta):
 
 
 # =========================================================================== calificación
-def valor_de(st, m):
-    """Valor del mercado m en las estadísticas st de un jugador (None si no se puede calcular). Además de lo que sabe
-    resultados.valor_mercado, los DERIVADOS (dobles convertidos = tiros de campo − triples)."""
-    if not isinstance(st, dict) or not isinstance(m, str):
-        return None
-    if m in DERIVADOS:
-        a, b = (st.get(k) for k in DERIVADOS[m])
-        return a - b if _num(a) and _num(b) and a >= b else None
-    v = res.valor_mercado(st, m)
-    return v if _num(v) else None
-
-
 def calificar_pata(x, rs, gid_de=None):
     """(resultado, valor real) de una pata {id, gid, m, L, lado} contra los resultados del día. resultado: 'ganada' | 'perdida' |
     'anulada' | None (sin calificar). Las mismas reglas que resultados.calificar (hay una prueba que las compara); el «menos» es el
@@ -110,8 +97,8 @@ def calificar_pata(x, rs, gid_de=None):
     minutos = st.get("min")
     if not _num(minutos) or minutos <= 0:
         return res.ANULADA, None         # no jugó: la casa anula la pata
-    v = valor_de(st, x.get("m"))
-    if v is None:
+    v = res.valor_mercado(st, x["m"]) if isinstance(x.get("m"), str) else None
+    if not _num(v):
         return None, None
     if v == x["L"]:
         return res.ANULADA, v            # empate: solo posible con líneas enteras
@@ -178,10 +165,10 @@ def nombres_partidos(foto, rs):
 
 
 def apuestas_de(foto, rs, vencido=False):
-    """Las apuestas del día, limpias y calificadas: {simples: [...], combinadas: [...], sugeridas: [...]} o None si la foto no trae «seg».
+    """Las apuestas del día, limpias y calificadas: {simples: [...], dobles: [...], sonadora: [...]} o None si la foto no trae un «seg» v = 2.
     vencido = pasaron DIAS_ESPERA días: lo que siga sin resultado se anula (y queda marcado con vencida = 1)."""
     seg = foto.get("seg") if isinstance(foto, dict) else None
-    if not isinstance(seg, dict) or seg.get("v") != 1 or not isinstance(seg.get("simples"), list):
+    if not isinstance(seg, dict) or seg.get("v") != VERSION_SEG or not isinstance(seg.get("simples"), list):
         return None
     nombres = {_clave(x): (x.get("j"), x.get("eq")) for x in _lista(foto.get("lineas")) if _clave(x) is not None}
     partidos = nombres_partidos(foto, rs)
@@ -196,43 +183,36 @@ def apuestas_de(foto, rs, vencido=False):
             p["res"], p["vencida"] = res.ANULADA, 1
         return p
 
-    def combinada(ident, stake, legs, p_conj):
-        legs = [pata_calificada(x) for x in legs]
-        if stake is None or not isinstance(ident, str) or not 2 <= len(legs) <= PATAS_MAX or any(x is None for x in legs):
+    def combinada(ident, nombre, c):
+        stake, p_conj = _stake(c), c.get("p") if isinstance(c, dict) else None
+        legs = [pata_calificada(x) for x in _lista(c.get("legs"))] if isinstance(c, dict) else []
+        if stake is None or not 2 <= len(legs) <= PATAS_MAX or any(x is None for x in legs):
             return None
         cuota = 1.0
         for x in legs:
             cuota *= x["cu"]
         estado, pago = res.calificar_combinada([x["res"] for x in legs], [x["cu"] for x in legs])
-        return {"id": ident, "nombre": NOMBRES.get(ident, ident), "stake": stake, "cuota": _r(cuota, 3), "p": p_conj if _num(p_conj) else None,
+        return {"id": ident, "nombre": nombre, "stake": stake, "cuota": _r(cuota, 3), "p": p_conj if _num(p_conj) else None,
                 "res": estado, "pago": _r(pago, 3), "neto": _r(neto_de(estado, stake, pago)), "legs": legs}
 
-    simples, crudas = [], []
+    simples = []
     for x in seg["simples"]:
         p, stake = pata_calificada(x), _stake(x)
         if p is None or stake is None:
             continue
-        crudas.append(x)
         p["stake"] = stake
         p["neto"] = _r(neto_de(p["res"], stake, p["cu"]))
         simples.append(p)
-    combinadas = []
-    for c in _lista(seg.get("combinadas")):
-        n = c.get("n") if isinstance(c, dict) else None
-        if not isinstance(n, int) or isinstance(n, bool) or n < 2 or n > len(crudas) or len(crudas) != len(seg["simples"]):
-            continue
-        x = combinada(c.get("id"), _stake(c), crudas[:n], c.get("p"))
-        if x:
-            combinadas.append(x)
-    sugeridas, lista = [], _lista(foto.get("sugeridas"))
-    for c in _lista(seg.get("sugeridas")):
-        i = c.get("i") if isinstance(c, dict) else None
-        if not isinstance(i, int) or isinstance(i, bool) or not 0 <= i < len(lista) or not isinstance(lista[i], dict) or lista[i].get("id") != c.get("id"):
-            continue
-        x = combinada(c.get("id"), _stake(c), _lista(lista[i].get("legs")), lista[i].get("p"))
-        if x:
-            sugeridas.append(x)
-    return {"simples": simples, "combinadas": combinadas, "sugeridas": sugeridas}
+    dobles = [combinada("doble", f"Doble {i + 1}", c) for i, c in enumerate(_lista(seg.get("dobles")))]
+    sonadora = [combinada("sonadora", "Soñadora", c) for c in _lista(seg.get("sonadora"))]
+    return {"simples": simples, "dobles": [x for x in dobles if x], "sonadora": [x for x in sonadora if x]}
+
+
+def tipo_de(a):
+    """Con qué fila del desglose va una apuesta (ver «tipo» en la cabecera)."""
+    if "legs" not in a:
+        return a["lado"]
+    return "con_menos" if any(x["lado"] == "menos" for x in a["legs"]) else "solo_mas"
 
 
 # =========================================================================== cuentas
@@ -290,7 +270,7 @@ class Cuenta:
         rend = self.neto / self.apostado if self.apostado else None
         error = None
         d = len(self.por_dia)
-        if d >= 2 and self.apostado:
+        if d >= 2 and self.apostado and self.ganadas and self.perdidas:      # todas ganadas o todas perdidas: daría «± 0», que es lo contrario de lo que se sabe
             # error estándar de un cociente con los días como unidad: desvío de (neto del día − rendimiento × apostado del día)
             error = math.sqrt(sum((n - rend * a) ** 2 for a, n in self.por_dia) * d / (d - 1)) / self.apostado
         cuota = self.suma_cuotas / jugadas if jugadas else None
@@ -313,7 +293,7 @@ def _dia(fecha, foto, rs, cuentas, vencido):
     for t in TABLEROS:
         neto = apostado = 0.0
         for a in ap[t]:
-            cuentas[t].sumar(a, a.get("lado") if t == "simples" else a["id"])
+            cuentas[t].sumar(a, tipo_de(a))
             if a["res"] in (res.GANADA, res.PERDIDA):
                 neto += a["neto"]
                 apostado += a["stake"]
@@ -349,7 +329,7 @@ def armar(dias, ahora=None, avisos=None):
             r = foto["seg"].get("regla")
             regla = r if isinstance(r, int) and not isinstance(r, bool) else regla
             salida.append(dia)
-    return {"v": 1, "generado_en": ahora.strftime("%Y-%m-%dT%H:%M:%SZ"), "desde": DESDE, "banco_inicial": BANCO, "regla": regla, "muestra_min": MUESTRA_MIN,
+    return {"v": 2, "generado_en": ahora.strftime("%Y-%m-%dT%H:%M:%SZ"), "desde": salida[0]["fecha"] if salida else DESDE, "banco_inicial": BANCO, "regla": regla, "muestra_min": MUESTRA_MIN,
             "dias_espera": DIAS_ESPERA, "tableros": {t: cuentas[t].dict() for t in TABLEROS}, "dias": salida}
 
 

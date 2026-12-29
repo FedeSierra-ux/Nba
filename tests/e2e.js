@@ -3543,8 +3543,8 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
   const segLargo = () => { const d = fxSeg(), viejos = ['2026-12-19', '2026-12-20', '2026-12-21', '2026-12-22'].map((f, i) => Object.assign(JSON.parse(JSON.stringify(d.dias[i])), { fecha: f })); d.desde = viejos[0].fecha; d.dias = viejos.concat(d.dias); return d; };
   // una simple del seguimiento a partir de una candidata de hoy ({g, lado, L, cu, p, stake})
   const simpleDe = (x, extra) => Object.assign({ id: x.g.id, j: x.g.j, eq: x.g.eq, gid: x.g.gid, partido: x.g.eq + ' – ' + x.g.riv, m: x.g.m, L: x.L, lado: x.lado, cu: x.cu, p: x.p, stake: x.stake || 1, res: null, valor: null, neto: null }, extra || {});
-  const diaSeg = (fecha, simples, x) => Object.assign({ fecha, estado: 'pendiente', simples: { apuestas: simples, apostado: 0, neto: 0, banco: 100 }, combinadas: { apuestas: [], apostado: 0, neto: 0, banco: 100 }, sugeridas: { apuestas: [], apostado: 0, neto: 0, banco: 100 } }, x || {});
-  const docSeg = (dias, x) => Object.assign({ v: 1, generado_en: DATOS.generado_en, desde: DATOS.fecha, banco_inicial: 100, muestra_min: 300, tableros: {}, dias }, x || {});
+  const diaSeg = (fecha, simples, x) => Object.assign({ fecha, estado: 'pendiente', simples: { apuestas: simples, apostado: 0, neto: 0, banco: 100 }, dobles: { apuestas: [], apostado: 0, neto: 0, banco: 100 }, sonadora: { apuestas: [], apostado: 0, neto: 0, banco: 100 } }, x || {});
+  const docSeg = (dias, x) => Object.assign({ v: 2, generado_en: DATOS.generado_en, desde: DATOS.fecha, banco_inicial: 100, muestra_min: 300, tableros: {}, dias }, x || {});
   // Página con data/seguimiento.json servido por la prueba: un documento, un texto tal cual, 404 (no existe) o 'red' (sin red); o una función que devuelve
   // cualquiera de esos (para cambiarlo entre una lectura y otra).
   // op: {datos (hoy.json propio), hash, errores (lista propia: un 404 deja un error de consola), tablero (el guardado en el navegador), cada (ms para volver a leer el archivo)}
@@ -3576,8 +3576,8 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
   const hoySeg = Seg.simples(GRUPOS);
 
   await paso('seguimiento: sin data/seguimiento.json (404), con un archivo que no se entiende o sin red → estado vacío con la fecha de inicio, sin cartel de error, y «Las 5 de hoy» provisorias', async () => {
-    const casos = [[404, Seg.DESDE], ['red', Seg.DESDE], ['{"v":1,"dias":[', Seg.DESDE], ['null', Seg.DESDE], ['[]', Seg.DESDE], ['"hola"', Seg.DESDE], [{ v: 2, desde: '2027-01-05', dias: [] }, Seg.DESDE],
-      [{ v: 1, desde: '2027-01-05', banco_inicial: 100, tableros: {}, dias: [] }, '2027-01-05'], [{ v: 1, dias: [{ fecha: 'ayer' }, null, 7, { fecha: '2026-12-29', simples: { apuestas: [{ j: 'sin nada más' }] } }] }, Seg.DESDE]];
+    const casos = [[404, Seg.DESDE], ['red', Seg.DESDE], ['{"v":1,"dias":[', Seg.DESDE], ['null', Seg.DESDE], ['[]', Seg.DESDE], ['"hola"', Seg.DESDE], [{ v: 1, desde: '2027-01-05', dias: [] }, Seg.DESDE],
+      [{ v: 2, desde: '2027-01-05', banco_inicial: 100, tableros: {}, dias: [] }, '2027-01-05'], [{ v: 2, dias: [{ fecha: 'ayer' }, null, 7, { fecha: '2026-12-29', simples: { apuestas: [{ j: 'sin nada más' }] } }] }, Seg.DESDE]];
     for (const [doc, desde] of casos) {
       const propios = [], donde = 'seguimiento ' + JSON.stringify(doc).slice(0, 30);
       const q = await paginaSeg(movilS, 'móvil-seg-vacío', doc, { errores: propios, datos: datosSeg() });
@@ -3613,7 +3613,7 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     assert.strictEqual(await q.locator('#seguimiento .sg-ejemplo').count(), 0, 'sin el cartel de datos de ejemplo');
     // tableros: radiogroup con uno elegido y uno solo en el orden de tabulación
     assert.deepStrictEqual(await q.$$eval('#sg-tableros [role="radio"]', (bs) => bs.map((b) => [b.dataset.sgT, b.getAttribute('aria-checked'), b.tabIndex, b.textContent])),
-      [['simples', 'true', 0, 'Las 5 del día'], ['combinadas', 'false', -1, 'Combinadas con las 5'], ['sugeridas', 'false', -1, 'Sugeridas de la página']]);
+      [['simples', 'true', 0, 'Simples'], ['dobles', 'false', -1, 'Dobles'], ['sonadora', 'false', -1, 'Soñadora']]);
     const tiles = (p) => p.$$eval('#seguimiento .sg-tile', (ts) => ts.map((t) => [t.querySelector('dt').textContent, t.querySelector('.sg-num').textContent, (t.querySelector('small') || {}).textContent || '']));
     const resumen = async (tablero) => {
       const t = limpio.tableros[tablero], m = Seg.muestra(limpio, tablero), ti = (await tiles(q)).map((x) => x.map(sinNb));
@@ -3638,7 +3638,7 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
       t: s.querySelector('title').textContent, d: s.querySelector('desc').textContent, base: !!s.querySelector('.sg-base'), max: document.querySelector('#sg-rango').max, valor: document.querySelector('#sg-rango').value,
       voz: document.querySelector('#sg-rango').getAttribute('aria-valuetext'), lectura: document.querySelector('#sg-lectura').textContent, ejeBase: (document.querySelector('.sg-eje-base') || {}).textContent, alto: s.getBoundingClientRect().height }; });
     assert.deepStrictEqual([gr.pts, gr.rol, gr.base, gr.max, gr.valor, gr.ejeBase], [n + 1, 'img', true, String(n), String(n), '100']);
-    assert.match(gr.t, /Banco de «Las 5 del día» día por día/); assert.match(sinNb(gr.d), new RegExp('Empezó en 100 u y después de 9 días con resultados está en ' + sinNb(Seg.fU(serie[n].banco))));
+    assert.match(gr.t, /Banco de «Simples» día por día/); assert.match(sinNb(gr.d), new RegExp('Empezó en 100 u y después de 9 días con resultados está en ' + sinNb(Seg.fU(serie[n].banco))));
     assert.match(sinNb(gr.lectura), new RegExp('^' + sinNb(Seg.fU(serie[n].banco)) + ' ' + Seg.diaTexto(serie[n].fecha, true) + ' · día '));
     assert.ok(gr.alto >= 120, 'el gráfico tiene alto');
     // teclado: con el foco en el gráfico las flechas recorren los días y la lectura acompaña
@@ -3695,19 +3695,17 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     await q.evaluate(() => { document.querySelector('#seguimiento .sg-como').open = true; });
     const niveles = await q.$$eval('#vista-seguimiento h2, #vista-seguimiento h3, #vista-seguimiento h4, #vista-seguimiento h5', (hs) => hs.map((h) => +h.tagName[1]));
     assert.strictEqual(niveles[0], 2); niveles.forEach((x, i) => { if (i) assert.ok(x <= niveles[i - 1] + 1, 'salto de título: ' + niveles.join('')); });
-    assert.match(sinNb(await q.textContent('#seguimiento .sg-como')), /Las 5 del día.*Candidatas.*cuota de Betano de 1,40 o más.*Stake.*3 u si es \+1% o más, 2 u si es −2% o más y 1 u si es menos.*Doble \(las 2 primeras, 2 u\).*Segura 2 u.*Cómo se corrigen.*Es una reconstrucción, no el registro/);
-    // …y dicen lo mismo que la regla de docs/seguimiento.js: el intervalo con un decimal (sin redondearlo a favor), lo que hacía falta, y nada de «la que más acertó»
+    assert.match(sinNb(await q.textContent('#seguimiento .sg-como')), /Qué líneas entran.*Orientado al «más de».*1,40 o más \(1,50 en las simples\).*muy claro \(el modelo le da 72% o más\) o muy beneficioso \(valor esperado de \+10% o más, con al menos 60% de probabilidad\).*Simples.*Stake.*3 u si es \+1% o más, 2 u si es −2% o más y 1 u si es menos.*Dobles3 combinadas de 2 patas.*2 u cada una.*Soñadora1 combinada de cuota 5,00 o más, 0,5 u.*3 a 6 patas.*Cómo se corrigen.*Es una reconstrucción, no el registro/);
+    // …y dicen lo mismo que la regla de docs/seguimiento.js: acierto, lo que hacía falta e intervalo con un decimal, también cuando dio pérdida
     const R = Seg.RECONSTRUIDO, como = sinNb(await q.textContent('#seguimiento .sg-como'));
-    assert.ok(como.includes(`ordenar por la probabilidad del modelo acertó ${R.ganadas} de ${R.n} (${Seg.fPct(R.ganadas / R.n)}) a cuota media ${U.fC(R.cuota_media)}, cuando hacía falta ${Seg.fPct(R.equilibrio)} para no perder`), como.slice(-700));
-    assert.ok(como.includes(`el intervalo del rendimiento va de ${Seg.fPctS(R.roi_ic[0])} a ${Seg.fPctS(R.roi_ic[1])}, o sea que también puede dar pérdida`), como.slice(-500));
-    assert.match(Seg.fPctS(R.roi_ic[0]) + ' ' + Seg.fPctS(R.roi_ic[1]), /^−\d+,\d% \+\d+,\d%$/, 'con un decimal');
-    assert.doesNotMatch(como, /la que más acertó|fue la que más/);
-    assert.match(como, /no hay diferencia medible entre las tres/);
-    assert.match(como, /solo se siguen las combinadas en las que todas las patas se pueden corregir.*Los dobles convertidos sí se pueden: se corrigen como tiros de campo convertidos menos triples convertidos/);
+    for (const t of Seg.TABLEROS) {
+      const x = R[t];
+      assert.ok(como.includes(sinNb(`${Seg.NOMBRE_TABLERO[t]}: ${x.ganadas} de ${x.n} (${Seg.fPct(x.ganadas / x.n)}) a cuota media ${U.fC(x.cuota_media)}; hacía falta ${Seg.fPct(x.equilibrio)}. Rendimiento a apuesta fija ${Seg.fPctS(x.roi)}${x.roi_ic[0] === x.roi_ic[1] ? '' : ` (entre ${Seg.fPctS(x.roi_ic[0])} y ${Seg.fPctS(x.roi_ic[1])})`}.`)), t + ': ' + como.slice(-1200));
+    }
     assert.match(como, /El «±» es su margen de error: se calcula por día .*aparece recién desde el segundo día con apuestas cerradas/);
     assert.match(como, /Si a los 7 días sigue sin resultado .*se anula/);
     assert.match(como, /alrededor de 1 de cada 10 se anula/);
-    await sinScrollHorizontal(q, 'Seguimiento, las 5 del día'); await captura(q, 'm-seguimiento');
+    await sinScrollHorizontal(q, 'Seguimiento, simples'); await captura(q, 'm-seguimiento');
     await q.evaluate(() => { document.querySelector('#seguimiento .sg-como').open = false; });
     // con el dedo: el día que se toca en el gráfico QUEDA marcado al levantar el dedo (pointerleave llega también ahí: solo el mouse «se va»)
     await q.locator('#sg-area').scrollIntoViewIfNeeded();
@@ -3721,39 +3719,39 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     await q.evaluate(() => window.scrollBy(0, 400)); await esperar(q, 350);
     assert.strictEqual(sinNb(await q.textContent('#sg-lectura')), '100 u Inicio', 'y sigue marcado después de desplazar la página');
     // otro tablero: con un toque; queda guardado
-    await q.click('#sg-tableros [data-sg-t="combinadas"]'); await esperar(q);
+    await q.click('#sg-tableros [data-sg-t="dobles"]'); await esperar(q);
     assert.deepStrictEqual(await q.$$eval('#sg-tableros [role="radio"]', (bs) => bs.map((b) => [b.getAttribute('aria-checked'), b.tabIndex])), [['false', -1], ['true', 0], ['false', -1]]);
-    assert.strictEqual(await q.evaluate((k) => localStorage.getItem(k), CL_SEG), '"combinadas"');
-    const tc = await resumen('combinadas');
-    assert.strictEqual(sinNb((await st(q)).anuncio), 'Combinadas con las 5: banco ' + sinNb(Seg.fU(tc.banco)) + ', ' + (tc.ganadas + tc.perdidas) + ' apuestas cerradas.');
+    assert.strictEqual(await q.evaluate((k) => localStorage.getItem(k), CL_SEG), '"dobles"');
+    const tc = await resumen('dobles');
+    assert.strictEqual(sinNb((await st(q)).anuncio), 'Dobles: banco ' + sinNb(Seg.fU(tc.banco)) + ', ' + (tc.ganadas + tc.perdidas) + ' apuestas cerradas.');
     dg = await desg();
-    assert.deepStrictEqual(dg.map((x) => x.h), ['Por stake', 'Por combinada']);
-    assert.deepStrictEqual(dg[1].filas.map((f) => f.map(sinNb)), filasDesg('combinadas', 'por_tipo'));
+    assert.deepStrictEqual(dg.map((x) => x.h), ['Por lado'], 'todas las dobles llevan el mismo stake: sin tabla por stake');
+    assert.deepStrictEqual(dg[0].filas.map((f) => f.map(sinNb)), filasDesg('dobles', 'por_tipo'));
     assert.strictEqual((await dias()).length, 7, 'de nuevo los últimos 7');
     const c25 = (await apuestas('2026-12-25')).map(sinNb);
-    assert.match(c25[0], /^Doble 2 patasCuota2,07Stake2 uModelo\d+%✓ Ganadapagó 1,44 \(cuota recalculada\)Neto \+0,88 u/, 'una pata anulada: lo que pagó');
+    assert.match(c25[0], /^Doble 1 2 patasCuota2,07Stake2 uModelo\d+%✓ Ganadapagó 1,44 \(cuota recalculada\)Neto \+0,88 u/, 'una pata anulada: lo que pagó');
     assert.match(c25[0], /✓Ganada: LeBron James Menos de 1,5 robos [A-Z]{3} · cuota 1,44 · hizo 1–Anulada: Davion Mitchell Menos de 1,5 robos [A-Z]{3} · cuota 1,44 · no jugó$/, 'las patas con su resultado en texto');
-    assert.match(c25[2], /^Las cinco 5 patas.*✗ PerdidaNeto −0,5 u/);
-    await sinScrollHorizontal(q, 'Seguimiento, combinadas'); await captura(q, 'm-seguimiento-combinadas');
+    assert.match(c25[1], /^Doble 2 2 patas.*✗ PerdidaNeto −2 u/);
+    await sinScrollHorizontal(q, 'Seguimiento, dobles'); await captura(q, 'm-seguimiento-dobles');
     // teclado: las flechas eligen el siguiente y llevan el foco
     await q.focus('#sg-tableros [aria-checked="true"]'); await q.keyboard.press('ArrowRight'); await esperar(q);
-    assert.strictEqual(await q.evaluate(() => document.activeElement.dataset.sgT + '|' + document.activeElement.getAttribute('aria-checked')), 'sugeridas|true');
+    assert.strictEqual(await q.evaluate(() => document.activeElement.dataset.sgT + '|' + document.activeElement.getAttribute('aria-checked')), 'sonadora|true');
     assert.notStrictEqual(await q.evaluate(() => getComputedStyle(document.activeElement).outlineStyle), 'none', 'foco visible');
-    await resumen('sugeridas');
-    assert.deepStrictEqual((await desg())[1].filas.map((f) => f[0]), ['Intermedia', 'Soñadora']);
+    await resumen('sonadora');
+    assert.deepStrictEqual((await desg())[0].filas.map((f) => f[0]), ['Solo «más de»']);
     await q.keyboard.press('ArrowRight'); await esperar(q);
     assert.strictEqual(await q.evaluate(() => document.activeElement.dataset.sgT), 'simples', 'da la vuelta');
     await q.keyboard.press('End'); await esperar(q);
-    assert.strictEqual(await q.evaluate((k) => localStorage.getItem(k), CL_SEG), '"sugeridas"');
-    await sinScrollHorizontal(q, 'Seguimiento, sugeridas'); await captura(q, 'm-seguimiento-sugeridas');
+    assert.strictEqual(await q.evaluate((k) => localStorage.getItem(k), CL_SEG), '"sonadora"');
+    await sinScrollHorizontal(q, 'Seguimiento, soñadora'); await captura(q, 'm-seguimiento-sonadora');
     // al recargar sigue el tablero elegido; salir y volver no rearma la pantalla
     await ir(q, '#/seguimiento'); await q.waitForSelector('#seguimiento .sg-dia');
-    assert.strictEqual(await q.getAttribute('#sg-tableros [aria-checked="true"]', 'data-sg-t'), 'sugeridas');
-    assert.strictEqual(sinNb(await q.textContent('#h-sg-res')), 'Sugeridas de la página: cómo va');
+    assert.strictEqual(await q.getAttribute('#sg-tableros [aria-checked="true"]', 'data-sg-t'), 'sonadora');
+    assert.strictEqual(sinNb(await q.textContent('#h-sg-res')), 'Soñadora: cómo va');
     await q.click('#nav-secciones a[data-vista="lineas"]'); await esperar(q); await q.click('#nav-secciones a[data-vista="seguimiento"]'); await esperar(q);
     s = await st(q);
     assert.deepStrictEqual([s.hash, s.visibles.join(), s.foco], ['#/seguimiento', 'seguimiento', 'h-seg']);
-    assert.strictEqual(await q.getAttribute('#sg-tableros [aria-checked="true"]', 'data-sg-t'), 'sugeridas');
+    assert.strictEqual(await q.getAttribute('#sg-tableros [aria-checked="true"]', 'data-sg-t'), 'sonadora');
     await q.evaluate(() => localStorage.clear()); await q.close();
     // un tablero guardado que no existe no rompe nada: se abre el primero; con la muestra completa los números llevan color (y siguen con su signo)
     q = await paginaSeg(movilS, 'móvil-seg-muestra', Object.assign(segLargo(), { muestra_min: 10, ejemplo: true }), { datos: datosSeg(), tablero: 'inventado' });
@@ -3780,18 +3778,18 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
       document.querySelectorAll('#seguimiento [data-sg-mas]').length, document.querySelector('#seguimiento .sg-dia').dataset.estado, document.querySelector('#seguimiento .sg-estado').textContent]), [0, 0, 1, 0, 'pendiente', 'Pendiente']);
     assert.strictEqual(sinNb(await q.textContent('#seguimiento .sg-dia-nums')), 'En juego 6 uBanco 100 u');
     assert.deepStrictEqual(await q.$$eval('#seguimiento .sg-ap .sg-res', (l) => l.map((x) => x.textContent.replace(/\s+/g, ' '))), Array(5).fill('… PendienteNeto —'));
-    await q.click('#sg-tableros [data-sg-t="combinadas"]'); await esperar(q);
-    assert.strictEqual(sinNb(await q.textContent('#seguimiento .sg-dia-nums')), 'En juego 3,5 uBanco 100 u');
-    assert.strictEqual(await q.locator('#seguimiento .sg-comb .sg-patas li').count(), 10, 'doble + triple + las cinco');
+    await q.click('#sg-tableros [data-sg-t="dobles"]'); await esperar(q);
+    assert.strictEqual(sinNb(await q.textContent('#seguimiento .sg-dia-nums')), 'En juego 6 uBanco 100 u');
+    assert.strictEqual(await q.locator('#seguimiento .sg-comb .sg-patas li').count(), 6, 'tres dobles');
     await sinScrollHorizontal(q, 'Seguimiento con un día pendiente'); await captura(q, 'm-seguimiento-pendiente');
     await q.evaluate(() => localStorage.clear()); await q.close();
     // un día cerrado y otro parcial (con una vencida): «va 1» para el gráfico, estado «Parcial», neto y lo que sigue en juego, y un tablero sin apuestas ese día
     const fx = fxSeg(), cerrado = fx.dias[4], parcial = JSON.parse(JSON.stringify(pend));
     Object.assign(parcial.simples.apuestas[0], { res: 'ganada', valor: 1, neto: 0.42 }); Object.assign(parcial.simples.apuestas[1], { res: 'anulada', valor: null, neto: 0, vencida: 1 });
-    Object.assign(parcial, { estado: 'parcial' }); Object.assign(parcial.simples, { apostado: 1, neto: 0.42, banco: 104.86 }); parcial.combinadas = { apuestas: [], apostado: 0, neto: 0, banco: 100 };
-    // una sugerida con una pata que se anuló por vencida (y otra porque el jugador no jugó): cada una dice por qué
+    Object.assign(parcial, { estado: 'parcial' }); Object.assign(parcial.simples, { apostado: 1, neto: 0.42, banco: 104.86 }); parcial.dobles = { apuestas: [], apostado: 0, neto: 0, banco: 100 };
+    // una soñadora con una pata que se anuló por vencida (y otra porque el jugador no jugó): cada una dice por qué
     const pataDe = (i, x) => { const l = Object.assign(JSON.parse(JSON.stringify(pend.simples.apuestas[i])), x); delete l.stake; delete l.neto; return l; };
-    parcial.sugeridas = { apuestas: [{ id: 'segura', nombre: 'Segura', stake: 2, cuota: 2.9, p: 0.4, res: 'ganada', pago: 1.42, neto: 0.84,
+    parcial.sonadora = { apuestas: [{ id: 'sonadora', nombre: 'Soñadora', stake: 2, cuota: 2.9, p: 0.4, res: 'ganada', pago: 1.42, neto: 0.84,
       legs: [pataDe(0, { res: 'ganada', valor: 1 }), pataDe(1, { res: 'anulada', valor: null, vencida: 1 }), pataDe(2, { res: 'anulada', valor: null })] }], apostado: 2, neto: 0.84, banco: 100.84 };
     for (const t of Seg.TABLEROS) cerrado[t].banco = Math.round((100 + cerrado[t].neto) * 100) / 100;
     q = await paginaSeg(movilS, 'móvil-seg-un-día', docSeg([cerrado, pend], { desde: cerrado.fecha }), { datos: datosSeg() });
@@ -3815,9 +3813,9 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     assert.deepStrictEqual((await q.$$eval('#seguimiento .sg-dia >> nth=0 >> .sg-res', (l) => l.map((x) => x.textContent.replace(/\s+/g, ' ')))).slice(0, 3).map(sinNb), ['✓ Ganadahizo 1Neto +0,42 u', '– Anuladasin resultado a los 5 díasNeto 0 u', '… PendienteNeto —']);
     assert.doesNotMatch(sinNb(await q.textContent('#seguimiento .sg-dia >> nth=0')), /no jugó/, 'una vencida no dice «no jugó»');
     assert.match(sinNb(await q.textContent('#seguimiento .sg-como')), /Si a los 5 días sigue sin resultado/, 'los días de espera son los del archivo');
-    await q.click('#sg-tableros [data-sg-t="combinadas"]'); await esperar(q);
-    assert.match(sinNb(await q.textContent('#seguimiento .sg-dia >> nth=0')), /Este día no se jugó ninguna combinada con las 5/);
-    await q.click('#sg-tableros [data-sg-t="sugeridas"]'); await esperar(q);
+    await q.click('#sg-tableros [data-sg-t="dobles"]'); await esperar(q);
+    assert.match(sinNb(await q.textContent('#seguimiento .sg-dia >> nth=0')), /Este día no se pudo armar ninguna doble/);
+    await q.click('#sg-tableros [data-sg-t="sonadora"]'); await esperar(q);
     const patasV = (await q.$$eval('#seguimiento .sg-dia >> nth=0 >> .sg-patas li', (l) => l.map((x) => x.textContent))).map(sinNb);
     assert.strictEqual(patasV.length, 3);
     assert.match(patasV[0], /^✓Ganada: .* · hizo 1$/);
@@ -4026,13 +4024,13 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     // id y gid válidos: así el nombre hostil llega a una fila CON enlace (href, title) y con «+» (aria-label); la última lleva además un id y un partido hostiles
     const mala = (x, extra) => simpleDe(x, Object.assign({ j: X + x.g.j, eq: '<b>', partido: X }, extra || {}));
     const dia = diaSeg(DATOS.fecha, hoySeg.map((x, i) => mala(x, i === 1 ? { res: 'ganada', valor: 1, neto: 1 } : i === ult && ult > 1 ? { id: Y, gid: Y } : null)), { estado: X,
-      combinadas: { apuestas: [{ id: 'doble', nombre: X, stake: 2, cuota: 2.1, p: 0.4, res: null, pago: null, neto: null, legs: hoySeg.slice(0, 2).map((x) => mala(x)) }, { id: X, nombre: 'no entra', stake: 1, cuota: 3, legs: [mala(hoySeg[0])] },
+      dobles: { apuestas: [{ id: 'doble', nombre: X, stake: 2, cuota: 2.1, p: 0.4, res: null, pago: null, neto: null, legs: hoySeg.slice(0, 2).map((x) => mala(x)) }, { id: X, nombre: 'no entra', stake: 1, cuota: 3, legs: [mala(hoySeg[0])] },
         { id: '__proto__', stake: 1, cuota: 3, legs: hoySeg.slice(0, 2).map((x) => mala(x)) }, { id: 'constructor', stake: 1, cuota: 3, res: 'ganada', pago: 3, neto: 2, legs: hoySeg.slice(0, 2).map((x) => mala(x)) },
         { id: 'tostring', stake: 1, cuota: 3, res: 'perdida', pago: 0, neto: -1, legs: hoySeg.slice(0, 2).map((x) => mala(x)) }], apostado: 0, neto: 0, banco: 100 } });
     const tipos = (propios) => JSON.parse('{"__proto__":{"n":1,"ganadas":1,"apostado":1,"neto":1},"constructor":{"n":2,"ganadas":1,"apostado":2,"neto":1},"prototype":{"n":1,"ganadas":1,"apostado":1,"neto":1},' + propios + '}');
     const doc = docSeg([diaSeg('2026-01-01', [mala(hoySeg[0], { res: 'perdida', valor: 9, neto: -1 })], { estado: 'cerrado' }), dia],
       { desde: X, generado_en: X, tableros: { simples: { banco: X, por_tipo: Object.assign(tipos('"menos":{"n":1,"ganadas":0,"apostado":1,"neto":-1}'), { [X]: { n: 1, ganadas: 1, apostado: 1, neto: 1 } }), por_stake: Object.assign(tipos('"1":{"n":1,"ganadas":0,"apostado":1,"neto":-1}'), { [X]: { n: 1 } }), perdidas: 1, apuestas: 1 },
-        combinadas: { apuestas: 2, ganadas: 1, perdidas: 1, apostado: 2, neto: 1, banco: 101, por_tipo: tipos('"tostring":{"n":1,"ganadas":0,"apostado":1,"neto":-1}'), por_stake: tipos('"1":{"n":2,"ganadas":1,"apostado":2,"neto":1}') } } });
+        dobles: { apuestas: 2, ganadas: 1, perdidas: 1, apostado: 2, neto: 1, banco: 101, por_tipo: tipos('"tostring":{"n":1,"ganadas":0,"apostado":1,"neto":-1}'), por_stake: tipos('"1":{"n":2,"ganadas":1,"apostado":2,"neto":1}') } } });
     assert.ok(JSON.stringify(doc).includes('"__proto__":{"n":1'), 'el archivo que se sirve trae la clave «__proto__» de verdad');
     const q = await paginaSeg(movilS, 'móvil-seg-hostil', doc, { datos: datosSeg() });
     await q.waitForSelector('#seguimiento .sg-dia');
@@ -4050,12 +4048,12 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
       else { assert.match(e.href, new RegExp('^#/jugador/' + hoySeg[k].g.id + '(\\?[\\w=&.%-]*)?$'), 'href limpio'); assert.strictEqual(e.attrs, 'class,href'); }
     });
     assert.ok(enlaces.some((e) => e.href), 'hay filas con enlace');
-    for (const t of ['combinadas', 'sugeridas', 'simples']) { await q.click(`#sg-tableros [data-sg-t="${t}"]`); await esperar(q); await q.evaluate(() => { document.querySelectorAll('#seguimiento details').forEach((d) => { d.open = true; }); }); assert.deepStrictEqual(await mira(), limpio, t); }
+    for (const t of ['dobles', 'sonadora', 'simples']) { await q.click(`#sg-tableros [data-sg-t="${t}"]`); await esperar(q); await q.evaluate(() => { document.querySelectorAll('#seguimiento details').forEach((d) => { d.open = true; }); }); assert.deepStrictEqual(await mira(), limpio, t); }
     // desgloses: ni «__proto__» ni «constructor» ni «prototype» como fila; lo demás, como texto
     assert.deepStrictEqual(await q.$$eval('#seguimiento .sg-desglose', (ss) => ss.map((sec) => [...sec.querySelectorAll('tbody th')].map((th) => th.textContent.replace(/\u00a0/g, ' ')))), [['1 u'], ['Menos de']]);
-    await q.click('#sg-tableros [data-sg-t="combinadas"]'); await esperar(q);
+    await q.click('#sg-tableros [data-sg-t="dobles"]'); await esperar(q);
     assert.deepStrictEqual(await q.$$eval('#seguimiento .sg-dia >> nth=0 >> .sg-comb .sg-quien b', (bs) => bs.map((b) => b.textContent)), [X.slice(0, 30), 'tostring'], 'las combinadas con un id raro, «__proto__» o «constructor» se descartan');
-    assert.deepStrictEqual(await q.$$eval('#seguimiento .sg-desglose', (ss) => ss.map((sec) => [...sec.querySelectorAll('tbody th')].map((th) => th.textContent.replace(/\u00a0/g, ' ')))), [['1 u'], ['tostring']]);
+    assert.deepStrictEqual(await q.$$eval('#seguimiento .sg-desglose', (ss) => ss.map((sec) => [...sec.querySelectorAll('tbody th')].map((th) => th.textContent.replace(/\u00a0/g, ' ')))), [['tostring']]);
     assert.ok((await q.$$eval('#seguimiento .sg-comb .sg-patas a', (as) => as.map((a) => a.getAttribute('href')))).every((h) => /^#\/jugador\/\d+(\?[\w=&.%-]*)?$/.test(h)), 'los enlaces de las patas, limpios');
     assert.deepStrictEqual(await mira(), limpio);
     await sinScrollHorizontal(q, 'Seguimiento con textos largos y raros');
@@ -4110,7 +4108,7 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     const ancho = async (q, w, donde) => { const x = await q.evaluate(() => document.documentElement.scrollWidth); assert.ok(x <= w, `${donde}: scrollWidth ${x} > ${w}`); };
     let q = await paginaSeg(ang, '320-seg', segLargo(), { datos: datosSeg() });
     await q.waitForSelector('#seguimiento .sg-dia');
-    for (const t of ['simples', 'combinadas', 'sugeridas']) {
+    for (const t of Seg.TABLEROS) {
       await q.click(`#sg-tableros [data-sg-t="${t}"]`); await esperar(q);
       await q.evaluate(() => { document.querySelectorAll('#seguimiento details').forEach((d) => { d.open = true; }); });
       await ancho(q, 320, 'Seguimiento 320 ' + t);
@@ -4132,12 +4130,12 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     const enorme = segLargo(); enorme.muestra_min = 100;
     for (const t of Seg.TABLEROS) {
       Object.assign(enorme.tableros[t], { apuestas: 10000, ganadas: 10000, perdidas: 10000, anuladas: 10000, pendientes: 10000, apostado: G, neto: -G, rendimiento: 100, error: 100, acierto: 1, cuota_media: 1000, equilibrio: 1,
-        banco: -G, banco_min: -G, caida_max: G, dias: 10000, dias_positivos: 10000, por_stake: { 0.5: fila, 10: fila }, por_tipo: t === 'simples' ? { mas: fila, menos: fila } : t === 'combinadas' ? { doble: fila, triple: fila, cinco: fila } : { segura: fila, intermedia: fila, sonadora: fila } });
+        banco: -G, banco_min: -G, caida_max: G, dias: 10000, dias_positivos: 10000, por_stake: { 0.5: fila, 10: fila }, por_tipo: t === 'simples' ? { mas: fila, menos: fila } : { solo_mas: fila, con_menos: fila } });
       for (const d of enorme.dias) { Object.assign(d[t], { apostado: G, neto: -G, banco: -G }); d[t].apuestas.forEach((a) => { a.stake = 10; if (a.legs) { Object.assign(a, { cuota: 1000 }, a.res ? { pago: 999.99, neto: a.res === 'ganada' ? G : -10 } : {}); a.legs.forEach((l) => { l.cu = 999.99; if (l.valor != null) l.valor = 9999; }); } else { a.cu = 999.99; if (a.res) a.neto = a.res === 'ganada' ? 9999.99 : -10; if (a.valor != null) a.valor = 9999; } }); }
     }
     q = await paginaSeg(ang, '320-seg-enorme', enorme, { datos: datosSeg() });
     await q.waitForSelector('#seguimiento .sg-dia');
-    for (const t of ['simples', 'combinadas', 'sugeridas']) {
+    for (const t of Seg.TABLEROS) {
       await q.click(`#sg-tableros [data-sg-t="${t}"]`); await esperar(q);
       await q.evaluate(() => { document.querySelectorAll('#seguimiento details').forEach((d) => { d.open = true; }); });
       const ti = (await q.$$eval('#seguimiento .sg-tile', (ts) => ts.map((x) => x.querySelector('.sg-num').textContent + '|' + ((x.querySelector('small') || {}).textContent || '')))).map(sinNb);
@@ -4177,7 +4175,7 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     assert.strictEqual(await q.getAttribute('#nav-secciones a[data-vista="seguimiento"]', 'aria-current'), 'page');
     assert.strictEqual(new Set(await q.$$eval('#seguimiento .sg-tile', (ts) => ts.map((t) => Math.round(t.getBoundingClientRect().top)))).size, 1, 'las seis cifras en una fila');
     assert.strictEqual(new Set(await q.$$eval('#seguimiento .sg-desglose', (ts) => ts.map((t) => Math.round(t.getBoundingClientRect().top)))).size, 1, 'los dos desgloses lado a lado');
-    assert.deepStrictEqual(await q.$$eval('#sg-tableros [role="radio"]', (bs) => bs.map((b) => b.textContent)), ['Las 5 del día', 'Combinadas con las 5', 'Sugeridas de la página']);
+    assert.deepStrictEqual(await q.$$eval('#sg-tableros [role="radio"]', (bs) => bs.map((b) => b.textContent)), ['Simples', 'Dobles', 'Soñadora']);
     // el puntero sobre el gráfico muestra el día de abajo; al salir vuelve al último
     const caja = await q.locator('#sg-area').boundingBox(), ultima = sinNb(await q.textContent('#sg-lectura'));
     await q.mouse.move(caja.x + 1, caja.y + caja.height / 2);
@@ -4186,18 +4184,18 @@ const patasDeTicket = (gs) => gs.map(([g, s]) => ({ key: gkey(g) + '|' + s.L + '
     await q.mouse.move(caja.x + caja.width / 2, caja.y + caja.height + 120);
     assert.strictEqual(sinNb(await q.textContent('#sg-lectura')), ultima);
     assert.strictEqual(await q.isVisible('#sg-cruz'), false);
-    for (const t of ['simples', 'combinadas', 'sugeridas']) { await q.click(`#sg-tableros [data-sg-t="${t}"]`); await esperar(q); await ancho(q, 1360, 'Seguimiento escritorio ' + t); if (t !== 'sugeridas') await captura(q, 'd-seguimiento-' + t); }
+    for (const t of Seg.TABLEROS) { await q.click(`#sg-tableros [data-sg-t="${t}"]`); await esperar(q); await ancho(q, 1360, 'Seguimiento escritorio ' + t); if (t !== 'sonadora') await captura(q, 'd-seguimiento-' + t); }
     // Tab recorre la pantalla con foco visible: «Cómo se eligen», el tablero (uno solo), el gráfico y la tabla
     await q.focus('#seguimiento .sg-como summary');
     const paradas = [];
     for (let i = 0; i < 3; i++) { await q.keyboard.press('Tab'); paradas.push(await q.evaluate(() => { const e = document.activeElement; return [e.id || e.dataset.sgT || e.tagName, getComputedStyle(e.id === 'sg-rango' ? e.parentNode : e).outlineStyle !== 'none']; })); }
-    assert.deepStrictEqual(paradas, [['sugeridas', true], ['sg-rango', true], ['SUMMARY', true]]);
+    assert.deepStrictEqual(paradas, [['sonadora', true], ['sg-rango', true], ['SUMMARY', true]]);
     await q.click('#nav-secciones a[data-vista="partidos"]'); await esperar(q);
     if (hoySeg.length) { await q.waitForSelector('#hoy5:not([hidden])'); await q.locator('#hoy5').scrollIntoViewIfNeeded(); await captura(q, 'd-hoy5'); }
     await ancho(q, 1360, 'Partidos escritorio con «Las 5 de hoy»');
     // «Cómo se calcula»: el párrafo del seguimiento dice lo mismo que la regla (docs/seguimiento.js)
     await q.click('#link-metodo'); await esperar(q, 300);
-    assert.match(sinNb(await q.textContent('#metodo')), /Seguimiento \(apuestas ficticias\).*una por jugador y, mientras alcance, una por partido.*una por nivel, y solo las que tienen todas sus patas corregibles con el box score; los dobles convertidos se corrigen como tiros de campo convertidos menos triples.*El margen de error del rendimiento \(«±»\) se calcula por día y aparece desde el segundo día cerrado; una apuesta que a los 7 días sigue sin resultado se anula/);
+    assert.match(sinNb(await q.textContent('#metodo')), /Seguimiento \(apuestas ficticias\).*5 simples \(la mayor probabilidad del modelo con cuota de 1,50 o más, una por jugador y, mientras alcance, una por partido\), 3 dobles de cuota cercana a 2 o más y 1 soñadora de cuota 5 o más\. Están orientadas al «más de»: un «menos de» entra solo si es muy claro o muy beneficioso\. Cada grupo se sigue por separado.*El margen de error del rendimiento \(«±»\) se calcula por día y aparece desde el segundo día cerrado; una apuesta que a los 7 días sigue sin resultado se anula/);
     assert.doesNotMatch(sinNb(await q.textContent('#metodo')), /la que más acertó/);
     // la barra del escritorio con 3 patas en la combinada: con una pestaña más, ni la frescura ni el resumen de la combinada se cortan (como antes de la 0.18)
     await q.click('#nav-secciones a[data-vista="lineas"]'); await esperar(q); await q.waitForSelector('#lineas .linea .col-acc .add');
