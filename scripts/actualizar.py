@@ -1190,6 +1190,9 @@ def marcar_bajas_recientes(grupos, tab, ausentes, dir_datos, fecha, plantel=None
 
 
 # --------------------------------------------------------------------------- foto del día (historial)
+FOTO_CONSERVA = ("sugeridas", "top", "seg")   # bloques de la foto que no arma este script y que cada corrida deja como estaban
+
+
 def foto_del_dia(fecha, generado_en, partidos, grupos, previa=None):
     """Foto liviana del día para medir la calibración contra los resultados (scripts/resultados.py).
       lineas   : línea principal de cada jugador (con nombre «j» y equipo «eq» para mostrar días pasados)-mercado (con «pk», la probabilidad de la casa sin margen, lado «más»)
@@ -1244,7 +1247,9 @@ def foto_del_dia(fecha, generado_en, partidos, grupos, previa=None):
             "escalera": combinar(escalera, previa.get("escalera"))}
     if juegos:
         foto["partidos"] = juegos
-    for k in ("sugeridas", "top"):     # las sugeridas y el top 10 los escribe scripts/foto_sugeridas.js: acá solo se conservan
+    # las sugeridas, el top 10 y las apuestas del seguimiento los escribe scripts/foto_sugeridas.js: acá solo se conservan
+    # (si «seg» no pasara de una foto a la siguiente, cada corrida completa volvería a elegir las apuestas con los partidos ya empezados)
+    for k in FOTO_CONSERVA:
         if k in previa:
             foto[k] = previa[k]
     return foto

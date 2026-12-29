@@ -254,6 +254,15 @@ jobs:
         continue-on-error: true
         run: node scripts/foto_sugeridas.js
 
+      - name: Seguimiento de apuestas ficticias
+        # docs/data/seguimiento.json: cómo les fue a las apuestas que quedaron fijas en la foto de cada día (las 5 simples, las
+        # combinadas que se arman con ellas y las sugeridas). Se calcula con el historial y los resultados que ya están en el
+        # repositorio: no usa la red. En todas las corridas, porque el archivo no está en git y el sitio se publica entero cada vez.
+        # Si falla, el sitio sale igual (la pantalla Seguimiento muestra que todavía no hay datos).
+        continue-on-error: true
+        timeout-minutes: 2
+        run: python3 scripts/seguimiento.py
+
       - name: Lesiones al día antes de publicar (corrida completa)
         # La completa lee las lesiones al empezar y publica 5 a 10 minutos después. Si en el medio otra corrida publicó un
         # lesiones.json más nuevo, se publica ese (si no, se perderían sus novedades).
@@ -320,6 +329,7 @@ jobs:
             # estar versionados, se dejan como estaban para que el rebase no encuentre cambios sin guardar.
             git checkout -- docs/data/hoy.json docs/data/tg.json docs/data/version.json 2>/dev/null || true
             git checkout -- docs/data/lesiones.json 2>/dev/null || true
+            git checkout -- docs/data/seguimiento.json 2>/dev/null || true
             rutas=()
             for r in docs/data/historial docs/data/resultados docs/data/calibracion.json docs/data/calibrador.json; do
               if [ -e "$r" ]; then rutas+=("$r"); fi
@@ -330,6 +340,7 @@ jobs:
             git add docs/data
             git add -f docs/data/hoy.json docs/data/tg.json docs/data/version.json     # -f: están en .gitignore (en modo workflow no se versionan)
             if [ -e docs/data/lesiones.json ]; then git add -f docs/data/lesiones.json; fi
+            if [ -e docs/data/seguimiento.json ]; then git add -f docs/data/seguimiento.json; fi
             mensaje="Datos actualizados"
           fi
           if git diff --cached --quiet; then
