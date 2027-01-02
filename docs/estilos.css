@@ -1295,9 +1295,10 @@ button.gb:focus-visible { outline: 2px solid var(--azul); outline-offset: 2px; z
 .tf-pos { grid-area: pos; text-align: center; color: var(--suave); font: 700 18px/1 var(--f-num); font-variant-numeric: tabular-nums; }
 .tf .foto { align-self: center; }
 .tf-txt { grid-area: txt; min-width: 0; display: grid; gap: 1px; }
-.tf-nom { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.tf-abrir { min-width: 0; padding: 0; border: 0; background: none; color: var(--texto); font-size: 16px; font-weight: 700; line-height: 1.3; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tf-nom { display: flex; flex-wrap: wrap; align-items: center; gap: 1px 6px; min-width: 0; }   /* si no entran los dos, el estado baja de renglón y el nombre se lee */
+.tf-abrir { min-width: 0; max-width: 100%; padding: 0; border: 0; background: none; color: var(--texto); font-size: 16px; font-weight: 700; line-height: 1.3; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tf-abrir::after { content: ""; position: absolute; inset: 0; }      /* toda la fila es el botón */
+@media (max-width: 350px) { .tf-abrir { white-space: normal; } }
 .tf-abrir:focus-visible { outline: none; }
 .tf:has(.tf-abrir:focus-visible) { outline: 2px solid var(--azul); outline-offset: -2px; }
 .tf-nom .est-chip { flex: none; }
