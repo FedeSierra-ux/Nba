@@ -619,7 +619,7 @@ def _evaluar(f, ctx):
         "pt": None if prom_t is None else round(prom_t, 2), "p10": round(m10, 2), "n": n_t,
         "ult": ult, "r10": r3(r10), "rt": r3(rtemp), "rh": r3(rh2h),
         "min": round(min_proy, 1), "min_ult": mins, "rol": f.get("rol"), "est": estado, "est_f": f.get("estado_fuente"),
-        "cruce": f.get("cruce"), "dvp": f.get("dvp"), "aj": ajuste, "bj": ajuste_bajas(f),
+        "cruce": f.get("cruce"), "dvp": puesto_defensa(f), "aj": ajuste, "bj": ajuste_bajas(f),
         "fl": banderas, "c": color, "rojo_duro": bool(rojo), "mod": "completo" if completo else "basico",
     }
 
@@ -968,6 +968,8 @@ def construir_grupo(f, e, ladder, tg=None, cal=None):
         g["temp"] = temp
     if tg:
         g["tg"] = tg
+        # las barras y el acierto cuentan los MISMOS partidos: el tablero suma la final de la Copa NBA y puede ir un partido adelante del registro
+        g["ult"] = [fila[0] for fila in filas[-10:]] or g.get("ult")
     if not casa.get("menos"):
         return g
     p_menos = min(P_MAX, 1 - principal["p"])
@@ -1074,15 +1076,37 @@ def logs_por_jugador(escaleras, anio):
 # --------------------------------------------------------------------------- publicación (hoy.json)
 # Claves internas que no se publican en hoy.json: ni la página (docs/*.js) ni los scripts las leen de ahí.
 # La foto del historial se arma con los grupos completos y sí conserva sd, cu_mas y cu_menos.
-#   aj (texto del ajuste por compañeros; lo que sí se publica es «bj», la versión estructurada), min_ult (minutos de los últimos 10), dvp (puesto del rival),
+#   aj (texto del ajuste por compañeros; lo que sí se publica es «bj», la versión estructurada), min_ult (minutos de los últimos 10),
 #   sd (desvío del modelo), cu_mas / cu_menos (las cuotas ya están en pasos[].cu y en menos.cu).
-SIN_PUBLICAR = ("aj", "min_ult", "dvp", "sd", "cu_mas", "cu_menos")
+SIN_PUBLICAR = ("aj", "min_ult", "sd", "cu_mas", "cu_menos")
 # Claves que la página lee de cada grupo y de cada paso: si falta alguna, la página pierde una parte
 # (prueba de regresión en tests/test_datos.py: la corrida del 2/12 dejó a los grupos sin «tg» ni «temp»; desde que el registro va aparte,
 # en tg.json, la prueba exige «htg» en cada grupo de puntos, rebotes, asistencias y combos, y el registro en tg.json).
 CLAVES_UI_GRUPO = ("id", "j", "eq", "riv", "loc", "gid", "pos", "m", "mn", "per", "L", "mu", "pt", "p10", "n", "ult",
                    "min", "rol", "est", "mod", "fl", "rec", "pasos")
 CLAVES_UI_PASO = ("L", "cu", "p", "c", "ju", "r10", "rt")
+
+
+MERCADOS_CON_FECHAS = ("fg3m",)     # sin registro propio, pero con pestaña en el inicio: la tarjeta del jugador muestra fecha y rival
+
+
+def puesto_defensa(f):
+    """Puesto del rival defendiendo ese mercado ante la posición del jugador, de 1 (el que más permite) a 30 (el que menos), o None."""
+    x = _num(f.get("dvp"))
+    return int(x) if x is not None and math.isfinite(x) and x == int(x) and 1 <= x <= 30 else None
+
+
+def poner_fechas(grupos, ult_pts):
+    """Suma «fch» ([fecha, rival, local (1|0)] de cada valor de «ult») a los mercados de MERCADOS_CON_FECHAS. Los partidos son los del jugador:
+    salen de su registro de puntos, y solo si los últimos puntos del tablero (ult_pts = {id: [valores]}) son los del registro, uno por uno.
+    Si no coinciden (la final de la Copa, un partido que el registro todavía no tiene) no se adivina: queda sin fechas."""
+    regs = {g["id"]: g["tg"] for g in grupos if g["m"] == "pts" and g.get("per") is None and g.get("tg")}
+    for g in grupos:
+        if g["m"] not in MERCADOS_CON_FECHAS or g.get("per") is not None:
+            continue
+        ult, pts, tg = g.get("ult") or [], ult_pts.get(g["id"]) or [], regs.get(g["id"]) or []
+        if ult and len(ult) == len(pts) <= len(tg) and [r[0] for r in tg[-len(pts):]] == list(pts):
+            g["fch"] = [[r[5], r[6], r[2]] for r in tg[-len(pts):]]
 
 
 def para_publicar(grupos):
@@ -1529,6 +1553,7 @@ def main():
         logs = logs_por_jugador(escaleras, anio)  # sin consultas extra: los combos salen de la ficha de puntos
 
     grupos, sin_escalera, sin_registro = [], 0, 0
+    ult_pts = {f.get("id"): f.get("ult") for f in tab.get("filas", []) if f.get("mercado") == "pts" and f.get("periodo") is None}
     ausentes = {}            # equipo -> ids de los jugadores que hoy son baja (LudoProps o ESPN)
     for f in tab.get("filas", []):
         try:
@@ -1573,6 +1598,7 @@ def main():
             avisos.append(f"fila {f.get('nombre')} {f.get('mercado')}: {ex}")
     if sin_registro:
         avisos.append(f"{sin_registro} jugador-mercado de la base figuraban con registro de partidos y {TG_ARCHIVO} no lo trae: salen con historial corto hasta la próxima corrida completa.")
+    poner_fechas(grupos, ult_pts)
     orden = {'verde': 0, 'amarillo': 1, 'rojo': 2}
     def color_rec(g):
         return next((x["c"] for x in g["pasos"] if x["L"] == g["rec"]), "rojo")
