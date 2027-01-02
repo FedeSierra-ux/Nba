@@ -1,8 +1,39 @@
 # NBA Semáforo
 
-Página que toma las líneas de jugadores NBA del día, las cruza con spread, riesgo de blowout, back-to-back y lesiones, y les pone un **semáforo de riesgo**. Permite armar combinadas pata por pata viendo la cuota y la probabilidad en vivo.
+Página que toma las líneas de jugadores NBA del día, las cruza con spread, riesgo de blowout, back-to-back y lesiones, y les pone un **semáforo de riesgo**. Muestra en el inicio qué jugadores vienen pasando su línea en cada mercado y arma combinadas sugeridas con su cuota y su probabilidad.
 
-**Versión 0.19.0**
+**Versión 0.20.0**
+
+## Novedades de la 0.20.0: el inicio por mercado, la tarjeta del jugador y una página más simple
+
+### En el inicio: una pestaña por mercado
+
+- «Las 10 que más vienen saliendo» tiene cinco pestañas: **Puntos** (la de arranque), **Rebotes**, **Asistencias**, **Triples** y **Todos**. Cada una muestra hasta 10 jugadores con foto, equipo, partido y hora, la línea («Más de 7,5 rebotes»), cuántas veces la pasó («9 de 10») y las **barras de los últimos 10 partidos**: el número arriba, la línea punteada, verde si la superó y rojo si no, el más nuevo a la derecha. Los dudosos van marcados.
+- Las barras se ven **también en el celular**.
+- «Todos» es el top de siempre (puntos, rebotes, asistencias y combos mezclados): es el que se guarda en el historial y se mide. La opción «Todos los mercados», con robos, tapas y otros, ya no está.
+- La pestaña y la cantidad de partidos (10, 15 o 20) quedan guardadas en el navegador.
+
+### Tarjeta del jugador
+
+- Al tocar un jugador del inicio se abre su tarjeta **encima del inicio**: foto, equipo, rival y hora, promedio, línea, acierto en los últimos 20, **defensa del rival** en ese mercado («8º de 30») y las barras con fecha y rival.
+- Se cierra con la ×, Escape, tocando afuera o «Atrás», y el inicio queda donde estaba. «Ver todas sus líneas» lleva a la página del jugador.
+
+### Lo que se fue
+
+- **Mi combinada** (los «+ Agregar», la columna, las guardadas y el seguimiento en vivo), **Preguntale a la IA** y **Mis apuestas**. Los enlaces viejos (`#/combinada`, `#/apuestas`, `#/asistente`) abren Partidos.
+- **Sugeridas** y «Armá tu combinada» siguen, de solo lectura: patas, cuota y probabilidad. Seguimiento no cambia.
+- La clave de Anthropic que la IA guardaba en el navegador **se borra sola** al abrir la página. Las combinadas y apuestas guardadas no se borran del navegador, pero ya no se ven.
+
+### Datos
+
+- `dvp` en cada grupo: puesto de la defensa del rival en ese mercado ante la posición del jugador (1 = la que más permite, 30 = la que menos).
+- `fch` en triples: fecha, rival y local o visitante de cada valor de `ult` (triples no tiene registro de partidos propio).
+- **Corregido:** `ult` podía no coincidir con los 10 partidos del porcentaje de acierto; ahora salen del mismo registro.
+- No suma consultas a LudoProps.
+
+### Pruebas
+
+Nuevas: la tarjeta (`tests/ficha.test.js`), las pestañas (`tests/top.test.js`), la defensa, las fechas de triples y `ult` (`tests/test_acierto.py`), y los archivos y la versión de la página (`tests/pagina.test.js`). Se borraron las de la IA, las apuestas y el vivo.
 
 ## Novedades de la 0.19.0: seguimiento orientado al «más de», en tres grupos: Simples, Dobles y Soñadora
 
@@ -443,13 +474,14 @@ La promesa es «cada 30 minutos», pero lo publicado se atrasó 3 a 4 horas. Hay
 
 ## Qué trae
 
-- **Cinco secciones**: **Partidos** (inicio), **Líneas**, **Sugeridas**, **Combinada** y **Más**. En el celular se cambian con la barra de pestañas de abajo; en escritorio las pestañas van arriba y «Mi combinada» queda siempre a la derecha. Cada sección tiene su dirección (`#/partidos`, `#/lineas?partido=…`, `#/jugador/<id>?m=…&L=…`, `#/sugeridas`, `#/combinada`, `#/mas`, `#/resultados`, `#/apuestas`, `#/metodo`), así que el botón «Atrás» y los marcadores funcionan, y cada sección conserva su scroll.
-- **Partidos del día**: spread, total, moneyline, probabilidad de blowout (medidor con zonas fijas), back-to-back / 3 en 4 y lesiones. «Ver líneas ›» abre las líneas de ese partido. Los partidos que ya empezaron dicen **En juego** o **Final**: sus líneas no se pueden sumar y no entran en las sugeridas.
+- **Cinco secciones**: **Partidos** (inicio), **Líneas**, **Sugeridas**, **Seguimiento** y **Más**. En el celular se cambian con la barra de pestañas de abajo; en escritorio van arriba. Cada sección tiene su dirección (`#/partidos`, `#/lineas?partido=…`, `#/jugador/<id>?m=…&L=…`, `#/sugeridas`, `#/seguimiento`, `#/mas`, `#/resultados`, `#/metodo`), así que el botón «Atrás» y los marcadores funcionan, y cada sección conserva su scroll.
+- **Las 10 que más vienen saliendo** (inicio), con una pestaña por mercado, y la **tarjeta del jugador** al tocar una fila (0.20).
+- **Partidos del día**: spread, total, moneyline, probabilidad de blowout (medidor con zonas fijas), back-to-back / 3 en 4 y lesiones. «Ver líneas ›» abre las líneas de ese partido. Los partidos que ya empezaron dicen **En juego** o **Final**: sus líneas no entran en las sugeridas.
 - **Líneas con cuota de Betano de 1,30 o más (Líneas arranca filtrando a 1,40 desde la 0.14)**, en una tabla tipo LudoProps: foto y jugador con la cuota de Betano, gráfico de los últimos 10 con la línea punteada, tasa de acierto (L5, L10, L20, temporada o últimos 50, a elección), probabilidad del modelo y ventaja. Según el día son entre ≈850 y ≈2.400 jugador-mercado (depende de cuántos partidos hay y de cuántos mercados publica Betano: el 2/12/2026, con 11 partidos y 19 mercados, fueron 2.358 con ≈4.400 líneas). Para cada jugador se muestra la **línea más alta que cumple la probabilidad mínima** que elijas (55 % a 90 %, o la recomendada por el semáforo) y, en la página del jugador, **todas las líneas de Betano** (+4,5, +5,5…) con cuota, probabilidad, tasas de acierto, ventaja y semáforo.
 - **Solo «más de» por defecto.** Los «menos» se pueden ver, solo para la línea principal, en la tabla «Todas las líneas» de la página del jugador («Ver «menos de»» o «Más filtros»).
 - **Semáforo** 🟢🟡🔴 por línea, con filtros por partido, tipo de mercado (principales —el de arranque—, todos, puntos, rebotes, asistencias, combos, otros), probabilidad mínima, semáforo y búsqueda (sin importar tildes); mercado exacto, orden, «solo modelo completo» y «menos» están en «Más filtros». El % de probabilidad lleva el color del semáforo de su línea, y el color también se anuncia como texto para lectores de pantalla.
-- **Armador de combinadas**: sumá patas desde cualquier línea de la escalera (elegir otra línea del mismo jugador y mercado reemplaza la anterior), editá la cuota de cada una (por ejemplo, con la de Stake; se escribe con coma: «1,85»), mirá cuota total, probabilidad con correlación, ventaja estimada y el semáforo. Guarda combinadas en el navegador. Al llegar datos nuevos, las patas se **actualizan** (probabilidad, color y cuota de Betano, salvo la cuota que editaste a mano) y se avisa si alguna línea ya no está. Una combinada guardada otro día se rearma con los datos de hoy.
-- **Combinadas sugeridas del día** (solo «más de», con cuota de al menos 1,40 en cada pata (0.14; antes 1,30) y modelo completo): 🟢 **Segura** (3 y 4 patas, cuota ≥ 1,99; solo líneas verdes de ≥ 72 %, una pata por partido), 🟡 **Intermedia** (4 y 5 patas, cuota ≥ 5; verdes y amarillas de ≥ 60 %) y 🟣 **Soñadora** (7 patas, cuota ≥ 20; de ≥ 50 %). Cada una muestra cuota y probabilidad («1 de N»), y se carga con un botón en el armador para editarla. Se resuelven como una mochila: maximizar la probabilidad conjunta sujeta a la cuota mínima (relajación de Lagrange + mejora local, `docs/sugeridas.js`).
+- **Armá tu combinada** (arriba de las sugeridas): elegís cuota, patas, probabilidad mínima, colores, mercados y máximo por partido, y el optimizador arma la de mayor probabilidad que llega a esa cuota. «Ver otra opción» busca otra con jugadores distintos.
+- **Combinadas sugeridas del día** (solo «más de», con cuota de al menos 1,40 en cada pata (0.14; antes 1,30) y modelo completo): 🟢 **Segura** (3 y 4 patas, cuota ≥ 1,99; solo líneas verdes de ≥ 72 %, una pata por partido), 🟡 **Intermedia** (4 y 5 patas, cuota ≥ 5; verdes y amarillas de ≥ 60 %) y 🟣 **Soñadora** (7 patas, cuota ≥ 20; de ≥ 50 %). Cada una muestra sus patas, la cuota y la probabilidad («1 de N»). Se resuelven como una mochila: maximizar la probabilidad conjunta sujeta a la cuota mínima (relajación de Lagrange + mejora local, `docs/sugeridas.js`).
 
 ## Fuentes de datos
 
@@ -457,7 +489,6 @@ La promesa es «cada 30 minutos», pero lo publicado se atrasó 3 a 4 horas. Hay
 |---|---|---|
 | Líneas, promedios, minutos, lesiones y cuotas de Betano | [LudoProps](https://ludoprops.com) | no |
 | Spread, total, moneyline, calendario (back-to-back), lesiones por partido | ESPN (`site.api.espn.com`, DraftKings) | no |
-| Estadísticas en vivo de la combinada (desde el navegador) | ESPN (`site.api.espn.com/…/summary?event=`) | no |
 | Reporte oficial de lesiones (un PDF cada 15 minutos) | NBA (`ak-static.cms.nba.com/referee/injury/Injury-Report_<fecha>_<hora>.pdf`) | no |
 | Quintetos previstos y confirmados, e inactivos | NBA (`stats.nba.com/js/data/leaders/00_daily_lineups_<fecha>.json`) | no |
 | Cuotas de bet365 (solo para comparar con Betano) | [LudoProps](https://ludoprops.com), en el mismo tablero y las mismas fichas: ninguna consulta extra | no |
@@ -578,7 +609,7 @@ Para volver atrás, Source → «Deploy from a branch» y `git add -f docs/data/
 #### `hoy.json` en detalle
 
 - Arriba: `fecha`, `generado_en`, `modo` (`"completo"` | `"liviano"`), `completo_en` (hora UTC de la última corrida completa: de ahí vienen las escaleras y los registros), `ludo_version`, `reporte_lesiones`, `avisos`, `modelo` (parámetros, incluido `acierto`: vida media, peso de la temporada pasada, `k_prior`, mezcla, techo y cuota mínima), `temporada` (`{"actual": "2026-27", "inicio": "2026-10-01", "anterior_desde": "2025-10-01"}`), `partidos` y `grupos`.
-- **Grupo** (`grupos[]`, uno por jugador y mercado con cuota de Betano; ordenados por color de la línea recomendada y, dentro del color, por partido y jugador): `id` (id NBA, sirve para la foto), `j`, `eq`, `riv`, `loc`, `gid`, `pos`, `m`, `mn`, `per`, `L` (línea principal), `mu` (proyección), `pt` y `p10` (promedios de temporada y últimos 10), `n` (partidos jugados esta temporada según el tablero), `ult` (últimos 10 valores), `min`, `rol`, `est`, `cruce`, `mod`, `fl`, `rec` (línea recomendada), `mejor`, `pasos`, `menos` (la línea principal «menos de», si Betano la ofrece) y, en puntos, rebotes, asistencias, PRA, PR, PA y RA sin período, `tg` y `temp`. Desde la 0.8, `bj` (solo si hay ausentes que muevan al jugador): `{v, min, sin, t}` = cambio de la proyección en la unidad del mercado, cambio de minutos, compañeros ausentes y tipo de ajuste de LudoProps (`real`, `mezcla` o `estimado`).
+- **Grupo** (`grupos[]`, uno por jugador y mercado con cuota de Betano; ordenados por color de la línea recomendada y, dentro del color, por partido y jugador): `id` (id NBA, sirve para la foto), `j`, `eq`, `riv`, `loc`, `gid`, `pos`, `m`, `mn`, `per`, `L` (línea principal), `mu` (proyección), `pt` y `p10` (promedios de temporada y últimos 10), `n` (partidos jugados esta temporada según el tablero), `ult` (últimos 10 valores, del mismo registro que las tasas; en triples, `fch` trae `[fecha, rival, local]` de cada uno), `min`, `rol`, `est`, `cruce`, `dvp` (0.20: puesto de la defensa del rival en ese mercado, de 1, la que más permite, a 30), `mod`, `fl`, `rec` (línea recomendada), `mejor`, `pasos`, `menos` (la línea principal «menos de», si Betano la ofrece) y, en puntos, rebotes, asistencias, PRA, PR, PA y RA sin período, `tg` y `temp`. Desde la 0.8, `bj` (solo si hay ausentes que muevan al jugador): `{v, min, sin, t}` = cambio de la proyección en la unidad del mercado, cambio de minutos, compañeros ausentes y tipo de ajuste de LudoProps (`real`, `mezcla` o `estimado`).
   - `tg`: un partido por fila, del más viejo al más nuevo, hasta 50: `[valor, minutos, local (1/0), margen, b2b (1/0), "AAAA-MM-DD", rival, temporada (1 esta / 0 la anterior)]`. Las cinco primeras columnas son las de siempre (la página las usa para el panel «Contexto»). `margen` = puntos del equipo − puntos del rival; `b2b` = 1 si el jugador jugó el día anterior. En los combos `valor` es la suma (PRA = pts + reb + ast, PR = pts + reb, PA = pts + ast, RA = reb + ast) y el resto de las columnas es igual que en puntos.
     - Solo **temporada regular**: los partidos de pretemporada, play-in, playoffs y la final de la NBA Cup se descartan (`tipo` de la ficha distinto de «Regular Season»; sin `tipo`, por el prefijo del id de partido). Como la ficha `rango=50` trae los últimos 50 partidos de cualquier tipo, después de sacar los playoffs pueden quedar menos de 50.
     - Solo esta temporada (desde el 1 de octubre de su primer año) y la anterior; las más viejas no entran.
@@ -589,7 +620,7 @@ Para volver atrás, Source → «Deploy from a branch» y `git add -f docs/data/
 - **bet365** (desde la 0.17): cada paso lleva `b3`, la cuota de bet365 para esa misma línea, solo cuando LudoProps la trae (el día de la prueba, 222 de 1.861 pasos: casi siempre la línea principal), y el grupo lleva `b3u`, el enlace a esa apuesta en bet365 (solo si empieza con `https://www.bet365.`). No entran al modelo ni a ningún filtro: son para comparar. La foto del historial guarda `b3` en `escalera`. `est_f` puede valer `"ESPN"` o `"NBA"` (el reporte oficial subió la gravedad del estado), y arriba `lesiones_nba` = `{jugadores, filas_cambiadas}` dice cuánto aportó el reporte oficial en esa corrida.
 - **Paso** (`pasos[]`, solo cuotas ≥ 1,30, de la línea más baja a la más alta): `L`, `cu` (cuota de Betano), `p` (probabilidad final), `c` (semáforo), `ju` (1/p), `r10` y `rt` (acierto en los últimos 10 y en la temporada; `rt` es null con menos de 6 partidos en la temporada), `pi` (probabilidad de Betano sin margen), `pe` (acierto ponderado con la cuota como punto de partida), `pp` (proyección), `edge` (p − pi), `ev` (p × cu − 1), `h` (acierto por ventana: `l5`, `l10`, `l15` (0.16), `l20`, `t`, `u50`; null si no hay partidos), `n` (partidos de cada ventana, mismas claves) y `fl` (avisos de esa línea, si hay).
 - Sin registro de la ficha (mercados sin escalera, o si la ficha falló), las tasas salen de los últimos 20 valores del tablero (`ult20`); `h.t` se conoce solo si esos 20 cubren toda la temporada (si no, en la línea principal se usa el acierto de temporada del tablero).
-- **Claves que no se publican** (nadie las lee en `hoy.json`; `aj` es el texto del ajuste por ausentes, que se publica estructurado en `bj`): `aj`, `min_ult`, `dvp`, `sd`, `cu_mas` y `cu_menos` (las cuotas están en `pasos` y en `menos`); y en cada paso `pm` y `pk` pasaron a llamarse `pp` y `pi`. La foto del historial conserva `sd`, `cu_mas`, `cu_menos` y `pk`.
+- **Claves que no se publican** (nadie las lee en `hoy.json`; `aj` es el texto del ajuste por ausentes, que se publica estructurado en `bj`): `aj`, `min_ult`, `sd`, `cu_mas` y `cu_menos` (las cuotas están en `pasos` y en `menos`); y en cada paso `pm` y `pk` pasaron a llamarse `pp` y `pi`. La foto del historial conserva `sd`, `cu_mas`, `cu_menos` y `pk`.
 - Tamaño: con `tg` en cada grupo, un día de 11 partidos pesa unos 3,8 MB (≈ 0,5 MB comprimido con gzip, que es lo que viaja: GitHub Pages lo sirve comprimido).
 
 **Cómo se califica** (todas las líneas son «más de»): gana si el valor supera la línea (con líneas x,5 no hay empate; con una línea entera el empate se anula). Si el jugador no jugó (0 minutos o no figura en el box score), la pata se **anula**, no se pierde. Combos: PRA = puntos + rebotes + asistencias; PR, PA y RA igual. Una **combinada** pierde si pierde una pata; una pata anulada cuenta como ganada a cuota 1,00 (se paga con las demás, como hacen las casas) y si se anulan todas se devuelve la apuesta. Las patas de partidos suspendidos o sin terminar y las de un período (1er cuarto) no se califican. El ROI es de apuesta plana (1 unidad por línea) a la cuota de Betano; las anuladas no cuentan.
@@ -600,10 +631,10 @@ Para volver atrás, Source → «Deploy from a branch» y `git add -f docs/data/
 
 ```bash
 python3 -m unittest discover -s tests
-node --test tests/correlacion.test.js tests/sugeridas.test.js tests/app.test.js tests/calificar.test.js tests/vivo.test.js tests/asistente.test.js
+node --test tests/*.test.js
 ```
 
-Prueba de punta a punta de la página (Playwright + Chromium, en 390×844 y 1360×900; no consulta nada externo: calibración, historial, resultados, apuestas para importar y el resumen de ESPN salen de `tests/fixtures/`, y las fotos del CDN de la NBA se responden con un PNG de prueba o con 404 para probar las iniciales):
+Prueba de punta a punta de la página (Playwright + Chromium, en 390×844 y 1360×900; no consulta nada externo: calibración, historial, resultados salen de `tests/fixtures/`, y las fotos del CDN de la NBA se responden con un PNG de prueba o con 404 para probar las iniciales):
 
 ```bash
 python3 -m http.server 8776 -d docs &
@@ -616,14 +647,14 @@ La prueba de punta a punta lee `docs/data/hoy.json`: si ya no está en git, gene
 
 | Clave | Qué guarda |
 |---|---|
-| `nba_semaforo_ticket_v2`, `nba_semaforo_guardadas_v2` | La combinada actual y las guardadas. |
-| `nba_semaforo_apuestas_v1` | Mis apuestas (se validan al leer; exportalas para no perderlas al borrar los datos del navegador). |
 | `nba_semaforo_nombres_v1` | Nombres de jugadores por id: el historial y los resultados solo guardan ids, y no todos los jugadores juegan hoy. |
 | `nba_semaforo_acierto_v1` | La ventana de la columna de acierto de Líneas: `"l5"`, `"l10"`, `"l20"`, `"t"` (temporada) o `"u50"` (los `"r10"` / `"rt"` de la 0.6 se leen como `"l10"` / `"t"`). |
 | `nba_semaforo_avisos_v1` | Avisos de lesiones del navegador: si están activados y cuál fue la última novedad avisada. |
 | `nba_semaforo_les_visto_v1` | Hasta qué novedad de «Lesiones al minuto» ya viste (para el punto de «hay novedades» en la pestaña Partidos). |
 | `nba_semaforo_seg_v1` | El tablero elegido en Seguimiento: `"simples"`, `"dobles"` o `"sonadora"`. |
-| `nba_semaforo_top_v1` | Lo elegido en «Las 10 que más vienen saliendo»: `{ventana: "l10" \| "l15" \| "l20", mercados: "principales" \| "todos"}`. |
+| `nba_semaforo_top_v1` | Lo elegido en «Las 10 que más vienen saliendo»: `{ventana: "l10" \| "l15" \| "l20", pestana: "pts" \| "reb" \| "ast" \| "fg3m" \| "todos"}`. |
+
+La página ya no usa `nba_semaforo_ticket_v2`, `nba_semaforo_guardadas_v2`, `nba_semaforo_apuestas_v1` ni `nba_semaforo_casa_v1` (combinadas y apuestas de versiones anteriores): no las borra. `nba_semaforo_ia_v1` (la clave de la IA) sí se borra al abrir.
 
 ## Cómo funciona el semáforo
 
@@ -647,11 +678,9 @@ La prueba de punta a punta lee `docs/data/hoy.json`: si ya no está en git, gene
 ## Límites
 
 - **La calibración recién empieza.** No hay cuotas históricas públicas: cada corrida guarda una foto pre-partido en `docs/data/historial/` y `scripts/resultados.py` la contrasta con los box scores en `docs/data/calibracion.json` (se ve en «Resultados y calibración»). Con pocos días la muestra es chica.
-- El panel «En vivo» depende del resumen no oficial de ESPN: puede demorar, y si un nombre no coincide con el de LudoProps la pata dice «sin datos en vivo».
 - Muestra chica: estamos al comienzo de la temporada.
 - El defensa-por-posición se muestra solo como contexto; hay poca evidencia de que prediga.
 - Las lesiones cambian hasta minutos antes del partido.
 - Las fotos se piden al CDN de la NBA desde el navegador de quien abre la página; si lo bloquea o cambia, se ven las iniciales.
-- La IA se equivoca a veces: sus combinadas salen del optimizador (cuota y probabilidad calculadas por el código), pero lo que escribe alrededor es lenguaje natural. Verificá cuotas y lesiones antes de apostar.
 - Los datos dependen de LudoProps y de endpoints no oficiales de ESPN, que pueden cambiar sin aviso. Los pedidos son pocos y espaciados (≈ 25 por corrida).
 - Es análisis estadístico, no una garantía ni consejo financiero.
