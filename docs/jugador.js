@@ -40,20 +40,19 @@
     if (!gs || !gs.length) { E.id = null; E.g = null; sinDatos(cont, r); return 'nuevo'; }
     var g = gs.find(function (x) { return x.m === r.m && (x.per || '') === (r.per || ''); }) || gs[0];
     var L = U.lineaInicial(g, r.L), nuevo = E.id !== r.id;
-    if (!nuevo && E.g === g && E.L === L && cont.querySelector('#j-linea')) { refrescar(); pintarApuestas(); return ''; }   // mismo jugador, mercado y línea (Atrás)
+    if (!nuevo && E.g === g && E.L === L && cont.querySelector('#j-linea')) { refrescar(); return ''; }   // mismo jugador, mercado y línea (Atrás)
     var otroMercado = E.g !== g;
     E.id = r.id; E.gs = gs; E.g = g; E.L = L; E.barra = null;
     if (nuevo || otroMercado) E.vent = null;
     if (nuevo || otroMercado || E.tg === 'error') pedirTg();       // el historial partido a partido está en data/tg.json: se baja la primera vez (o se reintenta si falló)
-    if (nuevo) { E.ctx = 't'; cont.innerHTML = cabecera(g) + pestanas() + '<div id="j-mercado"></div><div id="j-apuestas"></div>'; }
+    if (nuevo) { E.ctx = 't'; cont.innerHTML = cabecera(g) + pestanas() + '<div id="j-mercado"></div>'; }
     marcarPestana();                     // también al abrir: la pestaña elegida (p. ej. «Triples») queda a la vista
     pintarMercado();
-    pintarApuestas();
     sincronizarUrl();
     A.titulo(g.j);
     return nuevo ? 'nuevo' : '';
   }
-  /* Repinta el cuerpo (botones «+ Agregar», «menos») sin perder el desplazamiento del gráfico ni el foco. */
+  /* Repinta el cuerpo («menos de», lesiones) sin perder el desplazamiento del gráfico ni el foco. */
   function refrescar() {
     if (!E.g || A.S.vista !== 'jugador') return;
     var g = A.S.porClave.get(U.gkey(E.g));
@@ -197,19 +196,15 @@
     if (foco) { var el = cont.querySelector('[data-f="' + CSS.escape(foco) + '"]'); if (el) A.enfocar(el); }
   }
 
-  /* Línea elegida: «Más de 17,5 puntos», cuota, Modelo, Ventaja y el botón para sumarla. */
+  /* Línea elegida: «Más de 17,5 puntos», cuota, Modelo y Ventaja. */
   function resumen(g, s) {
-    var t = A.legDe(g), activo = !!t && t.L === s.L && t.lado === 'mas', est = A.estadoDe(g.gid), c = A.color(s.c);
-    var bloq = !!est && !activo;
-    var txt = activo ? '✓ En tu combinada' : bloq ? 'Partido empezado' : '+ Agregar a la combinada';
+    var c = A.color(s.c);
     return '<section class="jsel c-' + c + '" aria-label="Línea elegida">' +
       '<div class="jsel-txt"><p class="jsel-l">Más de <b>' + A.fL(s.L) + '</b> ' + A.esc(A.lectura(g)) + (g.per ? ' (' + A.esc(g.per) + ')' : '') + '</p>' +
         '<p class="jsel-meta">' + A.pillsCuota(s, true) + A.insignias(g, s.L) + A.tagHistorial(g, s) + '<span class="sem-txt"><span class="dot ' + c + '" aria-hidden="true"></span>' + c + '</span></p>' +
         (A.linkB365(g) ? '<p class="jsel-b3">' + A.linkB365(g) + '</p>' : '') + '</div>' +
       '<div class="jsel-nums"><div class="big big-p"><b>' + A.fP(s.p) + '</b><small>Modelo</small></div>' +
-        '<div class="big ' + A.claseSigno(s.edge) + '"><b>' + U.fEdge(s.edge) + '</b><small>Ventaja</small>' + A.marcaAlta(s.edge) + '</div></div>' +
-      '<button type="button" class="btn primario jsel-add' + (activo ? ' en-ticket' : '') + '" data-add="mas" data-l="' + s.L + '" data-f="add-sel" aria-pressed="' + activo + '"' + (bloq ? ' disabled' : '') + '>' + txt + '</button>' +
-      '</section>';
+        '<div class="big ' + A.claseSigno(s.edge) + '"><b>' + U.fEdge(s.edge) + '</b><small>Ventaja</small>' + A.marcaAlta(s.edge) + '</div></div></section>';
   }
 
   // ------------------------------------------------------------------ gráfico partido a partido
@@ -318,36 +313,32 @@
 
   // ------------------------------------------------------------------ todas las líneas
   function tablaLineas(g) {
-    var t = A.legDe(g), bloq = !!A.estadoDe(g.gid), pasos = g.pasos.slice().sort(function (a, b) { return a.L - b.L; });
+    var pasos = g.pasos.slice().sort(function (a, b) { return a.L - b.L; });
     var celda = function (x) { return '<td><span class="hitt hit-' + U.nivelAcierto(x.p) + '">' + (x.p == null ? '—' : A.fP(x.p)) + '</span></td>'; };
     // cuota de bet365 (solo para comparar): la columna aparece si alguna línea de este mercado la trae; la casa que paga más lleva la marca
     var hayB3 = pasos.some(function (s) { return U.cuotaB365(s) != null; }), paga = '<span class="pill-mas" aria-hidden="true">▲</span><span class="sr-only"> (paga más)</span>';
     var filas = pasos.map(function (s) {
-      var a = tasas(g, s), activo = !!t && t.L === s.L && t.lado === 'mas', c = A.color(s.c), b3 = U.cuotaB365(s), mejor = U.mejorCasa(s);
+      var a = tasas(g, s), c = A.color(s.c), b3 = U.cuotaB365(s), mejor = U.mejorCasa(s);
       return '<tr class="c-' + c + (s.L === E.L ? ' sel' : '') + '" data-fila-l="' + s.L + '">' +
         '<th scope="row"><button type="button" class="jt-l" data-sel-l="' + s.L + '" data-f="sel-' + s.L + '" aria-pressed="' + (s.L === E.L) + '">Más de ' + A.fL(s.L) + '</button>' +
           '<span class="sr-only"> · semáforo ' + c + '</span>' + (s.L === g.L ? '<span class="ins ins-casa">Betano</span>' : '') + A.insignias(g, s.L) + '</th>' +
         '<td class="jt-cu' + (mejor === 'betano' ? ' jt-mejor' : '') + '">' + A.fC(s.cu) + (mejor === 'betano' ? paga : '') + '</td>' +
         (hayB3 ? '<td class="jt-cu jt-b3' + (mejor === 'bet365' ? ' jt-mejor' : '') + '">' + (b3 == null ? '—' : A.fC(b3) + (mejor === 'bet365' ? paga : '')) + '</td>' : '') +
         celda(a.l5) + celda(a.l10) + celda(a.l20) + celda(a.t) +
-        '<td class="jt-p">' + A.fP(s.p) + '</td><td class="jt-e ' + A.claseSigno(s.edge) + '">' + U.fEdge(s.edge) + A.marcaAlta(s.edge) + '</td>' +
-        '<td class="jt-add">' + A.botonMas(s.L, activo, bloq && !activo, true, g.j + ' ' + A.lectura(g)).replace('class="add', 'data-f="add-' + s.L + '" class="add') + '</td></tr>';
+        '<td class="jt-p">' + A.fP(s.p) + '</td><td class="jt-e ' + A.claseSigno(s.edge) + '">' + U.fEdge(s.edge) + A.marcaAlta(s.edge) + '</td></tr>';
     }).join('');
     var menos = '';
     if (A.S.menos && g.menos) {
-      var m = g.menos, am = !!t && t.lado === 'menos', mc = A.color(m.c);
+      var m = g.menos, mc = A.color(m.c);
       menos = '<tr class="c-' + mc + ' jt-menos"><th scope="row"><span class="jt-l jt-l-txt">Menos de ' + A.fL(m.L) + '</span><span class="sr-only"> · semáforo ' + mc + '</span></th>' +
-        '<td class="jt-cu">' + A.fC(m.cu) + '</td>' + (hayB3 ? '<td>—</td>' : '') + '<td>—</td><td>—</td><td>—</td><td>—</td><td class="jt-p">' + A.fP(m.p) + '</td><td>—</td>' +
-        '<td class="jt-add"><button type="button" class="add add-esc' + (am ? ' en-ticket' : '') + '" data-add="menos" data-l="' + g.L + '" data-f="add-menos" aria-pressed="' + am + '"' + (bloq && !am ? ' disabled' : '') +
-        ' aria-label="' + (am ? 'Quitar' : 'Agregar') + ' menos de ' + A.fL(g.L) + '">' + (am ? '✓' : bloq ? '—' : '+') + '</button></td></tr>';
+        '<td class="jt-cu">' + A.fC(m.cu) + '</td>' + (hayB3 ? '<td>—</td>' : '') + '<td>—</td><td>—</td><td>—</td><td>—</td><td class="jt-p">' + A.fP(m.p) + '</td><td>—</td></tr>';
     }
     return '<section class="jsec jsec-tabla" aria-labelledby="h-j-tab"><div class="jsec-cab"><h3 id="h-j-tab">Todas las líneas</h3>' +
       (g.menos ? '<label class="check check-chico"><input type="checkbox" id="j-menos"' + (A.S.menos ? ' checked' : '') + '> Ver «menos de»</label>' : '') + '</div>' +
       '<div class="tabla-x jtabla-x"><table class="jtabla"><thead><tr><th scope="col">Línea</th><th scope="col">Betano</th>' + (hayB3 ? '<th scope="col">bet365</th>' : '') + '<th scope="col">L5</th><th scope="col">L10</th><th scope="col">L20</th>' +
-      '<th scope="col">Temp</th><th scope="col">Modelo</th><th scope="col"><abbr title="Ventaja: modelo − Betano, en puntos">Vent.</abbr></th><th scope="col"><span class="sr-only">Agregar</span></th></tr></thead>' +
+      '<th scope="col">Temp</th><th scope="col">Modelo</th><th scope="col"><abbr title="Ventaja: modelo − Betano, en puntos">Vent.</abbr></th></tr></thead>' +
       '<tbody>' + filas + menos + '</tbody></table></div>' +
-      '<p class="nota">Tocá una línea para verla en el gráfico. «+» la suma a tu combinada (reemplaza otra línea de ' + A.esc(g.j) + ' en este mercado).' +
-        (hayB3 ? ' La cuota de bet365 es solo para comparar: el modelo y la combinada usan la de Betano.' : '') + '</p></section>';
+      '<p class="nota">Tocá una línea para verla en el gráfico.' + (hayB3 ? ' La cuota de bet365 es solo para comparar: el modelo usa la de Betano.' : '') + '</p></section>';
   }
 
   // ------------------------------------------------------------------ contexto (splits), promedios, alertas y lesiones
@@ -397,44 +388,11 @@
       (p ? A.lesiones(p) : '') + '</section>';
   }
 
-  // ------------------------------------------------------------------ «Tus apuestas con este jugador» (de Mis apuestas, en este navegador)
-  var ETQ_APU = { ganada: 'Ganada', perdida: 'Perdida', anulada: 'Anulada', abierta: 'Abierta', sincalificar: 'Sin calificar' };
-  var ICO_APU = { ganada: '✓', perdida: '✗', anulada: '–', abierta: '…', sincalificar: '–' };
-  var APU_FILAS = 20;
-  var plural = function (n, uno, varios) { return n + ' ' + (n === 1 ? uno : varios); };
-  /* Sus patas en tus apuestas (calificadas con los resultados de cada día): fecha, mercado y línea, cuota, resultado y un resumen.
-     Sin ninguna apuesta registrada no se muestra nada; con apuestas pero sin este jugador, una línea. Es del jugador (no cambia al elegir mercado o línea). */
-  function pintarApuestas() {
-    var cont = $('#j-apuestas'); if (!cont || E.id == null || !E.g || !root.NbaApuestas || !root.NbaApuestas.historialDe) return;
-    var r = root.NbaApuestas.historialDe(E.id, E.g.j, pintarApuestas), h = r.h, esc = A.esc;
-    if (!r.total) { cont.innerHTML = ''; return; }
-    var cab = '<section class="jsec jsec-apu" aria-labelledby="h-j-apu"><div class="jsec-cab"><h3 id="h-j-apu">Tus apuestas con este jugador</h3>';
-    if (!h.n) { cont.innerHTML = cab + '</div><p class="nota">Todavía no apostaste con este jugador.</p></section>'; return; }
-    var partes = [plural(h.n, 'pata', 'patas')];
-    if (h.ganadas) partes.push(plural(h.ganadas, 'ganada', 'ganadas')); if (h.perdidas) partes.push(plural(h.perdidas, 'perdida', 'perdidas'));
-    if (h.anuladas) partes.push(plural(h.anuladas, 'anulada', 'anuladas')); if (h.abiertas) partes.push(plural(h.abiertas, 'abierta', 'abiertas'));
-    if (h.sinCalificar) partes.push(plural(h.sinCalificar, 'sin calificar', 'sin calificar'));
-    var filas = h.patas.slice(0, APU_FILAS).map(function (p) {
-      var hizo = (p.estado === 'ganada' || p.estado === 'perdida') && p.v != null ? '<small>hizo ' + esc(A.fL(p.v)) + '</small>' : '';
-      return '<tr><th scope="row">' + esc(A.diaMes(p.fecha)) + '</th>' +
-        '<td class="apu-j-l">' + esc(A.LADO[p.lado] || 'Más de') + ' ' + esc(A.fL(p.L)) + ' ' + esc(A.lectura(p)) + (p.per ? ' (' + esc(p.per) + ')' : '') + '</td>' +
-        '<td class="apu-j-cu">' + (p.cu ? esc(A.fC(p.cu)) : '—') + '</td>' +
-        '<td><span class="apu-j-r ' + p.estado + '"><span class="res-ico ' + p.estado + '" aria-hidden="true">' + ICO_APU[p.estado] + '</span><span>' + ETQ_APU[p.estado] + hizo + '</span></span></td></tr>';
-    }).join('');
-    cont.innerHTML = cab + '<span class="mut">Mis apuestas · este navegador</span></div>' +
-      '<p class="apu-j-res"><span>' + esc(partes.join(' · ')) + '</span> <span class="apu-j-ac">' + (h.pct == null ? 'Todavía sin patas resueltas' : 'Acierto <b>' + esc(A.fP(h.pct)) + '</b> (' + h.ganadas + ' de ' + h.resueltas + ')') + '</span></p>' +
-      (h.chica && h.resueltas ? '<p class="pc-aviso pc-aviso-corto">Muestra chica: ' + plural(h.resueltas, 'pata resuelta', 'patas resueltas') + ' (menos de ' + root.Calificar.MUESTRA_HISTORIAL + '). El porcentaje cambia mucho por azar: tomalo como referencia.</p>' : '') +
-      '<div class="tabla-x"><table class="jtabla apu-j"><caption class="sr-only">Patas de ' + esc(E.g.j) + ' en tus apuestas, de la más nueva a la más vieja</caption>' +
-      '<thead><tr><th scope="col">Fecha</th><th scope="col">Mercado y línea</th><th scope="col">Cuota</th><th scope="col">Resultado</th></tr></thead><tbody>' + filas + '</tbody></table></div>' +
-      '<div class="apu-j-pie"><p class="nota">' + (r.cargando ? 'Buscando resultados… ' : '') + (h.n > APU_FILAS ? 'Mostrando las ' + APU_FILAS + ' más recientes. ' : '') +
-        'Solo cuenta lo que registraste en este navegador. <a href="#/apuestas">Ver Mis apuestas ›</a></p></div></section>';
-  }
-
   // ------------------------------------------------------------------ líneas del partido con barra (v0.15; antes «líneas cercanas», v0.12)
   /* Un solo cuadro con una barra deslizable: recorre todas las líneas desde 20 por debajo hasta 20 por encima de la línea principal del partido
      (tengan o no cuota de Betano) y muestra, para la línea elegida con la barra, cuántas veces la superó: primero y más grande la temporada, después
      L20, L10 y L5, y la tira de los últimos 10 partidos. Las cuentas salen de NbaUtil.lineasCercanas / filaLinea (puras, con prueba en Node).
-     Sin cuota no hay probabilidad del modelo ni ventaja ni semáforo: esas líneas muestran solo historial y no se pueden agregar a la combinada.
+     Sin cuota no hay probabilidad del modelo ni ventaja ni semáforo: esas líneas muestran solo historial.
      LC recuerda la línea de la barra al repintar; vuelve a la elegida arriba cuando esa cambia, y se borra al cambiar de jugador o mercado. */
   var LC_RANGO = 20, LC_ORDEN = ['t', 'l20', 'l10', 'l5'];
   var LC = { clave: '', L: null, sel: null, res: null };
@@ -463,17 +421,14 @@
     return '<p class="lc-l">Más de <b>' + A.fL(f.L) + '</b></p>' + (f.principal ? '<span class="ins ins-casa">Betano</span>' : '') +
       (f.L === E.L ? '<span class="ins lc-ins-sel">Elegida</span>' : '') + (s ? A.pillsCuota(s, false) : '<span class="lc-nocuota">Sin cuota</span>');
   }
-  /* Detalle de la línea de la barra: acierto (temporada primero y destacada, después L20, L10 y L5), tira de los últimos 10, modelo y botón de agregar. */
+  /* Detalle de la línea de la barra: acierto (temporada primero y destacada, después L20, L10 y L5), tira de los últimos 10 y modelo. */
   function detLC(g, f) {
-    var t = A.legDe(g), activo = !!t && t.lado === 'mas' && t.L === f.L, bloq = !!A.estadoDe(g.gid) && !activo, s = f.paso, c = s ? A.color(s.c) : '';
+    var s = f.paso, c = s ? A.color(s.c) : '';
     var mod = s ? '<p class="lc-mod">Modelo <b>' + A.fP(s.p) + '</b> · ventaja <b class="' + A.claseSigno(s.edge) + '">' + U.fEdge(s.edge) + '</b> <span class="sem-txt"><span class="dot ' + c + '" aria-hidden="true"></span>' + c + '</span></p>'
       : '<p class="lc-mod lc-solo"><b>Solo historial</b> · no se puede apostar: Betano no la publica.</p>';
-    var acc = !s ? ''
-      : '<div class="lc-acc"><button type="button" class="btn lc-add' + (activo ? ' en-ticket' : '') + '" data-l="' + f.L + '" data-f="lc-add" aria-pressed="' + activo + '"' + (bloq ? ' disabled' : '') + '>' +
-        (activo ? '✓ En tu combinada' : bloq ? 'Partido empezado' : '+ Agregar a la combinada') + '<span class="sr-only"> más de ' + A.fL(f.L) + '</span></button></div>';
     var vs = LC_ORDEN.map(function (id) { return U.VENTANAS.find(function (v) { return v.id === id; }); }).filter(function (v) { return v && f.tasas[v.id]; });
     return '<ul class="lc-hits" aria-label="Acierto de más de ' + A.fL(f.L) + '">' + vs.map(function (v) { return celdaLC(v, f.tasas[v.id], f); }).join('') + '</ul>' +
-      tiraLC(g, f) + mod + acc;
+      tiraLC(g, f) + mod;
   }
   /* Pista de la barra: cada línea con cuota de Betano se pinta con su semáforo; las demás (solo historial), apagadas. */
   function pistaLC(filas) {
@@ -525,7 +480,7 @@
       '</div>' +
       avisosLC(res, error) +
       '<p class="lc-ley"><span aria-hidden="true">✓</span> superó la línea · <span aria-hidden="true">✗</span> no la superó · <span aria-hidden="true">=</span> igualó (con línea entera la apuesta se anula)' +
-        ' · de izquierda a derecha, del partido más viejo al más nuevo. Sin cuota es solo historial: no hay probabilidad del modelo y no se puede agregar a la combinada.</p></section>';
+        ' · de izquierda a derecha, del partido más viejo al más nuevo. Sin cuota es solo historial: no hay probabilidad del modelo.</p></section>';
   }
   function insertarLineasCercanas(cont, g, s) {
     var html = lineasCercanasHtml(g, s); if (!html) return;
@@ -548,9 +503,7 @@
     c.addEventListener('input', function (e) { if (e.target.id === 'lc-barra') moverLC(+e.target.value); });
     c.addEventListener('click', function (e) {
       var p = e.target.closest && e.target.closest('.lc-paso');
-      if (p) { var barra = $('#lc-barra'); if (barra && !p.disabled) moverLC(+barra.value + (+p.dataset.lcPaso)); return; }
-      var b = e.target.closest && e.target.closest('.lc-add'); if (!b || !E.g) return;
-      if (!b.disabled) A.alternar(E.g, +b.dataset.l, 'mas');
+      if (p) { var barra = $('#lc-barra'); if (barra && !p.disabled) moverLC(+barra.value + (+p.dataset.lcPaso)); }
     });
   }
 
@@ -571,8 +524,6 @@
       return;
     }
     var ch = t.closest('.lchip[data-l]'); if (ch) { elegirLinea(+ch.dataset.l); return; }
-    var add = t.closest('.add, .jsel-add');
-    if (add) { if (!add.disabled) A.alternar(E.g, +add.dataset.l, add.dataset.add); return; }
     var sl = t.closest('[data-sel-l]'); if (sl) { elegirLinea(+sl.dataset.selL); return; }
     var fila = t.closest('tr[data-fila-l]'); if (fila && !t.closest('button, a, input, label')) { elegirLinea(+fila.dataset.filaL); return; }
     var vb = t.closest('button[data-vent]');

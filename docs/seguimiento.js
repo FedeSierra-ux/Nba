@@ -478,7 +478,7 @@
   }
 
   /* La cuota de HOY de la misma línea de una apuesta (x) en su grupo de hoy.json (g); null si esa línea ya no está publicada. La fila de una
-     apuesta fija muestra la cuota con la que quedó fija, pero lo que se suma a Mi combinada es lo que hoy se puede apostar. */
+     apuesta fija muestra la cuota con la que quedó fija y, si cambió, también la de ahora. */
   function cuotaHoy(g, x) {
     if (!g || !x || !Array.isArray(g.pasos)) return null;
     if (x.lado === 'menos') { var m = g.menos; return m && g.L === x.L && (m.L == null || m.L === x.L) && esN(m.cu) && m.cu > 1 ? m.cu : null; }

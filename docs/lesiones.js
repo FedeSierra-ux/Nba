@@ -1,6 +1,6 @@
 /* «Lesiones al minuto»: lectura de data/lesiones.json, que scripts/lesiones.py regenera cada 15 minutos con el reporte oficial de lesiones
    de la NBA y los quintetos del día. Sirve para tres cosas: la lista de novedades del inicio (quién pasó a baja, quién apareció en duda,
-   qué quinteto se confirmó), el estado de lesión más fresco que el de hoy.json en toda la página, y los avisos de Mi combinada.
+   qué quinteto se confirmó), el estado de lesión más fresco que el de hoy.json en toda la página, y los avisos de las combinadas sugeridas.
    Funciones puras, sin DOM: se usan en el navegador (window.Lesiones) y en Node (module.exports) para las pruebas (tests/lesiones.test.js).
 
    El archivo viene de la red y lo arma otro programa: acá se valida TODO lo que llega (leer). Lo que no tiene la forma esperada se descarta
@@ -21,7 +21,7 @@
   var FUERA = 'Fuera';                                                // «a» de un cambio: ya no figura en el reporte (está disponible)
   /* Las mismas palabras que usa la página para g.est (NbaUtil.ESTADOS, en app.js; tests/lesiones.test.js cuida que sigan iguales). */
   var ETIQUETAS = { 'Out': 'Baja', 'Doubtful': 'Dudoso', 'Questionable': 'Cuestionable', 'Probable': 'Probable', 'Day-To-Day': 'Día a día', 'Available': 'Disponible' };
-  var AVISAN = ['Out', 'Doubtful', 'Questionable'];                   // una pata de la combinada con el jugador así lleva un aviso
+  var AVISAN = ['Out', 'Doubtful', 'Questionable'];                   // una pata de una combinada con el jugador así lleva un aviso
   var AUSENTES = ['Out', 'Doubtful'];                                 // no entran en «Las 10 que más vienen saliendo» (como Top.AUSENCIAS)
   var VIEJO_MIN = 45;                                                 // el reporte sale cada 15 minutos: con más de 45 algo anda lento
   var LARGA = 3;                                                      // partidos seguidos afuera desde los que una baja ya no es noticia
@@ -178,13 +178,13 @@
     if (c.a === FUERA) return 'Ya no figura: disponible';
     return c.de ? etiqueta(c.de) + ' → ' + etiqueta(c.a) : 'Nuevo en el reporte: ' + etiqueta(c.a);
   }
-  /* Lista de novedades para la página, de la más nueva a la más vieja; dentro de la misma hora, primero las figuras, después los titulares,
-     los jugadores con líneas hoy y los de Mi combinada.
-     ctx: {fecha (día de hoy.json), equipos: {EQ: gid} de los partidos de hoy, lineas(c) → true si el jugador tiene líneas hoy, combinada(c) → true si está en Mi combinada}.
-     → [{c (el cambio), tipo, t, ms, clave, dia: 'hoy' | 'manana', eq, gid (partido de hoy de ese equipo o null), gl, larga, fig, tit, lineas, comb, importante, txt, nivel}].
+  /* Lista de novedades para la página, de la más nueva a la más vieja; dentro de la misma hora, primero las figuras, después los titulares y
+     los jugadores con líneas hoy.
+     ctx: {fecha (día de hoy.json), equipos: {EQ: gid} de los partidos de hoy, lineas(c) → true si el jugador tiene líneas hoy}.
+     → [{c (el cambio), tipo, t, ms, clave, dia: 'hoy' | 'manana', eq, gid (partido de hoy de ese equipo o null), gl, larga, fig, tit, lineas, importante, txt, nivel}].
      Los quintetos de un mismo partido que se confirman a la misma hora van en UN ítem (si no, una tanda de ocho partidos tapa las lesiones):
      trae quintetos: [{eq, nombres, apellidos, txt}], la visita primero. Lo de otros días (ayer, pasado mañana) no entra. NO es importante: lo de la G League; un equipo que manda recién su reporte con una baja que ya lleva
-     3 partidos o más; quien aparece en el reporte ya como disponible; y quien no es titular, no tiene líneas hoy y no está en la combinada.
+     3 partidos o más; quien aparece en el reporte ya como disponible; y quien no es titular ni tiene líneas hoy.
      Un quinteto confirmado de un partido de hoy siempre es importante. */
   function novedades(doc, ctx) {
     var d = leer(doc), c0 = obj(ctx) ? ctx : {}, fecha = leerDia(c0.fecha), out = [];
@@ -195,7 +195,7 @@
     orden.forEach(function (k) { if (typeof equipos[k] === 'string') gids[equipos[k]] = 1; });
     d.cambios.forEach(function (c) {
       var x = { c: c, tipo: c.tipo, t: c.t, ms: ms(c.t), msVisto: ms(c.visto) || ms(c.t), clave: claveCambio(c), eq: c.eq, gid: typeof equipos[c.eq] === 'string' ? equipos[c.eq] : null,
-        gl: false, larga: false, fig: false, tit: false, lineas: false, comb: false, txt: textoCambio(c) };
+        gl: false, larga: false, fig: false, tit: false, lineas: false, txt: textoCambio(c) };
       if (c.tipo === 'quinteto') {
         if (!gids[c.gid]) return;                                          // el quinteto de un partido que no es de hoy
         var q = { eq: c.eq, nombres: c.quinteto, apellidos: c.quinteto.map(apellido), txt: x.txt }, ya = juntos[x.clave];
@@ -208,8 +208,8 @@
         if (x.dia !== 'hoy') x.gid = null;                                 // «Ver líneas del partido» solo vale para los partidos de hoy
         x.gl = esGLeague(c.motivo); x.fig = c.fig === 1; x.tit = c.tit === 1 || x.fig;
         x.larga = c.primera === 1 && c.a === 'Out' && esN(c.perdidos) && c.perdidos >= LARGA;
-        x.lineas = si(c0.lineas, c); x.comb = si(c0.combinada, c);
-        x.importante = !x.gl && !x.larga && !(c.a === 'Available' && !c.de) && (x.tit || x.lineas || x.comb);
+        x.lineas = si(c0.lineas, c);
+        x.importante = !x.gl && !x.larga && !(c.a === 'Available' && !c.de) && (x.tit || x.lineas);
         x.nivel = nivel(c.a);
       }
       out.push(x);
@@ -221,7 +221,7 @@
       x.eq = x.quintetos[0].eq; x.txt = x.quintetos.map(function (q) { return q.txt; }).join(' · ');
     });
     return out.sort(function (p, q) {
-      return q.ms - p.ms || b(q.tipo === 'estado') - b(p.tipo === 'estado') || b(q.fig) - b(p.fig) || b(q.tit) - b(p.tit) || b(q.lineas) - b(p.lineas) || b(q.comb) - b(p.comb) ||
+      return q.ms - p.ms || b(q.tipo === 'estado') - b(p.tipo === 'estado') || b(q.fig) - b(p.fig) || b(q.tit) - b(p.tit) || b(q.lineas) - b(p.lineas) ||
         cmpTxt(p.eq, q.eq) || cmpTxt(p.c.k || '', q.c.k || '') || cmpTxt(p.clave, q.clave);
     });
   }

@@ -15,16 +15,6 @@ test('lee cuotas con coma decimal (es-AR) y con punto', () => {
   assert.strictEqual(U.leerCuota('1,8,5'), null);
 });
 
-test('lee montos con coma decimal y separador de miles', () => {
-  assert.strictEqual(U.leerMonto('1500,5'), 1500.5);
-  assert.strictEqual(U.leerMonto('1.500'), 1500);        // en es-AR el punto separa miles
-  assert.strictEqual(U.leerMonto('1.500,50'), 1500.5);
-  assert.strictEqual(U.leerMonto('2.000.000'), 2000000);
-  assert.strictEqual(U.leerMonto('1500.5'), 1500.5);
-  assert.strictEqual(U.leerMonto('1,5'), 1.5);
-  assert.strictEqual(U.leerMonto(''), 0);
-  assert.strictEqual(U.leerMonto('-5'), 0);
-});
 
 test('formato es-AR: porcentajes, cuotas y moneyline solo numérica', () => {
   assert.strictEqual(U.fP(0.083), '8,3%');
@@ -32,7 +22,6 @@ test('formato es-AR: porcentajes, cuotas y moneyline solo numérica', () => {
   assert.strictEqual(U.fP(0), '0%');
   assert.strictEqual(U.fP(null), '—');
   assert.strictEqual(U.fC(1.5), '1,50');
-  assert.strictEqual(U.fMonto(1500.5), '1500,5');
   assert.strictEqual(U.fmtML(150), '+150');
   assert.strictEqual(U.fmtML(-337), '−337');
   assert.strictEqual(U.fmtML('<img src=x onerror=alert(1)>'), '—');
@@ -51,34 +40,13 @@ test('etiquetas: sin duplicar la lesión, cortas, graves primero y decimales con
   assert.strictEqual(U.corto('el modelo lo ve mucho más probable que la casa (83% vs 61%)'), 'Modelo 83% vs casa 61%');
 });
 
-// ---------------------------------------------------------------- reconstrucción de patas con datos nuevos
+// ---------------------------------------------------------------- grupo de ejemplo
 const grupo = (o) => Object.assign({ id: 7, j: 'Jugador', eq: 'AAA', riv: 'BBB', loc: true, gid: 'g1', m: 'pts', mn: 'Puntos', per: null, est: null, fl: [], L: 12.5, rec: 10.5,
   pasos: [{ L: 10.5, cu: 1.44, p: 0.70, c: 'amarillo', ju: 1.43, fl: [] }, { L: 12.5, cu: 1.9, p: 0.55, c: 'rojo', ju: 1.82, fl: [] }],
   menos: { L: 12.5, cu: 1.85, p: 0.45, c: 'rojo', ju: 2.2 } }, o);
-const mapa = (gs) => new Map(gs.map((g) => [U.gkey(g), g]));
 
-test('refrescarPata toma la probabilidad, el color y la cuota de los datos nuevos', () => {
-  const vieja = U.nuevaPata(grupo(), grupo().pasos[0], 'mas');
-  const nuevo = grupo({ est: 'Doubtful', pasos: [{ L: 10.5, cu: 1.6, p: 0.6, c: 'rojo', ju: 1.67, fl: [] }] });
-  const n = U.refrescarPata(vieja, mapa([nuevo]));
-  assert.strictEqual(n.p, 0.6); assert.strictEqual(n.c, 'rojo'); assert.strictEqual(n.cuota, 1.6); assert.strictEqual(n.est, 'Doubtful');
-});
 
-test('refrescarPata respeta la cuota editada a mano y descarta líneas que ya no existen', () => {
-  const vieja = Object.assign(U.nuevaPata(grupo(), grupo().pasos[0], 'mas'), { cuota: 1.5 });
-  assert.strictEqual(U.refrescarPata(vieja, mapa([grupo()])).cuota, 1.5);
-  const sinLinea = grupo({ pasos: [{ L: 12.5, cu: 1.9, p: 0.55, c: 'rojo', ju: 1.82 }] });
-  assert.strictEqual(U.refrescarPata(vieja, mapa([sinLinea])), null);
-  assert.strictEqual(U.refrescarPata(vieja, new Map()), null);
-  const menos = U.nuevaPata(grupo(), null, 'menos');
-  assert.strictEqual(U.refrescarPata(menos, mapa([grupo()])).lado, 'menos');
-  assert.strictEqual(U.refrescarPata(menos, mapa([grupo({ menos: null })])), null);
-});
 
-test('refrescarPata no rompe con datos corruptos de localStorage', () => {
-  const m = mapa([grupo()]);
-  [null, 5, 'x', {}, { gkey: 3 }, { gkey: '7|pts|', L: 'a' }, { gkey: '7|pts|', L: 10.5, lado: 'otro' }].forEach((l) => assert.strictEqual(U.refrescarPata(l, m), null));
-});
 
 test('recPaso devuelve la recomendada o, si falta, la de mejor color más alta', () => {
   assert.strictEqual(U.recPaso(grupo()).L, 10.5);
@@ -536,7 +504,7 @@ test('avisos de la combinada: los graves van primero, sin repetir', () => {
   assert.ok(a[0].grave && a[0].nivel === 'alto');
   const txt = a.map((x) => x.txt).join('\n');
   assert.match(txt, /menor al 10%/); assert.match(txt, /ventaja estimada es muy alta \(\+80%\)/); assert.match(txt, /Fuera figura baja/);
-  assert.match(txt, /Duda figura cuestionable/); assert.match(txt, /Sano: el partido ya empezó/); assert.match(txt, /Faltan cuotas/);
+  assert.match(txt, /Duda figura cuestionable/); assert.match(txt, /Sano: el partido ya empezó/); assert.match(txt, /Falta la cuota de alguna pata/);
   assert.ok(a.findIndex((x) => /Fuera figura baja/.test(x.txt)) < a.findIndex((x) => /Duda figura cuestionable/.test(x.txt)), 'la baja antes que el cuestionable');
   const rep = U.avisosCombinada([pataC(7, 'R', 'verde', 0.8, 1.4), pataC(7, 'R', 'verde', 0.8, 1.4, { m: 'reb' }), pataC(7, 'R', 'verde', 0.8, 1.4, { m: 'ast' })], { conj: 0.4, ev: 0.1, cuota: 2.7 }, {});
   assert.ok(rep[0].grave && /R aparece 3 veces/.test(rep[0].txt));
@@ -578,35 +546,11 @@ test('acierto real: porcentaje solo con muestra suficiente; si no, «muestra chi
   assert.strictEqual(U.txtHitReal(U.hitReal({ n: 29, aciertos: 20, tasa: 0.69 }, U.MUESTRA_LINEAS)), '20 de 29 · muestra chica');
   assert.strictEqual(U.hitReal({ n: 0 }), null); assert.strictEqual(U.hitReal(null), null); assert.strictEqual(U.txtHitReal(null), '');
 });
-test('día operativo (corte a medianoche ET) y seguimiento de apuestas abiertas', () => {
+test('día operativo (corte a medianoche ET)', () => {
   const ms = (iso) => Date.parse(iso);
   assert.strictEqual(U.fechaET(ms('2026-12-19T04:59:00Z')), '2026-12-18', '23:59 ET sigue siendo el día 18');
   assert.strictEqual(U.fechaET(ms('2026-12-19T05:01:00Z')), '2026-12-19', 'pasada la medianoche ET ya es el 19');
   assert.strictEqual(U.fechaET(ms('2026-07-19T03:59:00Z')), '2026-07-18', 'en verano la medianoche ET son las 04:00 UTC');
-  assert.strictEqual(U.sumarDias('2026-12-31', 1), '2027-01-01'); assert.strictEqual(U.sumarDias('2026-03-01', -1), '2026-02-28');
-  const ahora = ms('2026-12-19T06:30:00Z');                   // 01:30 ET del 19, con la página todavía en el día 18 o ya en el 19
-  assert.strictEqual(U.sigueAbierta('2026-12-18', '2026-12-18', ahora), true);
-  assert.strictEqual(U.sigueAbierta('2026-12-18', '2026-12-19', ahora), true, 'apuesta de anoche con los datos ya de hoy');
-  assert.strictEqual(U.sigueAbierta('2026-12-19', '2026-12-19', ahora), true);
-  assert.strictEqual(U.sigueAbierta('2026-12-16', '2026-12-19', ahora), false, 'más vieja que el día anterior: no se sigue');
-  assert.strictEqual(U.sigueAbierta(undefined, '2026-12-19', ahora), false);
-});
-test('firma de apuesta: mismo día, patas, casa, monto y cuota → mismo id (no se registra dos veces); si algo cambia, otro id', () => {
-  const base = () => ({ fecha: '2026-12-18', casa: 'Betano', monto: 1000, cuota: 3.1, legs: [{ id: 1, m: 'pts', L: 20.5, lado: 'mas' }, { id: 2, m: 'reb', L: 7.5, lado: 'mas' }] });
-  const a = U.firmaApuesta(base());
-  assert.strictEqual(U.firmaApuesta(base()), a);
-  const b = base(); b.legs.reverse(); assert.strictEqual(U.firmaApuesta(b), a, 'el orden de las patas no cambia la firma');
-  const c = base(); c.monto = 1500; assert.notStrictEqual(U.firmaApuesta(c), a);
-  const d = base(); d.legs[0].L = 21.5; assert.notStrictEqual(U.firmaApuesta(d), a);
-  const e = base(); e.casa = 'Stake'; assert.notStrictEqual(U.firmaApuesta(e), a);
-  assert.match(a, /^a20261218[0-9a-z]+$/);
-});
-test('escalera y totales viven en NbaUtil: la barra solo usa pasos con cuota y la IA los reexporta', () => {
-  const g = { pasos: [{ L: 20.5, cu: 1.9, p: 0.6 }, { L: 10.5, cu: 1.2, p: 0.9 }, { L: 30.5, cu: null, p: 0.2 }, { L: 25.5, cu: 3, p: 0.3 }] };
-  assert.deepStrictEqual(U.escalera(g).map((s) => s.L), [10.5, 20.5, 25.5]);
-  assert.deepStrictEqual(U.escalera({ pasos: [{ L: 5.5, cu: 1.7, p: 0.7 }] }).length, 1, 'una sola línea publicada: la tarjeta no muestra barra');
-  assert.deepStrictEqual(U.escalera(null), []);
-  assert.deepStrictEqual(U.totales([]), { cuota: null, p: null, indep: null, corr: 0, uno: null });
 });
 
 // ------------------------------------------------------------------ registro de partidos aparte (data/tg.json)

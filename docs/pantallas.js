@@ -1,8 +1,7 @@
 /* NBA Semáforo — pantallas Partidos / Líneas, cabecera y navegación (v0.11).
-   - Franja resumen de Partidos («N partidos · X líneas verdes» + las 3 mejores líneas del día + acceso compacto a la IA).
+   - Franja resumen de Partidos («N partidos · X líneas verdes» + las 3 mejores líneas del día).
    - Mini-barra de frescura del encabezado (hora de los datos + estado).
    - Guía de 3 pasos descartable (localStorage) y su vuelta desde «Cómo se calcula».
-   - Columna «Mi combinada» del escritorio: solo se ve cuando hay patas (o si la abrís desde la píldora).
    El primer bloque son funciones puras (se prueban en Node: tests/pantallas.test.js); el segundo es la interfaz, que app.js inicia con init(APP). */
 (function (root) {
   'use strict';
@@ -52,7 +51,7 @@
 
   // ------------------------------------------------------------------ interfaz
   var api = { PRINCIPALES: PRINCIPALES, lineasVerdes: lineasVerdes, resumenDia: resumenDia, frescura: frescura, FRESCO_MIN: FRESCO_MIN, VIEJO_MIN: VIEJO_MIN };
-  var A = null, ticketN = 0, forzada = false, CLAVE_GUIA = 'nba_semaforo_guia_v1';
+  var A = null, CLAVE_GUIA = 'nba_semaforo_guia_v1';
   var $ = function (s) { return document.querySelector(s); };
 
   // ---- franja resumen
@@ -91,22 +90,6 @@
     A.enfocar($('#h-partidos'));
   }
 
-  // ---- columna «Mi combinada» del escritorio: se ve con patas, o si la abrís desde la píldora
-  function aplicarColumna() {
-    var abierta = ticketN > 0 || forzada;
-    document.body.setAttribute('data-ticket', abierta ? 'abierto' : 'vacio');
-    var pil = $('#abrir-ticket');
-    if (pil) { if (A && !A.esMovil()) pil.setAttribute('aria-expanded', abierta ? 'true' : 'false'); else pil.removeAttribute('aria-expanded'); }
-  }
-  api.ticket = function (n) { ticketN = n; aplicarColumna(); };           // lo llama pintarTicket() de app.js
-  api.abrirColumna = function () { forzada = true; aplicarColumna(); };   // antes de enfocar «Mi combinada» en escritorio
-
-  // ---- el resto
-  api.vista = function (v) {                                                // lo llama mostrar() de app.js
-    var ia = $('#abrir-ia'); if (!ia) return;
-    if (v === 'asistente') ia.setAttribute('aria-current', 'page'); else ia.removeAttribute('aria-current');
-  };
-
   api.init = function (app) {
     A = app;
     pintarFranja(); pintarFrescura();
@@ -122,15 +105,6 @@
     // escritorio: ayuda de Líneas abierta (hay lugar); en el celular queda cerrada
     if (!A.esMovil()) { var ay = $('#ayuda-lineas'); if (ay) ay.open = true; }
 
-    // La píldora de la combinada: con la columna oculta (vacía), el primer toque la abre y el segundo la cierra (antes que el handler de app.js, que enfoca).
-    var pil = $('#abrir-ticket');
-    if (pil) pil.addEventListener('click', function () {
-      if (A.esMovil()) return;
-      if (ticketN === 0 && forzada) { forzada = false; aplicarColumna(); } else api.abrirColumna();
-    });
-    var mq = window.matchMedia ? window.matchMedia('(max-width: 980px)') : null;
-    if (mq) { var f = function () { aplicarColumna(); }; if (mq.addEventListener) mq.addEventListener('change', f); else if (mq.addListener) mq.addListener(f); }
-    aplicarColumna();
   };
 
   root.NbaPantallas = api;

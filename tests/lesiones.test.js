@@ -15,7 +15,7 @@ const cambio = (t, j, eq, de, a, x) => Object.assign({ t, rep: '22:15', tipo: 'e
 const quinteto = (t, eq, gid, nombres) => ({ t, tipo: 'quinteto', eq, gid, quinteto: nombres });
 const doc = (x) => Object.assign({ v: 1, generado_en: '2026-12-29T03:28:29Z', reporte: { fecha: HOY, hora: '22:15', url: 'https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-28_10_15PM.pdf', publicado: '2026-12-29T03:15:04Z' },
   jugadores: [], sin_enviar: [], quintetos: {}, cambios: [], fuentes: { reporte: 'ok', quintetos: 'ok' } }, x || {});
-const CTX = (x) => Object.assign({ fecha: HOY, equipos: { NOP: 'g1', TOR: 'g1', CLE: 'g2', BOS: 'g2' }, lineas: () => false, combinada: () => false }, x || {});
+const CTX = (x) => Object.assign({ fecha: HOY, equipos: { NOP: 'g1', TOR: 'g1', CLE: 'g2', BOS: 'g2' }, lineas: () => false }, x || {});
 const T1 = '2026-12-29T01:15:00Z', T2 = '2026-12-29T02:15:00Z', T3 = '2026-12-29T03:15:00Z';
 
 test('clave: sin tildes, mayúsculas, puntos, apóstrofes, guiones ni sufijos (la misma cuenta que clave_nombre del script)', () => {
@@ -151,7 +151,7 @@ test('estado oficial: reemplaza al de hoy.json solo si es MÁS grave; «Availabl
   // sí la sube
   assert.strictEqual(L.estado(idx, g(2, 'Probable')).est, 'Questionable'); assert.strictEqual(L.estado(idx, g(2, 'Day-To-Day')).est, 'Questionable');
   assert.strictEqual(L.estado(idx, g(1, 'Doubtful')).est, 'Out'); assert.strictEqual(L.estado(idx, g(6, 'Questionable')).est, 'Doubtful');
-  // top 10 y combinada
+  // top 10 y combinadas sugeridas
   assert.deepStrictEqual([1, 2, 3, 4, 5, 6, 99].map((id) => L.ausente(idx, g(id))), [true, false, false, false, false, true, false]);
   assert.deepStrictEqual([1, 2, 3, 4, 5, 6, 99].map((id) => !!L.avisoPata(idx, g(id))), [true, true, false, false, false, true, false]);
   assert.strictEqual(L.avisoPata(idx, { id: 77, j: 'UNO BAJA JR.', eq: 'TOR' }).est, 'Out', 'una pata guardada sin el id del reporte se cruza por nombre');
@@ -160,31 +160,30 @@ test('estado oficial: reemplaza al de hoy.json solo si es MÁS grave; «Availabl
   assert.strictEqual(L.ausente(null, g(1)), false); assert.strictEqual(L.avisoPata(undefined, g(1)), null); assert.deepStrictEqual(L.estado(idx, null), { est: null, oficial: false, entrada: null, hora: '' });
 });
 
-test('novedades: por hora, la más nueva primero; en la misma hora, figuras, titulares, con líneas y de la combinada', () => {
+test('novedades: por hora, la más nueva primero; en la misma hora, figuras, titulares y con líneas', () => {
   const d = doc({ cambios: [
     cambio(T1, 'Viejo Titular', 'TOR', 'Questionable', 'Out', { tit: 1 }),
     cambio(T2, 'Suplente Lineas', 'NOP', null, 'Questionable', { id: 10 }),
-    cambio(T2, 'Suplente Combinada', 'NOP', null, 'Doubtful', { id: 11 }),
     cambio(T2, 'Un Titular', 'CLE', 'Probable', 'Questionable', { tit: 1 }),
     cambio(T2, 'La Figura', 'BOS', 'Doubtful', 'Out', { tit: 1, fig: 1 }),
     cambio(T3, 'Nuevo Titular', 'TOR', 'Out', 'Fuera', { tit: 1 }),
     cambio(T2, 'Nadie', 'BOS', null, 'Out')] });
-  const it = L.novedades(d, CTX({ lineas: (c) => c.id === 10, combinada: (c) => c.id === 11 }));
-  assert.deepStrictEqual(it.map((x) => x.c.j), ['Nuevo Titular', 'La Figura', 'Un Titular', 'Suplente Lineas', 'Suplente Combinada', 'Nadie', 'Viejo Titular']);
-  assert.deepStrictEqual(it.map((x) => x.importante), [true, true, true, true, true, false, true]);
-  assert.deepStrictEqual(it.map((x) => x.txt), ['Ya no figura: disponible', 'Dudoso → Baja', 'Probable → Cuestionable', 'Nuevo en el reporte: Cuestionable', 'Nuevo en el reporte: Dudoso', 'Nuevo en el reporte: Baja', 'Cuestionable → Baja']);
-  assert.deepStrictEqual(it.map((x) => x.nivel), ['ok', 'alto', 'medio', 'medio', 'alto', 'alto', 'alto']);
-  assert.deepStrictEqual(it.map((x) => x.gid), ['g1', 'g2', 'g2', 'g1', 'g1', 'g2', 'g1']);
+  const it = L.novedades(d, CTX({ lineas: (c) => c.id === 10 }));
+  assert.deepStrictEqual(it.map((x) => x.c.j), ['Nuevo Titular', 'La Figura', 'Un Titular', 'Suplente Lineas', 'Nadie', 'Viejo Titular']);
+  assert.deepStrictEqual(it.map((x) => x.importante), [true, true, true, true, false, true]);
+  assert.deepStrictEqual(it.map((x) => x.txt), ['Ya no figura: disponible', 'Dudoso → Baja', 'Probable → Cuestionable', 'Nuevo en el reporte: Cuestionable', 'Nuevo en el reporte: Baja', 'Cuestionable → Baja']);
+  assert.deepStrictEqual(it.map((x) => x.nivel), ['ok', 'alto', 'medio', 'medio', 'alto', 'alto']);
+  assert.deepStrictEqual(it.map((x) => x.gid), ['g1', 'g2', 'g2', 'g1', 'g2', 'g1']);
   assert.ok(it.every((x) => x.dia === 'hoy' && x.tipo === 'estado' && typeof x.clave === 'string' && x.ms === Date.parse(x.t)));
   assert.strictEqual(new Set(it.map((x) => x.clave)).size, it.length, 'cada novedad tiene su clave');
-  assert.deepStrictEqual([it[1].fig, it[1].tit, it[3].lineas, it[4].comb], [true, true, true, true]);
+  assert.deepStrictEqual([it[1].fig, it[1].tit, it[3].lineas], [true, true, true]);
   assert.strictEqual(L.ultima(it), T3); assert.strictEqual(L.ultima([]), null); assert.strictEqual(L.ultima(null), null);
   assert.deepStrictEqual(L.posteriores(it, T2).map((x) => x.c.j), ['Nuevo Titular']);
-  assert.strictEqual(L.posteriores(it, null).length, 7); assert.strictEqual(L.posteriores(it, 'x').length, 7); assert.strictEqual(L.posteriores(it, T3).length, 0);
+  assert.strictEqual(L.posteriores(it, null).length, 6); assert.strictEqual(L.posteriores(it, 'x').length, 6); assert.strictEqual(L.posteriores(it, T3).length, 0);
   assert.deepStrictEqual(L.posteriores(null, T1), []);
 });
 
-test('novedades: qué NO es importante (G League, ausencia larga en el primer envío, alta sin historia, suplente sin líneas ni combinada)', () => {
+test('novedades: qué NO es importante (G League, ausencia larga en el primer envío, alta sin historia, suplente sin líneas)', () => {
   const d = doc({ cambios: [
     cambio(T1, 'Liga Menor', 'TOR', null, 'Out', { tit: 1, motivo: 'G League - Two-Way' }),
     cambio(T1, 'Baja Larga', 'TOR', null, 'Out', { tit: 1, fig: 1, primera: 1, perdidos: 3 }),
@@ -196,14 +195,13 @@ test('novedades: qué NO es importante (G League, ausencia larga en el primer en
     cambio(T1, 'Suplente Solo', 'TOR', null, 'Out')] });
   const imp = (ctx) => { const o = {}; L.novedades(d, CTX(ctx)).forEach((x) => { o[x.c.j] = x.importante; }); return o; };
   assert.deepStrictEqual(imp(), { 'Liga Menor': false, 'Baja Larga': false, 'Baja Corta': true, 'Larga Pero Vieja': true, 'Larga En Duda': true, 'Alta Sin Historia': false, 'Alta Con Historia': true, 'Suplente Solo': false });
-  // el suplente pasa a importar si tiene líneas hoy o está en la combinada; la G League y la ausencia larga, ni así
+  // el suplente pasa a importar si tiene líneas hoy; la G League y la ausencia larga, ni así
   assert.deepStrictEqual(imp({ lineas: () => true }), { 'Liga Menor': false, 'Baja Larga': false, 'Baja Corta': true, 'Larga Pero Vieja': true, 'Larga En Duda': true, 'Alta Sin Historia': false, 'Alta Con Historia': true, 'Suplente Solo': true });
-  assert.strictEqual(imp({ combinada: (c) => c.j === 'Suplente Solo' })['Suplente Solo'], true);
   const it = L.novedades(d, CTX());
   assert.deepStrictEqual(it.filter((x) => x.gl).map((x) => x.c.j), ['Liga Menor']); assert.deepStrictEqual(it.filter((x) => x.larga).map((x) => x.c.j), ['Baja Larga']);
   // un contexto que falla no rompe la lista
-  const r = L.novedades(d, CTX({ lineas: () => { throw new Error('x'); }, combinada: 'no es función' }));
-  assert.strictEqual(r.length, 8); assert.ok(r.every((x) => x.lineas === false && x.comb === false));
+  const r = L.novedades(d, CTX({ lineas: () => { throw new Error('x'); } }));
+  assert.strictEqual(r.length, 8); assert.ok(r.every((x) => x.lineas === false));
 });
 
 test('novedades: hoy y mañana; lo de otros días y los quintetos de otros partidos no entran', () => {

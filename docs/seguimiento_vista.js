@@ -71,12 +71,6 @@
         if (e.target.id === 'sg-area' && E.geo && document.activeElement !== $('#sg-rango')) marcar(E.geo.puntos.length - 1, true);
       }, true);
     }
-    var lista = $('#hoy5-lista');
-    if (lista) lista.addEventListener('click', function (e) {
-      var b = e.target.closest('.add'), li = b && b.closest('[data-i]'), x = li && E.hoy ? E.hoy.filas[+li.dataset.i] : null;
-      if (!x || b.disabled) return;
-      var g = grupoDe(x); if (g) A.alternar(g, x.L, x.lado);              // suma la línea con la cuota de HOY (la que se puede apostar)
-    });
     pedir().then(alLlegar);
   }
 
@@ -92,7 +86,6 @@
   var plural = function (n, uno, varios) { return n + ' ' + (n === 1 ? uno : varios); };
   /* «Menos de <b>1,5</b> robos» (el mercado, con el mismo diccionario que el resto de la página). */
   function htmlApuesta(x) { return A.esc(A.LADO[x.lado] || 'Más de') + ' <b>' + A.fL(x.L) + '</b> ' + A.esc(A.lectura(x) || x.m); }
-  function txtApuesta(x) { return x.j + ' ' + (A.LADO[x.lado] || 'Más de').toLowerCase() + ' ' + A.fL(x.L) + ' ' + (A.lectura(x) || x.m); }
   var diasEspera = function () { return (E.doc && E.doc.dias_espera) || Sg.DIAS_ESPERA; };
   /* Lo que hizo el jugador: «hizo 1», «no jugó», «hizo 2 (empate)», «sin resultado a los 7 días» (el dato nunca llegó y la apuesta se anuló;
      en una pata, que no lleva el cartel «Anulada» al lado, se dice entero: «sin resultado a los 7 días: anulada»); '' si sigue pendiente. */
@@ -369,9 +362,8 @@
   }
 
   // ------------------------------------------------------------------ «Las 5 de hoy» (inicio)
-  /* El grupo de hoy.json de una apuesta, solo si esa misma línea sigue publicada (para poder sumarla a Mi combinada); si no, null. */
+  /* El grupo de hoy.json de una apuesta, o null. */
   var grupoHoy = function (x) { return A.S.porClave.get(x.id + '|' + x.m + '|') || null; };
-  function grupoDe(x) { var g = grupoHoy(x); return g && Sg.cuotaHoy(g, x) != null ? g : null; }
   /* Estado de lesión de HOY del jugador de una apuesta (hoy.json o el reporte oficial, lo que sea más grave), si es algo distinto de «Probable»:
      {g, st} o null. Una apuesta fija no se cambia aunque después el jugador figure como baja: se avisa, como en el resto de la página. */
   function lesionHoy(x) {
@@ -380,17 +372,10 @@
     var st = A.estadoVista(g);
     return st && st.crudo && st.crudo !== 'Probable' ? { g: g, st: st } : null;
   }
-  function botonHoy(x, les, ahora) {
-    var g = x.res ? null : grupoDe(x); if (!g) return '';
-    var t = A.legDe(g), activo = !!t && t.L === x.L && t.lado === x.lado, bloq = !!A.estadoDe(g.gid) && !activo;
-    var extra = (ahora != null ? ', a la cuota de ahora ' + A.fC(ahora) : '') + (les ? '. Atención: figura como ' + les.st.txt : '');
-    return '<button type="button" class="add add-esc' + (activo ? ' en-ticket' : '') + (les ? ' add-les' : '') + '" data-add="' + x.lado + '" data-l="' + x.L + '" aria-pressed="' + activo + '"' + (bloq ? ' disabled' : '') +
-      ' aria-label="' + A.esc((bloq ? 'Partido empezado: no se puede agregar ' : activo ? 'Quitar de la combinada: ' : 'Agregar a la combinada: ') + txtApuesta(x) + (bloq ? '' : extra)) + '">' + (activo ? '✓' : bloq ? '—' : '+') + '</button>';
-  }
   function filaHoy(x, i) {
     var hizo = txtHizo(x), fija = !!(E.hoy && E.hoy.fijas), abierta = !x.res;
     var les = abierta ? lesionHoy(x) : null;
-    // una apuesta fija muestra la cuota con la que quedó fija; si hoy esa línea paga otra cosa, se dicen las dos (el «+» suma la de ahora)
+    // una apuesta fija muestra la cuota con la que quedó fija; si hoy esa línea paga otra cosa, se dicen las dos
     var g = abierta && fija ? grupoHoy(x) : null, ahora = g ? Sg.cuotaHoy(g, x) : null, cambio = ahora != null && Math.abs(ahora - x.cu) >= 0.005;
     var notas = (cambio ? '<div class="hoy5-cambio">fijada a <b>' + A.fC(x.cu) + '</b> · ahora <b>' + A.fC(ahora) + '</b></div>' : '') +
       (les ? '<div class="hoy5-les">' + A.chipEstado(les.g) + ' <span>si no juega, la apuesta se anula</span></div>' : '');   // el mismo cartel de estado que el resto de la página
@@ -400,7 +385,7 @@
         '<div class="hoy5-que">' + htmlApuesta(x) + '</div>' + notas + '</div>' +
       '<div class="hoy5-nums"><span class="pill-cuota"' + (cambio ? ' title="Cuota con la que quedó fija"' : '') + '><span class="sr-only">Cuota' + (cambio ? ' fijada' : '') + ' </span><b>' + A.fC(x.cu) + '</b></span>' +
         '<span class="hoy5-p"><span class="sr-only">Probabilidad del modelo </span><b>' + (x.p != null ? A.fP(x.p) : '—') + '</b></span></div>' +
-      (x.res ? '<div class="hoy5-res">' + insignia(x.res) + (hizo ? '<span class="sg-hizo">' + A.esc(hizo) + '</span>' : '') + '</div>' : '<div class="hoy5-acc">' + botonHoy(x, les, cambio ? ahora : null) + '</div>') + '</li>';
+      (x.res ? '<div class="hoy5-res">' + insignia(x.res) + (hizo ? '<span class="sg-hizo">' + A.esc(hizo) + '</span>' : '') + '</div>' : '') + '</li>';
   }
   /* Arma la lista de hoy: las fijas del archivo si ya están; si no, las provisorias con los datos del día (sin partidos empezados ni
      jugadores que el reporte oficial da como baja, dudosos o cuestionables). */
@@ -421,17 +406,17 @@
     var tit = $('#h-hoy5'), titulo = Sg.tituloHoy(fecha, A.U.fechaET(Date.now()));
     if (tit && tit.textContent !== titulo) tit.textContent = titulo;
     var sub = $('#hoy5-sub'), lista = $('#hoy5-lista'), f = document.activeElement, fi = f && f.closest && f.closest('#hoy5-lista [data-i]');
-    var conFoco = fi ? { i: fi.dataset.i, boton: f.classList.contains('add') } : null;
+    var conFoco = fi ? { i: fi.dataset.i } : null;
     sec.setAttribute('data-fijas', h.fijas ? 'si' : 'no');
     if (sub) sub.innerHTML = 'Apuestas ficticias del seguimiento · ' + (h.fijas
       ? '<b class="hoy5-marca">fijas</b> desde antes del primer partido'
       : '<b class="hoy5-marca">provisorias</b>: ' + (!deHoy ? 'salen de los datos del ' + A.esc(cuando) + ', que no son de hoy; ese día no quedó ninguna fija'
         : empezo ? 'las fijas de hoy todavía no se publicaron; estas salen de los partidos que no empezaron' : 'quedan fijas en la próxima actualización completa'));
     if (lista) lista.innerHTML = h.filas.map(filaHoy).join('');
-    if (conFoco && lista) { var li = lista.querySelector('[data-i="' + conFoco.i + '"]'), el = li && li.querySelector(conFoco.boton ? '.add' : 'a'); if (el) el.focus({ preventScroll: true }); }
+    if (conFoco && lista) { var li = lista.querySelector('[data-i="' + conFoco.i + '"]'), el = li && li.querySelector('a'); if (el) el.focus({ preventScroll: true }); }
   }
 
   root.NbaSeguimiento = { init: init, abrir: abrir,
-    /* Cambió la combinada, el reporte de lesiones o el estado de un partido: se rearma «Las 5 de hoy». */
+    /* Cambió el reporte de lesiones o el estado de un partido: se rearma «Las 5 de hoy». */
     refrescar: function () { if (A && Sg) pintarHoy(); } };
 })(typeof window !== 'undefined' ? window : globalThis);

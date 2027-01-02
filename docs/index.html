@@ -13,7 +13,7 @@ window.__les.catch(function () {});
 window.__seg = fetch('data/seguimiento.json', { cache: 'no-cache' }).then(function (r) { return r.ok ? r.json() : null; });
 window.__seg.catch(function () {});</script>
 <title>NBA Semáforo</title>
-<meta name="description" content="Líneas «más de» de jugadores NBA al estilo props.cash: línea de Betano, tasas de acierto de toda la temporada por jugador, mejores líneas, semáforo de riesgo y armador de combinadas.">
+<meta name="description" content="Líneas «más de» de jugadores NBA al estilo props.cash: línea de Betano, las que más vienen saliendo por mercado, tasas de acierto de toda la temporada por jugador, semáforo de riesgo y combinadas sugeridas.">
 <meta name="theme-color" content="#0a0c0f">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%2333e08a'/%3E%3Cpath d='M2 16h28M16 2v28M6 6c6 5 6 15 0 20M26 6c-6 5-6 15 0 20' stroke='%230a0c0f' stroke-width='2' fill='none'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -21,9 +21,9 @@ window.__seg.catch(function () {});</script>
 <link rel="preconnect" href="https://cdn.nba.com">
 <!-- Barlow 500/700 + Barlow Condensed 700 (números grandes): 3 archivos. El 600 se resuelve con el 700 y el 400 no se usa. No bloquea el primer pintado: se aplica cuando llega; sin red, quedan las fuentes del sistema -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700&amp;family=Barlow:wght@500;700&amp;display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="estilos.css?v=0.19.0">
+<link rel="stylesheet" href="estilos.css?v=0.20.0">
 </head>
-<body data-seccion="partidos" data-ticket="vacio">
+<body data-seccion="partidos">
 <a class="saltar" id="saltar" href="#contenido">Saltar al contenido</a>
 <header class="barra" id="barra">
   <h1 class="marca"><span class="bola" aria-hidden="true"></span> NBA<span class="marca-resto"> Semáforo</span></h1>
@@ -32,13 +32,7 @@ window.__seg.catch(function () {});</script>
   <span class="fresca" id="fresca" data-estado="">
     <span class="fresca-dot" aria-hidden="true"></span><span class="fresca-txt" id="fresca-txt">Cargando…</span>
   </span>
-  <a class="btn-ia" id="abrir-ia" href="#/asistente" title="Preguntale a la IA">
-    <svg class="sec-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4zM8 9h8M8 12h5"/></svg><span class="btn-ia-txt">IA</span><span class="sr-only"> (preguntale a la IA)</span>
-  </a>
   <a class="btn-metodo" id="link-metodo" href="#/metodo" aria-label="Cómo se calcula" title="Cómo se calcula">?</a>
-  <a class="btn-ticket" id="abrir-ticket" href="#/combinada">
-    <span class="bt-txt">Combinada</span> <b id="ticket-n">0</b> <span id="ticket-resumen">—</span>
-  </a>
   <nav class="secciones" id="nav-secciones" aria-label="Secciones">
   <a href="#/partidos" data-vista="partidos" aria-current="page">
     <svg class="sec-ico" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3v18"/></svg>
@@ -57,11 +51,6 @@ window.__seg.catch(function () {});</script>
     <svg class="sec-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 20h18M4 15l5-5 4 3 7-8"/></svg>
     <span class="sec-txt">Seguimiento</span>
   </a>
-  <a href="#/combinada" data-vista="combinada" class="solo-movil">
-    <svg class="sec-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/></svg>
-    <span class="sec-txt">Combinada</span>
-    <span class="sec-badge" id="tab-ticket" hidden><span id="tab-ticket-n">0</span><span class="sr-only" id="tab-ticket-sr"> patas</span></span>
-  </a>
   <a href="#/mas" data-vista="mas">
     <svg class="sec-ico" aria-hidden="true" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
     <span class="sec-txt">Más</span>
@@ -70,11 +59,6 @@ window.__seg.catch(function () {});</script>
 </header>
 
 <div class="aviso" id="aviso" role="region" aria-label="Aviso sobre los datos" hidden></div>
-<div class="aviso aviso-ticket" id="aviso-ticket" role="status" hidden>
-  <p><span id="aviso-ticket-txt"></span> <a href="#/combinada" id="aviso-ticket-ver">Ver combinada ›</a></p>
-  <button type="button" class="cerrar-aviso" id="aviso-ticket-cerrar" aria-label="Cerrar aviso">×</button>
-</div>
-
 <main class="layout" id="contenido" tabindex="-1">
   <div class="principal">
     <!-- Sin red o sin datos: lo muestra app.js cuando no llega data/hoy.json -->
@@ -97,7 +81,7 @@ window.__seg.catch(function () {});</script>
         </div>
         <ol class="onboard-pasos">
           <li><b>Qué es el semáforo.</b> Cada línea «más de» tiene un color: <span class="ob-v">verde</span> si el modelo la ve probable y sin alertas, <span class="ob-a">amarillo</span> si hay alguna alerta, <span class="ob-r">rojo</span> si conviene evitarla.</li>
-          <li><b>Cómo armar una combinada.</b> En Líneas o en Sugeridas tocá «+ Agregar». Sumás patas y la combinada te muestra la cuota total y la probabilidad de acertar todas.</li>
+          <li><b>Cómo mirar a un jugador.</b> Tocá una fila de «Las 10 que más vienen saliendo»: se abre su tarjeta con el promedio, la línea, el acierto, la defensa del rival y los últimos partidos.</li>
           <li><b>Cómo leer la ventaja.</b> Es cuánto más probable ve el modelo la línea que la casa, en puntos. Positiva y moderada es buena señal; arriba de 15 puntos suele ser ruido: revisá.</li>
         </ol>
         <div class="onboard-pie">
@@ -110,10 +94,6 @@ window.__seg.catch(function () {});</script>
         <h3 class="sr-only" id="h-franja">Resumen del día</h3>
         <div class="franja-cab">
           <p class="franja-cifras" id="franja-cifras"><b>—</b> partidos</p>
-          <a class="franja-ia" href="#/asistente" id="ir-asistente">
-            <svg class="sec-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4zM8 9h8M8 12h5"/></svg>
-            <span>Preguntale a la IA</span><span class="ia-ir" aria-hidden="true">›</span>
-          </a>
         </div>
         <div class="franja-top-caja" id="franja-top-caja" hidden>
           <p class="franja-lab" id="franja-lab">Top 3 líneas del día <span class="mut">(verdes, mayor ventaja)</span></p>
@@ -133,7 +113,7 @@ window.__seg.catch(function () {});</script>
             <button type="button" role="radio" aria-checked="false" data-d="manana" tabindex="-1">Mañana</button>
           </div>
           <div class="seg-v les-seg" id="les-cuales" role="radiogroup" aria-label="Qué novedades se muestran">
-            <button type="button" role="radio" aria-checked="true" data-c="importantes" title="Titulares, jugadores con líneas hoy y los de tu combinada. Sin G League ni bajas que ya llevan 3 partidos o más.">Importantes</button>
+            <button type="button" role="radio" aria-checked="true" data-c="importantes" title="Titulares y jugadores con líneas hoy. Sin G League ni bajas que ya llevan 3 partidos o más.">Importantes</button>
             <button type="button" role="radio" aria-checked="false" data-c="todas" tabindex="-1">Todas</button>
           </div>
         </div>
@@ -287,7 +267,6 @@ window.__seg.catch(function () {});</script>
             </select></span>
           <button type="button" class="cab-orden cab-num" data-orden="p" aria-pressed="false"><span class="sr-only">Ordenar por </span>Modelo</button>
           <button type="button" class="cab-orden cab-num" data-orden="edge" aria-pressed="true"><span class="sr-only">Ordenar por </span><span class="solo-ancho">Ventaja</span><span class="solo-angosto" aria-hidden="true">Vent.</span></button>
-          <span class="cab-acc" aria-hidden="true"></span>
         </div>
         <div id="lineas" class="lineas">
           <div class="skel-fila" aria-hidden="true"><i class="skel foto-s"></i><span><i class="skel w50"></i><i class="skel w80"></i></span><i class="skel w60"></i></div>
@@ -337,7 +316,6 @@ window.__seg.catch(function () {});</script>
               <button type="button" class="chip" data-v="otros" aria-pressed="true">Otros</button>
             </div>
           </div>
-          <label class="check"><input type="checkbox" id="a-evitar"> Evitar jugadores que ya están en mi combinada</label>
           <button type="submit" class="btn primario armar-btn">Armar combinada</button>
         </form>
         <p id="armar-alerta" class="sr-only" role="alert"></p>
@@ -356,31 +334,14 @@ window.__seg.catch(function () {});</script>
       <div id="seguimiento" class="sg"><div class="skel-card" aria-hidden="true"><i class="skel w30"></i><i class="skel w70 alto"></i><i class="skel w50"></i></div></div>
     </section>
 
-    <!-- Vista: Asistente de IA (asistente.js arma el contenido al abrirla) -->
-    <section class="vista" id="vista-asistente" data-vista="asistente" aria-labelledby="h-asistente" hidden>
-      <div class="seccion-cab"><h2 id="h-asistente" tabindex="-1">Preguntale a la IA</h2></div>
-      <div class="ia" id="ia"></div>
-    </section>
-
     <!-- Vista: Más (índice de secciones secundarias) -->
     <section class="vista" id="vista-mas" data-vista="mas" aria-labelledby="h-mas" hidden>
       <div class="seccion-cab"><h2 id="h-mas" tabindex="-1">Más</h2></div>
       <h3 class="hub-grupo" id="hub-g-herr">Herramientas</h3>
       <ul class="hub" aria-labelledby="hub-g-herr">
-        <li><a class="hub-item hub-ia" href="#/asistente">
-          <svg class="hub-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4zM8 9h8M8 12h5"/></svg>
-          <span class="hub-txt"><b>Preguntale a la IA</b><small>Consultá los datos del día y pedile que te arme combinadas. Usa tu propia clave de Anthropic.</small></span>
-          <span class="hub-flecha" aria-hidden="true">›</span></a></li>
         <li><a class="hub-item" href="#/resultados">
           <svg class="hub-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
           <span class="hub-txt"><b>Resultados y calibración</b><small>Cuánto acertó el semáforo y cómo salieron las sugeridas en los días ya jugados.</small></span>
-          <span class="hub-flecha" aria-hidden="true">›</span></a></li>
-      </ul>
-      <h3 class="hub-grupo" id="hub-g-mio">Lo mío</h3>
-      <ul class="hub" aria-labelledby="hub-g-mio">
-        <li><a class="hub-item" href="#/apuestas">
-          <svg class="hub-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16v12H4zM4 10h16M8 14h3"/></svg>
-          <span class="hub-txt"><b>Mis apuestas</b><small>Lo que apostaste, corregido con los resultados. <span id="hub-apuestas-n"></span></small></span>
           <span class="hub-flecha" aria-hidden="true">›</span></a></li>
       </ul>
       <h3 class="hub-grupo" id="hub-g-ayuda">Ayuda</h3>
@@ -397,13 +358,6 @@ window.__seg.catch(function () {});</script>
       <a class="volver" href="#/mas"><span aria-hidden="true">‹</span> Más</a>
       <div class="seccion-cab"><h2 id="h-res" tabindex="-1">Resultados y calibración</h2></div>
       <div id="resultados" class="resultados"><div class="skel-card" aria-hidden="true"><i class="skel w30"></i><i class="skel w70 alto"></i><i class="skel w50"></i></div></div>
-    </section>
-
-    <!-- Vista: Mis apuestas -->
-    <section class="vista" id="vista-apuestas" data-vista="apuestas" aria-labelledby="h-apu" hidden>
-      <a class="volver" href="#/mas"><span aria-hidden="true">‹</span> Más</a>
-      <div class="seccion-cab"><h2 id="h-apu" tabindex="-1">Mis apuestas</h2></div>
-      <div id="apuestas" class="apuestas"></div>
     </section>
 
     <!-- Vista secundaria: Cómo se calcula -->
@@ -427,39 +381,22 @@ window.__seg.catch(function () {});</script>
       </section>
     </section>
   </div>
-
-  <!-- Mi combinada: columna lateral en escritorio; sección propia (#/combinada) en móvil -->
-  <aside class="ticket" id="ticket" data-vista="combinada" aria-labelledby="h-ticket">
-    <div class="ticket-cab">
-      <h2 id="h-ticket" tabindex="-1">Mi combinada</h2>
-    </div>
-    <div id="vivo" class="envivo" hidden></div>
-    <div id="ticket-cuerpo"></div>
-    <div id="registrar" class="registrar" hidden></div>
-    <div class="guardadas">
-      <h3>Combinadas guardadas</h3>
-      <div id="guardadas"></div>
-    </div>
-  </aside>
 </main>
-<footer class="pie">NBA Semáforo v0.19.0 · <a href="#/metodo">Cómo se calcula</a> · Análisis estadístico, no garantiza resultados. Apostá con responsabilidad.</footer>
+<footer class="pie">NBA Semáforo v0.20.0 · <a href="#/metodo">Cómo se calcula</a> · Análisis estadístico, no garantiza resultados. Apostá con responsabilidad.</footer>
 <div class="sr-only" id="anuncio" aria-live="polite"></div>
-<script src="correlacion.js?v=0.19.0"></script>
-<script src="sugeridas.js?v=0.19.0"></script>
-<script src="top.js?v=0.19.0"></script>
-<script src="lesiones.js?v=0.19.0"></script>
-<script src="seguimiento.js?v=0.19.0"></script>
-<script src="calificar.js?v=0.19.0"></script>
-<script src="resultados.js?v=0.19.0"></script>
-<script src="apuestas.js?v=0.19.0"></script>
-<script src="vivo.js?v=0.19.0"></script>
-<script src="jugador.js?v=0.19.0"></script>
-<script src="tarjeta.js?v=0.19.0"></script>
-<script src="asistente.js?v=0.19.0"></script>
-<script src="ficha.js?v=0.19.0"></script>
-<script src="seguimiento_vista.js?v=0.19.0"></script>
-<script src="pantallas.js?v=0.19.0"></script>
-<script src="filtros.js?v=0.19.0"></script>
-<script src="app.js?v=0.19.0"></script>
+<script src="correlacion.js?v=0.20.0"></script>
+<script src="sugeridas.js?v=0.20.0"></script>
+<script src="top.js?v=0.20.0"></script>
+<script src="lesiones.js?v=0.20.0"></script>
+<script src="seguimiento.js?v=0.20.0"></script>
+<script src="calificar.js?v=0.20.0"></script>
+<script src="resultados.js?v=0.20.0"></script>
+<script src="jugador.js?v=0.20.0"></script>
+<script src="tarjeta.js?v=0.20.0"></script>
+<script src="ficha.js?v=0.20.0"></script>
+<script src="seguimiento_vista.js?v=0.20.0"></script>
+<script src="pantallas.js?v=0.20.0"></script>
+<script src="filtros.js?v=0.20.0"></script>
+<script src="app.js?v=0.20.0"></script>
 </body>
 </html>
