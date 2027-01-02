@@ -14,7 +14,8 @@
   var CUOTA_MIN = 1.40;
   /* Los mercados de «Principales»: los mismos que Líneas y la franja de Partidos (pantallas.js y app.js; tests/top.test.js cuida que sigan iguales). */
   var PRINCIPALES = ['pts', 'reb', 'ast', 'pra', 'pr', 'pa', 'ra'];
-  var MERCADOS = ['principales', 'todos'];
+  /* Las pestañas del inicio (v0.20): un mercado cada una y «todos», que es la lista de los principales mezclados (la que se guarda y se mide). */
+  var PESTANAS = ['pts', 'reb', 'ast', 'fg3m', 'todos'];
   /* Ausencias firmes: el jugador no juega (o es muy poco probable). Cuestionable, día a día y probable se quedan, con su etiqueta a la vista. */
   var AUSENCIAS = ['Out', 'Suspension', 'Suspended', 'Inactive', 'Doubtful'];
 
@@ -41,6 +42,7 @@
   }
 
   /* grupos: los de hoy.json. opciones: {ventana: 'l10' | 'l15' | 'l20' (l10), n: cuántas (10), cuotaMin (1,40), mercados: 'principales' | 'todos' (principales),
+     mercado: un solo mercado ('pts', 'fg3m'…; si va, no se mira «mercados»),
      excluir: function (g) → true para saltear ese grupo (la página pasa «el partido ya empezó»)}.
      → [{g, s, v, h, n}] (v = ventana, h = s.h[v], n = s.n[v]), como mucho opciones.n, una línea por jugador.
      Quedan afuera: las líneas de un período (g.per: no se pueden corregir después), las ausencias firmes (AUSENCIAS), las cuotas menores a cuotaMin
@@ -48,10 +50,12 @@
   function lista(grupos, opciones) {
     var op = opciones || {}, vent = ventana(op.ventana), v = vent.k;
     var cmin = esN(op.cuotaMin) ? op.cuotaMin : CUOTA_MIN, max = esN(op.n) && op.n >= 0 ? Math.floor(op.n) : 10;
-    var soloPrincipales = op.mercados !== 'todos', excluir = typeof op.excluir === 'function' ? op.excluir : null;
+    var unico = typeof op.mercado === 'string' && op.mercado ? op.mercado : null;
+    var soloPrincipales = !unico && op.mercados !== 'todos', excluir = typeof op.excluir === 'function' ? op.excluir : null;
     var mejor = new Map();
     (Array.isArray(grupos) ? grupos : []).forEach(function (g) {
       if (!g || typeof g !== 'object' || g.per != null || !Array.isArray(g.pasos)) return;
+      if (unico && g.m !== unico) return;
       if (soloPrincipales && PRINCIPALES.indexOf(g.m) < 0) return;
       if (esAusencia(g.est) || (excluir && excluir(g))) return;
       g.pasos.forEach(function (s) {
@@ -80,10 +84,10 @@
     return out;
   }
 
-  /* Lo guardado en el navegador (cualquier cosa) → {ventana, mercados} válidos. */
+  /* Lo guardado en el navegador (cualquier cosa) → {ventana, pestana} válidos. Lo que guardaba la 0.19 («mercados») no cuenta: se abre en Puntos. */
   function leerPreferencias(x) {
     var o = x && typeof x === 'object' && !Array.isArray(x) ? x : {};
-    return { ventana: ventana(o.ventana).k === o.ventana ? o.ventana : VENTANAS[0].k, mercados: MERCADOS.indexOf(o.mercados) >= 0 ? o.mercados : MERCADOS[0] };
+    return { ventana: ventana(o.ventana).k === o.ventana ? o.ventana : VENTANAS[0].k, pestana: PESTANAS.indexOf(o.pestana) >= 0 ? o.pestana : PESTANAS[0] };
   }
 
   /* Cuánto se cumplió este top, para la nota de honestidad.
@@ -108,7 +112,7 @@
     return { medido: false, dias: RECONSTRUIDO.dias, desde: RECONSTRUIDO.desde, n: r.n, ganadas: r.ganadas, tasa: r.ganadas / r.n, cuota_media: r.cuota_media, equilibrio: 1 / r.cuota_media };
   }
 
-  var api = { VENTANAS: VENTANAS, CUOTA_MIN: CUOTA_MIN, PRINCIPALES: PRINCIPALES, AUSENCIAS: AUSENCIAS, MUESTRA_MIN: MUESTRA_MIN, RECONSTRUIDO: RECONSTRUIDO,
+  var api = { VENTANAS: VENTANAS, CUOTA_MIN: CUOTA_MIN, PRINCIPALES: PRINCIPALES, PESTANAS: PESTANAS, AUSENCIAS: AUSENCIAS, MUESTRA_MIN: MUESTRA_MIN, RECONSTRUIDO: RECONSTRUIDO,
     lista: lista, comparar: comparar, acierto: acierto, disponibles: disponibles, leerPreferencias: leerPreferencias, registro: registro };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Top = api;
 })(typeof window !== 'undefined' ? window : globalThis);

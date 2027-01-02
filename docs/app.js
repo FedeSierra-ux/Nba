@@ -904,8 +904,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     vista: '', ultimaPrincipal: 'partidos', scroll: {}, sucio: { filtro: true }, hecho: {},
     porId: new Map(), porGid: new Map(), porJugador: new Map(), porNombre: new Map(), nombres: {},
     acierto: 'l10', sinFoto: new Set(),
-    // «Las 10 que más vienen saliendo» (Partidos): ventana y mercados elegidos, qué ventanas traen los datos y la lista [{g, s, v, h, n}]
-    top: { ventana: 'l10', mercados: 'principales', disp: {}, lista: [] },
+    // «Las 10 que más vienen saliendo» (Partidos): ventana y pestaña (mercado) elegidas, qué ventanas traen los datos y la lista [{g, s, v, h, n}]
+    top: { ventana: 'l10', pestana: 'pts', disp: {}, lista: [] },
     // página del jugador: ruta pedida ({id, m, per, L}), dirección actual (cambia sin historial al elegir mercado o línea),
     // pestaña desde la que se abrió y cuántas navegaciones internas hubo (para que «Volver» use el historial)
     jugador: null, hashJugador: '', origenJugador: 'lineas', saltos: 0,
@@ -1251,9 +1251,10 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
   }
   /* Cambió el estado oficial de jugadores con líneas hoy (claves = sus gkey): top 10, bajas, filas de Líneas, página del jugador y sugeridas. */
   function repintarEstados(claves) {
-    var f = document.activeElement, art = f && f.closest ? f.closest('#top-lista .linea') : null, k = art ? art.dataset.k : null;
+    var f = document.activeElement, art = f && f.closest ? f.closest('#top-lista .tf') : null, k = art ? art.dataset.k : null;
     listarTop(); pintarTop();
-    if (k) { var a = $$('#top-lista').querySelector('.linea[data-k="' + CSS.escape(k) + '"] .nombre'); if (a) a.focus({ preventScroll: true }); }
+    if (k) { var a = $$('#top-lista').querySelector('.tf[data-k="' + CSS.escape(k) + '"] .tf-abrir'); if (a) a.focus({ preventScroll: true }); }
+    if (window.NbaFicha) window.NbaFicha.refrescar();
     calcularBajas(); repintarBajas();
     if (window.NbaSeguimiento) window.NbaSeguimiento.refrescar();     // «Las 5 de hoy» provisorias: sin los que el reporte oficial acaba de dar como baja, dudosos o cuestionables
     if (S.ocultarBajas) {
@@ -1664,7 +1665,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
 
   // ----------------------------------------------------------------- las 10 que más vienen saliendo (pantalla principal)
   /* La lista la arma docs/top.js (window.Top): «más de» con cuota de Betano ≥ 1,40, una línea por jugador, ordenadas por el acierto de los
-     últimos 10, 15 o 20 partidos (a elección; queda guardado en el navegador). Con un HTML anterior en caché top.js puede faltar: no se muestra. */
+     últimos 10, 15 o 20 partidos (a elección; queda guardado en el navegador). Una pestaña por mercado (puntos, rebotes, asistencias, triples)
+     y «Todos», la lista mezclada que se guarda y se mide. Tocar una fila abre la tarjeta del jugador (docs/ficha.js). Con un HTML anterior en caché top.js puede faltar: no se muestra. */
   var T = window.Top || null, TOP_N = 10;
   /* La ventana que se muestra: la elegida o, si estos datos no la traen (un hoy.json anterior no tiene los últimos 15), la primera que sí. */
   function ventanaTop() {
@@ -1674,13 +1676,13 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
   }
   var partidosTop = function (k) { return +String(k).slice(1); };              // 'l15' → 15
   function listarTop() {
-    S.top.lista = T.lista(S.grupos, { ventana: ventanaTop(), mercados: S.top.mercados, n: TOP_N, cuotaMin: T.CUOTA_MIN,
+    S.top.lista = T.lista(S.grupos, { ventana: ventanaTop(), mercado: S.top.pestana === 'todos' ? null : S.top.pestana, n: TOP_N, cuotaMin: T.CUOTA_MIN,
       excluir: function (g) { return !!estadoDe(g.gid) || lesAusente(g); } });       // ni partidos empezados ni quien el reporte oficial da como baja o dudoso
   }
   function calcularTop() {
     if (!T) return;
     var pref = T.leerPreferencias(leer(CLAVE_TOP, null));
-    S.top.ventana = pref.ventana; S.top.mercados = pref.mercados; S.top.disp = T.disponibles(S.grupos);
+    S.top.ventana = pref.ventana; S.top.pestana = pref.pestana; S.top.disp = T.disponibles(S.grupos);
     listarTop();
   }
   /* Los dos grupos de opciones (radiogroup): marca la elegida, deja una sola en el orden de tabulación y apaga las ventanas que los datos no traen. */
@@ -1692,7 +1694,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
       if (hay) b.removeAttribute('title'); else b.title = 'Estos datos todavía no traen los últimos ' + partidosTop(k) + ' partidos: aparecen con la próxima actualización completa.';
     });
     document.querySelectorAll('#top-mercados [role="radio"]').forEach(function (b) {
-      var on = b.dataset.m === S.top.mercados;
+      var on = b.dataset.m === S.top.pestana;
       b.setAttribute('aria-checked', on ? 'true' : 'false'); b.tabIndex = on ? 0 : -1;
     });
   }
@@ -1701,7 +1703,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     var n = S.top.lista.length;
     if (n >= TOP_N) return '';
     if (n) return 'Hoy solo ' + n + (n === 1 ? ' línea cumple' : ' líneas cumplen') + ' (cuota de 1,40 o más y los últimos ' + partidosTop(ventanaTop()) + ' partidos completos).';
-    return 'Hoy ninguna línea cumple con los últimos ' + partidosTop(ventanaTop()) + ' partidos. Probá ' + (S.top.mercados === 'todos' ? 'con otra cantidad de partidos.' : '«Todos los mercados» u otra cantidad de partidos.');
+    return 'Hoy ninguna línea cumple con los últimos ' + partidosTop(ventanaTop()) + ' partidos. Probá con otra cantidad de partidos u otra pestaña.';
   }
   function pintarTop() {
     var sec = $('#top'); if (!sec || !T || !S.data) return;
@@ -1713,8 +1715,21 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     var av = $$('#top-aviso'), txt = txtAvisoTop();
     av.hidden = !txt; av.textContent = txt; av.classList.toggle('top-vacio', !l.length);
     $$('#top-tabla').hidden = !l.length;
-    $$('#top-lista').innerHTML = l.map(function (x, i) { return '<li class="top-item">' + tarjeta({ g: x.g, s: x.s, v: x.v, pos: i + 1 }) + '</li>'; }).join('');
+    $$('#top-lista').innerHTML = l.map(filaTop).join('');
     pintarNotaTop();
+  }
+  /* Una fila del top: puesto, foto, jugador, partido y línea · las barras de los últimos 10 · el acierto de la ventana elegida · modelo y ventaja.
+     Toda la fila es el botón que abre la tarjeta (el botón es el nombre, estirado sobre la fila). */
+  function filaTop(x, i) {
+    var g = x.g, s = x.s, c = color(s.c), a = T.acierto(s, x.v), p = partidoDe(g.gid) || {}, F = window.NbaFicha, lect = esc(lectura(g));
+    return '<li class="tf c-' + c + '" data-k="' + esc(gkey(g)) + '" data-l="' + s.L + '">' +
+      '<span class="tf-pos"><span class="sr-only">Puesto </span>' + (i + 1) + '</span>' + foto(g) +
+      '<div class="tf-txt"><div class="tf-nom"><button type="button" class="tf-abrir" aria-haspopup="dialog">' + esc(g.j) + '</button>' + (estadoVista(g).crudo ? chipEstado(g) : '') + '</div>' +
+        '<div class="tf-par">' + U.logoEquipo(g.eq, 16) + esc(g.eq) + ' ' + (g.loc ? 'vs' : '@') + ' ' + U.logoEquipo(g.riv, 16) + esc(g.riv) + (p.utc ? ' · ' + esc(hora(p.utc)) : '') + '</div>' +
+        '<div class="tf-lin">Más de <b>' + fL(s.L) + '</b> ' + lect + ' ' + pillCuota(s.cu) + '</div></div>' +
+      '<div class="tf-bar">' + (F ? F.barras(F.partidosDe(g, null, 10), s.L) : barras(g, s)) + '</div>' +
+      '<div class="tf-hit hit hit-' + U.nivelAcierto(a ? a.p : null) + '"><span class="sr-only">Acierto en los últimos ' + partidosTop(x.v) + ' partidos: </span><b>' + (a ? fP(a.p) : '—') + '</b><small>' + (a ? a.k + ' de ' + a.n : 'sin PJ') + '</small></div>' +
+      '<div class="tf-mod"><span>Modelo <b class="tf-p">' + fP(s.p) + '</b><span class="sr-only">, semáforo ' + c + '</span></span><span>Ventaja <b class="' + claseSigno(s.edge) + '">' + U.fEdge(s.edge) + '</b></span></div></li>';
   }
   /* Nota de honestidad: cuánto se cumplió este top en tu historial (calibracion.json → top) o, hasta que junte líneas, en la reconstrucción de 18 días. */
   function pintarNotaTop() {
@@ -1723,33 +1738,21 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     if (r.medido && r.desde) cuando.push('desde ' + esc(diaMes(r.desde)));
     if (r.medido && r.dias) cuando.push(r.dias + (r.dias === 1 ? ' día' : ' días'));
     el.innerHTML = (r.medido
-      ? '<b>En tu historial</b>' + (cuando.length ? ' (' + cuando.join(', ') + ')' : '') + ' este top se cumplió <b>' + r.ganadas + ' de ' + r.n + '</b> (' + fP(r.tasa) + ').' +
+      ? '<b>En tu historial</b>' + (cuando.length ? ' (' + cuando.join(', ') + ')' : '') + ' el top de «Todos» se cumplió <b>' + r.ganadas + ' de ' + r.n + '</b> (' + fP(r.tasa) + ').' +
         (r.cuota_media ? ' A cuota media ' + fC(r.cuota_media) + ' hace falta ' + fP(r.equilibrio) + ' para no perder.' : '')
-      : '<b>Reconstruido con ' + r.dias + ' días de historial</b>: el top 10 por últimos ' + partidosTop(v) + ' se cumplió <b>' + fP(r.tasa) + '</b> de las veces (cuota media ' + fC(r.cuota_media) +
+      : '<b>Reconstruido con ' + r.dias + ' días de historial</b>: el top 10 de «Todos» por últimos ' + partidosTop(v) + ' se cumplió <b>' + fP(r.tasa) + '</b> de las veces (cuota media ' + fC(r.cuota_media) +
         ': hace falta ' + fP(r.equilibrio) + ' para no perder).') +
-      (S.top.mercados === 'todos' ? ' Medido con los mercados principales: con «Todos los mercados» la lista es otra.' : '') +
+      (S.top.pestana !== 'todos' ? ' Por mercado todavía no se mide aparte.' : '') +
       ' Que una línea venga saliendo no asegura que siga: la casa ya lo tiene en la cuota. <a href="#/resultados">Ver resultados ›</a>';
   }
-  /* Cambió la combinada: solo se cambia el botón «+» de las filas que quedaron distintas (sin volver a pedir fotos) y el foco sigue en el mismo botón. */
-  function repintarTop() {
-    var cont = $('#top-lista'); if (!cont || !T || !S.top.lista.length) return;
-    S.top.lista.forEach(function (x) {
-      var fila = cont.querySelector('.linea[data-k="' + CSS.escape(gkey(x.g)) + '"]'), b = fila && fila.querySelector('.col-acc .add'); if (!b) return;
-      var t = legDe(x.g), activo = !!t && t.L === x.s.L && t.lado === 'mas';
-      if ((b.getAttribute('aria-pressed') === 'true') === activo) return;
-      var conFoco = document.activeElement === b;
-      b.parentNode.innerHTML = botonFila(x.g, x.s);
-      if (conFoco) { var nb = fila.querySelector('.col-acc .add'); if (nb) nb.focus({ preventScroll: true }); }
-    });
-  }
-  /* Eligieron otra ventana u otros mercados (b = el botón de la opción): se guarda, se arma la lista de nuevo y se avisa cuántas hay. */
+  /* Eligieron otra ventana u otra pestaña (b = el botón de la opción): se guarda, se arma la lista de nuevo y se avisa cuántas hay. */
   function elegirTop(b) {
     if (!b || b.disabled || b.getAttribute('aria-checked') === 'true') return;
-    if (b.dataset.v) S.top.ventana = b.dataset.v; else if (b.dataset.m) S.top.mercados = b.dataset.m; else return;
-    guardar(CLAVE_TOP, { ventana: S.top.ventana, mercados: S.top.mercados });
+    if (b.dataset.v) S.top.ventana = b.dataset.v; else if (b.dataset.m) S.top.pestana = b.dataset.m; else return;
+    guardar(CLAVE_TOP, { ventana: S.top.ventana, pestana: S.top.pestana });
     listarTop(); pintarTop();
     var n = S.top.lista.length;
-    anunciar('Últimos ' + partidosTop(ventanaTop()) + ' partidos, ' + (S.top.mercados === 'todos' ? 'todos los mercados' : 'mercados principales') + ': ' + (n ? n + (n === 1 ? ' línea.' : ' líneas.') : 'ninguna línea cumple.'));
+    anunciar('Últimos ' + partidosTop(ventanaTop()) + ' partidos, ' + (S.top.pestana === 'todos' ? 'todos los mercados principales' : lectura({ m: S.top.pestana })) + ': ' + (n ? n + (n === 1 ? ' línea.' : ' líneas.') : 'ninguna línea cumple.'));
   }
   function enlazarTop() {
     ['#top-ventana', '#top-mercados'].forEach(function (sel) {
@@ -1946,17 +1949,6 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     var t = legDe(g), activo = !!t && t.L === s.L && t.lado === 'mas';
     return botonMas(s.L, activo, !!estadoDe(g.gid) && !activo, false, g.j + ' más de ' + fL(s.L) + ' ' + lectura(g));
   }
-  /* Columna de acierto de una fila del top: la ventana elegida en grande («9 de 10» y el porcentaje, con la escala de color de siempre)
-     y las otras dos ventanas al lado, chicas («L15 87%»). */
-  function htmlHitTop(s, v) {
-    var a = T.acierto(s, v);
-    var otras = T.VENTANAS.map(function (w) { var x = w.k === v ? null : T.acierto(s, w.k); return x ? { n: w.n, p: x.p } : null; }).filter(Boolean);
-    return '<span class="sr-only">Acierto en los últimos ' + partidosTop(v) + ' partidos: </span>' +
-      '<span class="hit hit-top hit-' + U.nivelAcierto(a ? a.p : null) + '"><b>' + (a ? a.k + ' de ' + a.n : '—') + '</b><small>' + (a ? fP(a.p) : 'sin PJ') + '</small></span>' +
-      (otras.length ? '<span class="top-otras">' + otras.map(function (o) {
-        return '<span><span class="sr-only">; en los últimos ' + o.n + ': </span><span aria-hidden="true">L' + o.n + '</span> <b>' + fP(o.p) + '</b></span>';
-      }).join('') + '</span>' : '');
-  }
   /* Contenido de la columna de acierto (la ventana elegida: L5, L10, L20…). Aparte para poder repintar solo esa columna al cambiar la ventana. */
   function htmlColHit(s) { return '<span class="sr-only">Acierto en ' + VENT[S.acierto].largo.toLowerCase() + ' </span>' + pillAcierto(s, S.acierto); }
   /* Cambió la ventana de acierto y el orden no depende de ella: se reescribe solo .col-hit de cada fila ya pintada (en vez de armar de nuevo toda la tabla). */
@@ -1976,23 +1968,20 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     var b = U.bajaReciente(g); if (!b) return '';
     return '<span class="tag baja-rec' + (b.fig ? ' baja-fig' : '') + '" title="' + esc(b.largo) + '">' + esc(b.corto) + '<span class="sr-only">. ' + esc(b.largo) + '</span></span>';
   }
-  /* Con it.v (una ventana de Top.VENTANAS) es una fila de «Las 10 que más vienen saliendo»: lleva el puesto (it.pos) adelante, la columna de
-     acierto muestra esa ventana en vez de la elegida en Líneas, y el estado de lesión solo aparece si el jugador tiene uno. */
   function tarjeta(it) {
-    var g = it.g, s = it.s, k = gkey(g), est = estadoDe(g.gid), c = color(s.c), top = !!it.v && !!T;
+    var g = it.g, s = it.s, k = gkey(g), est = estadoDe(g.gid), c = color(s.c);
     var href = hrefJug(g, s.L);
     var tags = etiquetas(g, s, 2, true, true);
-    return '<article class="linea c-' + c + (est ? ' empezado' : '') + (top ? ' linea-top' : '') + '" data-k="' + esc(k) + '" data-href="' + esc(href) + '">' +
-      (top ? '<div class="col-pos"><span class="sr-only">Puesto </span>' + (+it.pos || 0) + '</div>' : '') +
+    return '<article class="linea c-' + c + (est ? ' empezado' : '') + '" data-k="' + esc(k) + '" data-href="' + esc(href) + '">' +
       '<div class="col-jug">' + foto(g) +
         '<div class="jug-cab" title="' + esc(g.j + ' · ' + g.eq + ' ' + (g.loc ? 'vs' : '@') + ' ' + g.riv) + '"><a class="nombre" href="' + esc(href) + '">' + esc(g.j) + '</a> <span class="mut">' + U.logoEquipo(g.eq, 16) + esc(g.eq) + ' ' + (g.loc ? 'vs' : '@') + ' ' + U.logoEquipo(g.riv, 16) + esc(g.riv) +
           '<span class="jug-min"> · ' + Math.round(g.min || 0) + '\u00a0min</span></span>' + badgeEstado(est) + '</div>' +
         '<div class="apuesta">Más de <b>' + fL(s.L) + '</b> ' + esc(lectura(g)) + (g.per ? ' (' + esc(g.per) + ')' : '') + '<span class="sr-only">. Semáforo ' + c + '.</span></div>' +
-        '<div class="jug-meta"><span class="sr-only">Cuota </span>' + pillsCuota(s, true) + (top && !estadoVista(g).crudo ? '' : chipEstado(g)) + chipBaja(g) + tagHistorial(g, s) + tags + '</div>' +
+        '<div class="jug-meta"><span class="sr-only">Cuota </span>' + pillsCuota(s, true) + chipEstado(g) + chipBaja(g) + tagHistorial(g, s) + tags + '</div>' +
       '</div>' +
       '<div class="col-ins">' + insignias(g, s.L, ['segura', 'valor']) + '</div>' +
       '<div class="col-barras">' + barras(g, s) + '</div>' +
-      '<div class="col-num col-hit">' + (top ? htmlHitTop(s, it.v) : htmlColHit(s)) + '</div>' +
+      '<div class="col-num col-hit">' + htmlColHit(s) + '</div>' +
       '<div class="col-num col-prob"><span class="sr-only">Probabilidad del modelo </span><b>' + fP(s.p) + '</b></div>' +
       '<div class="col-num col-edge ' + claseSigno(s.edge) + (U.ventajaAlta(s.edge) ? ' edge-alta' : '') + '"' + (U.ventajaAlta(s.edge) ? ' title="' + esc(TXT_ALTA) + '"' : '') +
         '><span class="sr-only">Ventaja contra Betano, en puntos </span><b>' + U.fEdge(s.edge) + '</b>' + marcaAlta(s.edge) + '</div>' +
@@ -2169,7 +2158,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     S.ticket.forEach(function (l) { claves.add(l.gkey); });
     S.pintadas = new Set(S.ticket.map(function (l) { return l.gkey; }));
     repintarFilas(claves);
-    repintarBajas(); repintarTop();
+    repintarBajas();
     if (window.NbaSeguimiento) window.NbaSeguimiento.refrescar();     // el «+» de «Las 5 de hoy»
     if (S.les.doc) { listarNovedades(); pintarLes(); }               // «En tu combinada» y qué novedades son importantes dependen de las patas
     if (window.NbaVivo) window.NbaVivo.refrescar();
@@ -2554,7 +2543,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     apuestas: 'Mis apuestas', metodo: 'Cómo se calcula', asistente: 'Preguntale a la IA', jugador: 'Jugador' };
   var TITULO_ID = { partidos: 'h-partidos', lineas: 'h-lineas', sugeridas: 'h-sug', seguimiento: 'h-seg', combinada: 'h-ticket', mas: 'h-mas', resultados: 'h-res', apuestas: 'h-apu', metodo: 'h-metodo', asistente: 'h-asistente', jugador: 'h-jugador' };
   var PESTANA = { resultados: 'mas', apuestas: 'mas', metodo: 'mas', asistente: 'mas' };       // secciones secundarias: se marca la pestaña «Más»
-  var MODULOS = ['NbaTarjeta', 'NbaResultados', 'NbaApuestas', 'NbaVivo', 'NbaJugador', 'NbaAsistente', 'NbaPantallas', 'NbaFiltros', 'NbaSeguimiento'];
+  var MODULOS = ['NbaTarjeta', 'NbaResultados', 'NbaApuestas', 'NbaVivo', 'NbaJugador', 'NbaAsistente', 'NbaPantallas', 'NbaFiltros', 'NbaSeguimiento', 'NbaFicha'];
   var MQ = window.matchMedia('(max-width: 980px)');          // mismo corte que estilos.css
   var esMovil = function () { return MQ.matches; };
   try { if ('scrollRestoration' in history) history.scrollRestoration = 'manual'; } catch (e) { /* nada */ }
@@ -2610,6 +2599,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     if (S.vista && S.vista !== v) S.scroll[S.vista] = window.scrollY;      // recordar dónde quedó la vista que se va
     var vieneDe = S.vista;
     if (S.les.sugPend && S.vista === 'sugeridas' && v !== 'sugeridas') { S.les.sugPend = false; S.hecho.sugeridas = false; }   // al salir de Sugeridas: la próxima entrada las rearma
+    if (window.NbaFicha) window.NbaFicha.ocultar();
     S.vista = v; if (v !== 'combinada') S.ultimaPrincipal = v; else $$('#aviso-ticket').hidden = true;   // en la combinada se ve la nota del ticket
     document.body.setAttribute('data-seccion', v);
     document.querySelectorAll('.vista').forEach(function (el) { el.hidden = el.getAttribute('data-vista') !== v; });
@@ -2721,7 +2711,23 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
       clickFila(e);
     });
     $$('#bajas-lista').addEventListener('click', clickFila);        // las filas de «Líneas que mejoran por las bajas» se comportan igual
-    $$('#top-lista').addEventListener('click', clickFila);          // y las de «Las 10 que más vienen saliendo»
+    /* Filas del inicio (top, bajas, franja y «Las 5 de hoy»): abren la tarjeta del jugador sin cambiar de pantalla. En captura, antes que
+       clickFila. Con Ctrl, Cmd o Mayús (otra pestaña) y en un «menos de» sigue el enlace a su página. */
+    $$('#vista-partidos').addEventListener('click', function (e) {
+      if (!window.NbaFicha || e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;
+      if (window.getSelection && String(window.getSelection())) return;
+      var t = e.target, g = null, L = null, r = null, top = t.closest('.tf');
+      if (top) { g = S.porClave.get(top.dataset.k); L = +top.dataset.l; }
+      else {
+        var a = t.closest('#franja-top a[href^="#/jugador/"], #hoy5-lista [data-lado="mas"] a[href^="#/jugador/"], #bajas-lista a.nombre'), fila = a || t.closest('button, a, input, summary') ? null : t.closest('#bajas-lista .linea');
+        r = a ? a.getAttribute('href') : fila ? fila.dataset.href : null;
+        r = r ? U.leerRutaJugador(r.slice('#/jugador/'.length)) : null;
+        if (r) { g = S.porClave.get(r.id + '|' + r.m + '|' + r.per); L = r.L; }
+      }
+      if (!g) return;
+      var abre = top ? top.querySelector('.tf-abrir') : a || fila.querySelector('a.nombre'); if (abre) abre.focus({ preventScroll: true });   // al cerrar, el foco vuelve acá
+      if (window.NbaFicha.abrir(g, L)) { e.preventDefault(); e.stopPropagation(); }
+    }, true);
     enlazarTop();
     $$('#bajas-mas').addEventListener('click', function () { S.bajasN = BAJAS_MAX; pintarBajas(); anunciar('Mostrando todas las líneas que mejoran por las bajas.'); });
     document.addEventListener('error', fotoFallida, true);      // los errores de <img> no burbujean: se escuchan en captura (todas las fotos)

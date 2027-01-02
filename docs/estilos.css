@@ -1664,10 +1664,8 @@ button.gb:focus-visible { outline: 2px solid var(--azul); outline-offset: 2px; z
 .cum-barra i { display: block; height: 100%; background: var(--verde); border-radius: 999px; }
 @media (forced-colors: active) { .cum-barra { border: 1px solid CanvasText; } .cum-barra i { background: Highlight; } }
 
-/* ===== T ===== «Las 10 que más vienen saliendo» (Partidos, debajo de la franja). Las filas son las de Líneas (tarjeta() de app.js) con el puesto
-   adelante y, en la columna de acierto, la ventana elegida en grande («9 de 10» y el porcentaje) con las otras dos ventanas al lado.
-   El diseño depende del ancho del cuadro, no de la pantalla (en escritorio «Mi combinada» le saca 400 px):
-   angosto = jugador · acierto · modelo con el «+» debajo; medio = todo en una fila, con la ventaja; ancho = además el gráfico de los últimos 10. */
+/* ===== T ===== «Las 10 que más vienen saliendo» (Partidos): una pestaña por mercado y una fila por jugador con las barras de los últimos 10
+   (v0.20; también en el celular). El diseño depende del ancho del cuadro: angosto = jugador y acierto arriba, barras debajo; ancho = todo en una fila. */
 .top { margin: 0 0 18px; }
 .top-cab h3 { margin: 0 0 2px; font-size: 18px; line-height: 1.25; text-transform: none; letter-spacing: -.005em; color: var(--texto); }
 .top-sub { margin: 0 0 10px; color: var(--suave); font-size: var(--fs-sm); line-height: 1.4; }
@@ -1677,74 +1675,90 @@ button.gb:focus-visible { outline: 2px solid var(--azul); outline-offset: 2px; z
 .top-aviso { margin: 0 0 8px; color: var(--suave); font-size: var(--fs-sm); line-height: 1.4; }
 .top-aviso.top-vacio { margin: 0; padding: 16px 14px; text-align: center; background: var(--panel); border: 1px dashed var(--borde2); border-radius: var(--radio-l); }
 .top-nota { margin: 8px 0 0; max-width: 92ch; }
-.tabla-top { --w-pos: 20px; --w-hit-top: 68px; --w-prob-top: 54px; container: top / inline-size; overflow: hidden; }
+.tabla-top { container: top / inline-size; background: var(--panel); border: 1px solid var(--borde); border-radius: var(--radio-l); overflow: hidden; }
 .top-lista { list-style: none; margin: 0; padding: 0; }
-.top-item + .top-item { border-top: 1px solid var(--borde); }
-/* cabecera de columnas: solo entra con el cuadro medio o ancho. Se ve como .cab-tabla (Líneas) pero no lleva esa clase:
-   aquella es pegajosa y tiene los botones de orden, y hay código y pruebas que la buscan por la clase. */
-.cab-top { display: none; align-items: center; min-height: 36px; padding: 4px 16px; color: var(--suave); font-size: var(--fs-2xs); font-weight: 700; text-transform: uppercase; letter-spacing: .06em;
-  background: var(--panel2); border-bottom: 1px solid var(--borde2); }
-.tabla-top .top-item .linea { grid-template-columns: var(--w-pos) minmax(0, 1fr) var(--w-hit-top) var(--w-prob-top); grid-template-areas: "pos jug hit prob" "pos jug hit acc";
-  column-gap: 8px; row-gap: 4px; padding: 10px 8px 10px 9px; border-bottom: 0; border-radius: 0;
-  content-visibility: visible; contain-intrinsic-size: none; }   /* son 10 filas: se dibujan de una (con «auto» el primer cuadro usa el alto reservado y la lista salta al corregirlo) */
-.tabla-top .col-barras, .tabla-top .col-ins, .tabla-top .col-edge { display: none; }    /* las insignias no van: casi todas serían «Más segura» */
-.col-pos { grid-area: pos; align-self: center; text-align: center; color: var(--suave); font-family: var(--f-num); font-size: 19px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
-/* nombre arriba; equipo y rival bajan a su renglón si no entran al lado (así nunca se cortan) */
-.tabla-top .col-jug { --foto: 40px; column-gap: 9px; }
-.tabla-top .jug-cab { white-space: normal; overflow: visible; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; }
-.tabla-top .jug-cab .nombre { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tabla-top .jug-cab .mut { flex: none; }
-/* acierto: la ventana elegida, grande; las otras dos, chicas */
-.tabla-top .col-hit { display: grid; justify-items: center; row-gap: 4px; }
-.hit.hit-top { min-width: 62px; padding: 5px 6px 4px; }
-.hit.hit-top b { font-size: 20px; white-space: nowrap; }
-.hit.hit-top small { font-size: 13.5px; font-weight: 700; }
-.top-otras { display: grid; justify-items: center; color: var(--suave); font-family: var(--f-num); font-size: 12.5px; font-weight: 600; line-height: 1.2; white-space: nowrap; }
-.top-otras b { color: var(--texto); font-weight: 700; }
-/* modelo: rótulo arriba (acá no hay cabecera de columnas), el glifo del semáforo al lado del número (ahorra un renglón) y, debajo, el «+» redondo */
-.tabla-top .col-prob { align-self: end; white-space: nowrap; }
-.tabla-top .col-prob::before { content: "Modelo"; content: "Modelo" / ""; display: block; margin-bottom: 3px; color: var(--tenue); font: 700 var(--fs-2xs)/1 var(--f-base); letter-spacing: .05em; text-transform: uppercase; }
-.tabla-top .col-prob b { font-size: 21px; }
-.tabla-top .linea .col-prob::after { display: inline-grid; width: 14px; height: 14px; margin: 0 0 0 3px; vertical-align: 3px; }
-.tabla-top .col-acc { align-self: start; justify-self: center; }
-.tabla-top .col-acc .add { width: 40px; aspect-ratio: 1; padding: 0; font-size: 19px; border-radius: 50%; }
-.tabla-top .col-acc .add-txt { display: none; }
-@media (pointer: coarse) { .tabla-top .col-acc .add { width: var(--alto-ctl-l); } }
-@media (max-width: 350px) { .tabla-top { --w-pos: 16px; --w-hit-top: 64px; --w-prob-top: 52px; } .tabla-top .top-item .linea { column-gap: 6px; } .tabla-top .col-jug { --foto: 36px; column-gap: 8px; } .hit.hit-top { min-width: 60px; } .hit.hit-top b { font-size: 19px; } }
-/* cuadro medio: una sola fila, con cabecera de columnas, la ventaja y el botón con texto */
-@container top (min-width: 700px) {
-  .cab-top, .tabla-top .top-item .linea { --w-pos: 26px; --w-hit-top: 112px;      /* acá y no en .tabla-top: una consulta de contenedor no alcanza al contenedor mismo */
-    grid-template-columns: var(--w-pos) minmax(0, 1fr) var(--w-hit-top) 64px 66px 136px; column-gap: 14px; }
-  .cab-top { display: grid; }
-  .cab-top-barras { display: none; }
-  .tabla-top .top-item .linea { grid-template-areas: "pos jug hit prob edge acc"; padding: 12px 16px 12px 13px; }
-  .tabla-top .col-edge { display: block; }
-  .tabla-top .col-jug { --foto: 48px; column-gap: 12px; }
-  .tabla-top .col-prob, .tabla-top .col-acc { align-self: center; }
-  .tabla-top .col-prob::before { content: none; }
-  .tabla-top .col-prob b { font-size: 24px; }
-  .tabla-top .linea .col-prob::after { display: grid; width: 15px; height: 15px; margin: 3px auto 0; vertical-align: baseline; }
-  .tabla-top .col-acc { justify-self: end; }
-  .tabla-top .col-acc .add { width: auto; aspect-ratio: auto; padding: 0 12px; font-size: 13px; border-radius: 8px; }
-  .tabla-top .col-acc .add-txt { display: inline; }
-  .hit.hit-top { min-width: 74px; }
-  .hit.hit-top b { font-size: 22px; }
-  .top-otras { grid-auto-flow: column; column-gap: 10px; font-size: 13px; }
-  .col-pos { font-size: 21px; }
+.tf { --foto: 44px; position: relative; display: grid; grid-template-columns: 18px var(--foto) minmax(0, 1fr) auto; grid-template-areas: "pos foto txt hit" "bar bar bar bar" "mod mod mod mod";
+  align-items: center; gap: 8px 10px; padding: 12px 12px 10px; cursor: pointer; }
+.tf + .tf { border-top: 1px solid var(--borde); }
+.tf:hover { --fondo-bb: color-mix(in srgb, var(--panel2) 70%, var(--panel)); background: var(--fondo-bb); }
+.tf-pos { grid-area: pos; text-align: center; color: var(--suave); font: 700 18px/1 var(--f-num); font-variant-numeric: tabular-nums; }
+.tf .foto { align-self: center; }
+.tf-txt { grid-area: txt; min-width: 0; display: grid; gap: 1px; }
+.tf-nom { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.tf-abrir { min-width: 0; padding: 0; border: 0; background: none; color: var(--texto); font-size: 16px; font-weight: 700; line-height: 1.3; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tf-abrir::after { content: ""; position: absolute; inset: 0; }      /* toda la fila es el botón */
+.tf-abrir:focus-visible { outline: none; }
+.tf:has(.tf-abrir:focus-visible) { outline: 2px solid var(--azul); outline-offset: -2px; }
+.tf-nom .est-chip { flex: none; }
+.tf-par { color: var(--suave); font-size: var(--fs-xs); line-height: 1.35; }
+.tf-par .logo-eq { vertical-align: -3px; margin-right: 3px; }
+.tf-lin { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 5px; font-size: 14px; line-height: 1.3; }
+.tf-lin > b { font-family: var(--f-num); font-size: 17px; font-weight: 700; }
+.tf-lin .pill-cuota { margin-left: 3px; height: 20px; }
+.tf-bar { grid-area: bar; min-width: 0; }
+.tf-hit.hit { grid-area: hit; min-width: 66px; padding: 6px 8px 5px; }
+.tf-hit.hit b { font-size: 24px; } .tf-hit.hit small { font-size: 13px; white-space: nowrap; }
+.tf-mod { grid-area: mod; display: flex; gap: 14px; color: var(--suave); font-size: var(--fs-xs); }
+.tf-mod b { color: var(--texto); font-family: var(--f-num); font-size: 15px; font-weight: 700; }
+.tf-mod b.pos { color: var(--verde); } .tf-mod b.neg { color: var(--rojo); }
+.tf.c-verde .tf-p { color: var(--verde); } .tf.c-amarillo .tf-p { color: var(--amarillo); } .tf.c-rojo .tf-p { color: var(--rojo); }
+.top-mercados { width: 100%; max-width: 460px; }
+.top-mercados button { flex: 1 1 auto; min-width: 0; padding: 0 6px; }
+@container top (min-width: 640px) {
+  .tf { --foto: 48px; grid-template-columns: 22px var(--foto) minmax(0, 1fr) minmax(220px, 300px) 84px 84px; grid-template-areas: "pos foto txt bar hit mod"; gap: 0 14px; padding: 12px 16px; }
+  .tf-hit.hit { justify-self: center; min-width: 76px; }
+  .tf-mod { flex-direction: column; gap: 2px; }
 }
-/* cuadro ancho: además, el gráfico de los últimos 10 */
-@container top (min-width: 900px) {
-  .cab-top, .tabla-top .top-item .linea { grid-template-columns: var(--w-pos) minmax(0, 1fr) var(--w-barras) var(--w-hit-top) 64px 66px 136px; }
-  .tabla-top .top-item .linea { grid-template-areas: "pos jug barras hit prob edge acc"; }
-  .cab-top-barras, .tabla-top .col-barras { display: block; }
-}
+/* barras de los últimos partidos (filas del inicio y tarjeta del jugador): el valor arriba de cada una y la línea punteada a lo ancho */
+.bb { --h: 52px; --pie: 0px; position: relative; display: flex; align-items: flex-end; gap: 4px; }
+.bb::after { content: ""; position: absolute; left: 0; right: 0; bottom: calc(var(--pie) + var(--h) * var(--l)); border-top: 1.5px dashed var(--texto); opacity: .85; pointer-events: none; }
+.bb-c { flex: 1 1 0; min-width: 0; display: grid; justify-items: center; }
+.bb-c b { position: relative; z-index: 1; padding: 0 1px; background: var(--fondo-bb, var(--panel)); font: 700 13px/15px var(--f-num); font-variant-numeric: tabular-nums; color: var(--texto); }
+.bb-c i { width: 100%; max-width: 34px; height: max(3px, calc(var(--h) * var(--v))); border-radius: 3px 3px 0 0; background: var(--verde); }
+.bb-c.no i { background: var(--rojo); }
+.bb-pie { --h: 120px; --pie: 32px; }
+.bb-pie .bb-c b { font-size: 15px; line-height: 18px; }
+.bb-c small { height: 16px; color: var(--suave); font: 600 11px/18px var(--f-base); letter-spacing: -.02em; white-space: nowrap; }
+.bb-c .bb-riv { color: var(--texto); line-height: 15px; }
+.bb-vacio { margin: 0; color: var(--suave); font-size: var(--fs-sm); }
+/* ---- tarjeta del jugador sobre el inicio (docs/ficha.js): hoja desde abajo en el celular, cuadro centrado con lugar */
+html:has(dialog.fj[open]) { overflow: hidden; }
+.fj { width: 100%; max-width: 560px; max-height: 92dvh; margin: auto auto 0; padding: 0; border: 1px solid var(--borde2); border-bottom: 0; border-radius: 18px 18px 0 0; background: var(--panel); color: var(--texto); overflow: hidden; }
+.fj::backdrop { background: rgba(0, 0, 0, .66); }
+.fj-caja { max-height: 92dvh; overflow-y: auto; overscroll-behavior: contain; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
+.fj-cab { --foto: 64px; display: grid; grid-template-columns: var(--foto) minmax(0, 1fr) auto; grid-template-areas: "foto quien x"; gap: 12px; align-items: start; }
+.fj-cab .foto { width: var(--foto); height: var(--foto); }
+.fj-quien { grid-area: quien; min-width: 0; }
+.fj-quien h2 { font-size: 20px; line-height: 1.2; overflow-wrap: anywhere; }
+.fj-par { margin: 3px 0 0; color: var(--suave); font-size: var(--fs-sm); } .fj-par b { color: var(--texto); }
+.fj-est { margin: 6px 0 0; }
+.fj-x { grid-area: x; width: 44px; height: 44px; margin: -8px -8px 0 0; border: 0; border-radius: 50%; background: transparent; color: var(--suave); font-size: 26px; line-height: 1; }
+.fj-x:hover { background: var(--panel3); color: var(--texto); }
+.fj-linea { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 14px 0 10px; font-size: 16px; }
+.fj-linea > span:first-child { margin-right: 2px; } .fj-linea > span:first-child b { font-family: var(--f-num); font-size: 24px; line-height: 1; }
+.fj-datos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.fj-dato { padding: 10px 12px; border-radius: var(--radio); background: var(--panel2); }
+.fj-dato dt { color: var(--suave); font-size: var(--fs-xs); font-weight: 600; }
+.fj-dato dd { margin: 2px 0 0; display: grid; gap: 3px; }
+.fj-dato dd > b { font: 700 28px/1 var(--f-num); font-variant-numeric: tabular-nums; } .fj-dato em { font-style: normal; font-size: 16px; color: var(--suave); }
+.fj-dato small { color: var(--suave); font-size: var(--fs-xs); line-height: 1.3; } .fj-dato strong { color: var(--texto); }
+.fj-bueno dd > b, .fj-hit-alto dd > b, .fj-hit-medio dd > b { color: var(--verde); } .fj-medio dd > b { color: var(--amarillo); } .fj-malo dd > b, .fj-hit-bajo dd > b { color: var(--rojo); }
+.fj-graf { margin-top: 16px; }
+.fj-graf-cab { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; } .fj-graf-cab h3 { margin: 0 0 8px; text-transform: none; letter-spacing: 0; font-size: 14px; color: var(--texto); }
+.fj-ley { color: var(--suave); font-size: var(--fs-xs); white-space: nowrap; } .fj-ley i { display: inline-block; width: 18px; margin-right: 6px; border-top: 1.5px dashed var(--texto); vertical-align: 4px; }
+.fj-nota { margin-top: 12px; }
+.fj-ver { width: 100%; min-height: 44px; margin-top: 12px; color: var(--texto); text-decoration: none; }
+@media (min-width: 560px) { .fj { margin: auto; border-bottom: 1px solid var(--borde2); border-radius: 18px; } .fj-caja { padding: 20px; } }
+@media (min-width: 480px) { .fj-datos { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (prefers-reduced-motion: no-preference) { .fj[open] { animation: fj-sube .18s ease-out; } @keyframes fj-sube { from { transform: translateY(24px); opacity: 0; } } }
 /* Mientras llega hoy.json, la ayuda de la lista de partidos y el pie no se ven: cuando aparece el top se corren, y lo que no se ve no cuenta
    como salto de diseño (el mismo recurso que .sub-partidos, más arriba). Si los datos fallan, #partidos deja de estar «busy» y vuelven. */
 .ayuda-partidos:has(~ #partidos[aria-busy="true"]) { visibility: hidden; }
 body:has(#partidos[aria-busy="true"]) .pie { visibility: hidden; }
 @media (forced-colors: active) {
   .seg-v button[role="radio"][aria-checked="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
-  .top-item + .top-item { border-top-color: CanvasText; }
+  .tf + .tf { border-top-color: CanvasText; } .fj { border: 1px solid CanvasText; }
+  .bb-c i { forced-color-adjust: none; background: Highlight; } .bb-c.no i { background: Canvas; border: 1px solid CanvasText; } .bb::after { border-color: CanvasText; }
 }
 
 /* ---------------------------------------------------------------- v0.16: cuota de bet365 al lado de la de Betano (solo para comparar) */

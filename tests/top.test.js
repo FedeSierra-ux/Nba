@@ -223,10 +223,21 @@ test('acierto(): veces y partidos de un paso en una ventana', () => {
 });
 
 test('leerPreferencias(): lo guardado en el navegador se valida', () => {
-  const def = { ventana: 'l10', mercados: 'principales' };
-  [null, undefined, 'l20', 7, [], {}, { ventana: 'l5', mercados: 'otros' }, { ventana: ['l15'] }].forEach((x) => assert.deepStrictEqual(Top.leerPreferencias(x), def, JSON.stringify(x)));
-  assert.deepStrictEqual(Top.leerPreferencias({ ventana: 'l15', mercados: 'todos' }), { ventana: 'l15', mercados: 'todos' });
-  assert.deepStrictEqual(Top.leerPreferencias({ ventana: 'l20', mercados: 7, otra: 1 }), { ventana: 'l20', mercados: 'principales' });
+  const def = { ventana: 'l10', pestana: 'pts' };
+  [null, undefined, 'l20', 7, [], {}, { ventana: 'l5', pestana: 'otros' }, { ventana: ['l15'] }, { mercados: 'todos' }].forEach((x) => assert.deepStrictEqual(Top.leerPreferencias(x), def, JSON.stringify(x)));
+  Top.PESTANAS.forEach((p) => assert.deepStrictEqual(Top.leerPreferencias({ ventana: 'l15', pestana: p }), { ventana: 'l15', pestana: p }));
+  assert.deepStrictEqual(Top.leerPreferencias({ ventana: 'l20', pestana: 7, otra: 1 }), { ventana: 'l20', pestana: 'pts' });
+});
+
+test('lista() con «mercado»: solo ese mercado (también los que no son principales) y una línea por jugador', () => {
+  const gs = [
+    grupo(1, 'Uno', 'pts', [paso(9.5, 1.5, 0.7, 0.8), paso(10.5, 1.6, 0.6, 0.7)]), grupo(1, 'Uno', 'reb', [paso(4.5, 1.5, 0.7, 1)]),
+    grupo(2, 'Dos', 'fg3m', [paso(1.5, 1.5, 0.7, 0.9)]), grupo(3, 'Tres', 'pts', [paso(12.5, 1.5, 0.7, 0.9)]), grupo(4, 'Cuatro', 'pts', [paso(3.5, 1.5, 0.7, 1)], { per: '1Q' }),
+  ];
+  const de = (m) => lineas(Top.lista(gs, { mercado: m })).filter((x) => !/^Cuatro/.test(x));
+  assert.deepStrictEqual(de('pts'), ['Tres pts 12.5', 'Uno pts 9.5'], 'el jugador entra por puntos aunque venga mejor en rebotes');
+  assert.deepStrictEqual(de('reb'), ['Uno reb 4.5']); assert.deepStrictEqual(de('fg3m'), ['Dos fg3m 1.5']); assert.deepStrictEqual(de('ast'), []);
+  assert.deepStrictEqual(Top.lista(gs, { mercado: null }), Top.lista(gs), 'sin mercado, la lista mezclada de siempre');
 });
 
 test('registro(): el récord medido con 30 líneas o más; si no, la reconstrucción de 18 días', () => {

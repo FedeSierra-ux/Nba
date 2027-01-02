@@ -276,5 +276,44 @@ class Publicacion(unittest.TestCase):
         self.assertIn("cu_mas", g)                           # el grupo original queda intacto (lo usa la foto)
 
 
+    def test_las_barras_son_los_ultimos_10_del_registro(self):
+        valores = [24, 26, 25, 27, 23, 25, 26, 24, 28, 22, 25, 26]
+        f = fila(ult=[26, 25, 27, 23, 25, 26, 24, 28, 22, 99])      # el tablero sumó un partido que el registro no tiene
+        g = act.construir_grupo(f, act.evaluar(f, CTX), None, tg_de_valores(valores))
+        self.assertEqual(g["ult"], valores[-10:])
+        for s in g["pasos"]:
+            self.assertAlmostEqual(s["h"]["l10"], sum(v > s["L"] for v in g["ult"]) / 10, delta=0.001)     # barras y % cuentan lo mismo
+        g = act.construir_grupo(f, act.evaluar(f, CTX), None)
+        self.assertEqual(g["ult"], f["ult"])                        # sin registro quedan los del tablero
+
+    def test_defensa_del_rival_de_1_a_30(self):
+        for x, esperado in ((1, 1), (30, 30), (17.0, 17), ("8", None), (0, None), (31, None), (8.5, None), (None, None), ("x", None), (float("nan"), None)):
+            self.assertEqual(act.puesto_defensa({"dvp": x}), esperado, x)
+        f = fila(dvp=8)
+        g = act.construir_grupo(f, act.evaluar(f, CTX), None, tg_de_valores([25] * 12))
+        self.assertEqual(act.para_publicar([g])[0]["dvp"], 8)
+
+
+class FechasDeTriples(unittest.TestCase):
+    def grupos(self, **kw):
+        return [{"id": 7, "m": "pts", "per": None, "tg": tg_de_valores([20, 21, 22, 23])}, dict({"id": 7, "m": "fg3m", "per": None, "ult": [1, 4, 2]}, **kw)]
+
+    def test_salen_del_registro_de_puntos(self):
+        gs = self.grupos()
+        act.poner_fechas(gs, {7: [21, 22, 23]})
+        self.assertEqual(gs[1]["fch"], [["2026-11-02", "BBB", 1], ["2026-11-03", "BBB", 0], ["2026-11-04", "BBB", 1]])
+        self.assertNotIn("fch", gs[0])
+
+    def test_si_no_coinciden_no_se_adivina(self):
+        for ult_pts in ({7: [22, 23, 30]}, {7: [22, 23]}, {}, {7: None}):
+            gs = self.grupos()
+            act.poner_fechas(gs, ult_pts)
+            self.assertNotIn("fch", gs[1], ult_pts)
+        for cambio in ({"m": "stl"}, {"per": "1Q"}, {"ult": None}, {"id": 8}):
+            gs = self.grupos(**cambio)
+            act.poner_fechas(gs, {7: [21, 22, 23], 8: [21, 22, 23]})
+            self.assertNotIn("fch", gs[1], cambio)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -149,24 +149,25 @@ window.__seg.catch(function () {});</script>
       <section class="top" id="top" aria-labelledby="h-top" hidden>
         <div class="top-cab">
           <h3 id="h-top">Las 10 que más vienen saliendo</h3>
-          <p class="top-sub">«Más de» con cuota de Betano de 1,40 o más · una línea por jugador</p>
+          <p class="top-sub">«Más de» con cuota de Betano de 1,40 o más · barras de los últimos 10 partidos, el más nuevo a la derecha</p>
         </div>
         <div class="top-ctl">
+          <div class="seg-v top-seg top-mercados" id="top-mercados" role="radiogroup" aria-label="Mercado">
+            <button type="button" role="radio" aria-checked="true" data-m="pts">Puntos</button>
+            <button type="button" role="radio" aria-checked="false" data-m="reb" tabindex="-1">Rebotes</button>
+            <button type="button" role="radio" aria-checked="false" data-m="ast" tabindex="-1">Asistencias</button>
+            <button type="button" role="radio" aria-checked="false" data-m="fg3m" tabindex="-1">Triples</button>
+            <button type="button" role="radio" aria-checked="false" data-m="todos" tabindex="-1" title="Puntos, rebotes, asistencias y combos, mezclados">Todos</button>
+          </div>
           <div class="seg-v top-seg" id="top-ventana" role="radiogroup" aria-label="Partidos que se miran">
             <button type="button" role="radio" aria-checked="true" data-v="l10">Últimos 10</button>
             <button type="button" role="radio" aria-checked="false" data-v="l15" tabindex="-1">Últimos 15</button>
             <button type="button" role="radio" aria-checked="false" data-v="l20" tabindex="-1">Últimos 20</button>
           </div>
-          <div class="seg-v top-seg" id="top-mercados" role="radiogroup" aria-label="Mercados">
-            <button type="button" role="radio" aria-checked="true" data-m="principales" title="Puntos, rebotes, asistencias y combos">Principales</button>
-            <button type="button" role="radio" aria-checked="false" data-m="todos" tabindex="-1">Todos los mercados</button>
-          </div>
         </div>
         <p class="top-aviso" id="top-aviso" hidden></p>
-        <div class="tabla tabla-top" id="top-tabla">
-          <!-- cabecera de columnas (solo con lugar; cada celda de las filas ya lleva su rótulo para el lector de pantalla) -->
-          <div class="cab-top" aria-hidden="true"><span></span><span>Jugador</span><span class="cab-top-barras">Últimos 10</span><span class="cab-num">Acierto</span><span class="cab-num">Modelo</span><span class="cab-num">Ventaja</span><span></span></div>
-          <ol class="lineas top-lista" id="top-lista" role="list" aria-labelledby="h-top"></ol>
+        <div class="tabla-top" id="top-tabla">
+          <ol class="top-lista" id="top-lista" role="list" aria-labelledby="h-top"></ol>
         </div>
         <p class="real-nota top-nota" id="top-nota"></p>
       </section>
@@ -455,6 +456,7 @@ window.__seg.catch(function () {});</script>
 <script src="jugador.js?v=0.19.0"></script>
 <script src="tarjeta.js?v=0.19.0"></script>
 <script src="asistente.js?v=0.19.0"></script>
+<script src="ficha.js?v=0.19.0"></script>
 <script src="seguimiento_vista.js?v=0.19.0"></script>
 <script src="pantallas.js?v=0.19.0"></script>
 <script src="filtros.js?v=0.19.0"></script>
