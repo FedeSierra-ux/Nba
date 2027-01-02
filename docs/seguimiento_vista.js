@@ -379,7 +379,7 @@
     var g = abierta && fija ? grupoHoy(x) : null, ahora = g ? Sg.cuotaHoy(g, x) : null, cambio = ahora != null && Math.abs(ahora - x.cu) >= 0.005;
     var notas = (cambio ? '<div class="hoy5-cambio">fijada a <b>' + A.fC(x.cu) + '</b> · ahora <b>' + A.fC(ahora) + '</b></div>' : '') +
       (les ? '<div class="hoy5-les">' + A.chipEstado(les.g) + ' <span>si no juega, la apuesta se anula</span></div>' : '');   // el mismo cartel de estado que el resto de la página
-    return '<li class="hoy5-it' + (les ? ' hoy5-con-les' : '') + '" data-i="' + i + '" data-lado="' + A.esc(x.lado) + '">' +
+    return '<li class="hoy5-it' + (les ? ' hoy5-con-les' : '') + '" data-i="' + i + '" data-lado="' + A.esc(x.lado) + '" data-m="' + A.esc(x.m) + '" data-l="' + A.esc(x.L) + '">' +
       '<span class="hoy5-stake" title="Stake: ' + Sg.fU(x.stake) + ' (unidades ficticias)"><span class="sr-only">Stake </span>' + Sg.fU(x.stake) + '</span>' +
       '<div class="hoy5-txt"><div class="hoy5-quien">' + quien(x) + (x.eq ? ' <span class="mut">' + A.esc(x.eq) + '</span>' : '') + (x.gid && abierta ? A.badgeEstado(A.estadoDe(x.gid)) : '') + '</div>' +
         '<div class="hoy5-que">' + htmlApuesta(x) + '</div>' + notas + '</div>' +

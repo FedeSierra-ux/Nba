@@ -385,7 +385,7 @@ svg.mini .raya { stroke: var(--texto); stroke-opacity: .95; stroke-width: 1.25; 
 .jugador .volver { justify-self: start; }
 
 /* ---------------------------------------------------------------- combinadas sugeridas */
-.comb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.comb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; align-items: start; }
 .comb { background: var(--panel); border: 1px solid var(--borde); border-top-width: 3px; border-radius: var(--radio-l); padding: 14px 16px; display: grid; gap: 12px; align-content: start; }
 .comb-segura { border-top-color: var(--verde); } .comb-intermedia { border-top-color: var(--amarillo); } .comb-sonadora { border-top-color: var(--sueno); }
 .comb-cab { display: flex; justify-content: space-between; align-items: center; gap: 8px; }

@@ -2338,6 +2338,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
         r = a ? a.getAttribute('href') : fila ? fila.dataset.href : null;
         r = r ? U.leerRutaJugador(r.slice('#/jugador/'.length)) : null;
         if (r) { g = S.porClave.get(r.id + '|' + r.m + '|' + r.per); L = r.L; }
+        var h5 = a ? a.closest('#hoy5-lista [data-l]') : null;                          // la apuesta fija puede ser de una línea que Betano ya sacó: la tarjeta lo dice
+        if (h5 && g) { if (h5.dataset.m !== g.m) return; L = +h5.dataset.l; }             // (y si sacó todo el mercado, sigue el enlace a la página del jugador)
       }
       if (!g) return;
       var abre = top ? top.querySelector('.tf-abrir') : a || fila.querySelector('a.nombre');
