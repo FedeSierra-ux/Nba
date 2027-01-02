@@ -41,7 +41,7 @@
   var api = { MAX_BARRAS: MAX_BARRAS, barrasPorAncho: barrasPorAncho, partidosDe: partidosDe, escala: escala, defensa: defensa, posicionTxt: posicionTxt };
 
   // ------------------------------------------------------------------ interfaz
-  var A = null, U = null, D = null, E = { g: null, L: null, tg: 'listo', serie: 0 };
+  var A = null, U = null, D = null, E = { g: null, L: null, vieja: null, tg: 'listo', serie: 0, abajo: false, cerrando: false };
 
   /* Barras de los últimos partidos con el valor arriba y la línea punteada: verde = la superó, rojo = no. El más nuevo, a la derecha.
      conPie: fecha y rival debajo de cada una. Para el lector de pantalla es una sola imagen con los valores en el texto. */
@@ -71,6 +71,7 @@
           '<p class="fj-est">' + A.badgeEstado(A.estadoDe(g.gid)) + A.chipEstado(g) + '</p></div>' +
         '<button type="button" class="fj-x" data-fj-cerrar aria-label="Cerrar">×</button></header>' +
       '<p class="fj-linea"><span>Más de <b>' + fL(s.L) + '</b> ' + lect + '</span>' + A.pillsCuota(s, true) + '</p>' +
+      (E.vieja != null ? '<p class="nota fj-vieja">La línea ' + fL(E.vieja) + ' ya no está publicada: se muestra la ' + fL(s.L) + '.</p>' : '') +
       '<dl class="fj-datos">' +
         dato('Promedio', esN(g.pt) ? fL(g.pt) : '—', lect + ' en la temporada', esN(g.pt) && g.pt > s.L ? 'fj-bueno' : '') +
         dato('Línea', fL(s.L), 'más de, en ' + lect) +
@@ -99,9 +100,11 @@
 
   function crear() {
     D = document.createElement('dialog'); D.id = 'ficha'; D.className = 'fj'; D.setAttribute('aria-labelledby', 'fj-nom');
+    D.addEventListener('pointerdown', function (e) { E.abajo = e.target === D; });
     D.addEventListener('click', function (e) {
       var t = e.target;
-      if (t === D || t.closest('[data-fj-cerrar]')) { cerrar(); return; }            // afuera de la tarjeta o la ×
+      if (t === D) { if (E.abajo && e.detail < 2) cerrar(); return; }                // afuera de la tarjeta (no cuentan el segundo clic de un doble clic en la fila ni un arrastre que empezó adentro)
+      if (t.closest('[data-fj-cerrar]')) { cerrar(); return; }
       if (t.closest('[data-fj-reintentar]')) { pedirFechas(); pintar(); return; }
       var v = t.closest('[data-fj-ver]');
       if (v && !e.ctrlKey && !e.metaKey && !e.shiftKey) {                            // la página completa ocupa el lugar de la tarjeta en el historial: «Atrás» vuelve al inicio
@@ -112,8 +115,15 @@
     document.body.appendChild(D);
     window.addEventListener('popstate', function () { if (D.open) ocultar(); });     // «Atrás» del navegador (o del celular) cierra la tarjeta
   }
-  function ocultar() { E.serie++; D.close(); }
-  function cerrar() { if (D && D.open) { if (history.state && history.state.ficha) history.back(); else ocultar(); } }
+  function ocultar() {
+    E.serie++; E.cerrando = false; D.close();
+    var f = document.activeElement;
+    if (!f || f === document.body || D.contains(f)) A.focoOrigen();       // la lista se volvió a pintar con la tarjeta abierta: la fila de donde salió ya no existe
+  }
+  function cerrar() {
+    if (!D || !D.open || E.cerrando) return;
+    if (history.state && history.state.ficha) { E.cerrando = true; history.back(); } else ocultar();
+  }
 
   /* Abre la tarjeta de un grupo (jugador + mercado) en la línea L. Devuelve false si no se puede (navegador sin <dialog>): sigue el enlace de siempre. */
   api.abrir = function (g, L) {
@@ -121,6 +131,7 @@
     if (!D) crear();
     E.g = g; E.L = U.lineaInicial(g, L);
     if (E.L == null) return false;
+    E.vieja = esN(L) && L !== E.L ? L : null;
     pedirFechas(); D.innerHTML = html();
     if (!D.open) { history.pushState({ ficha: 1 }, '', location.href); D.showModal(); }
     D.firstElementChild.scrollTop = 0;
@@ -132,7 +143,10 @@
   /* Cambió la pantalla por otro lado (un enlace, la barra de direcciones). */
   api.ocultar = function () { if (D && D.open) ocultar(); };
   api.barras = barras;
-  api.init = function (app) { A = app; U = app.U; };
+  api.init = function (app) {
+    A = app; U = app.U;
+    if (history.state && history.state.ficha) history.back();      // se recargó con la tarjeta abierta: sin esto, el primer «Atrás» no haría nada
+  };
 
   root.NbaFicha = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

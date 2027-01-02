@@ -1608,12 +1608,12 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     pintarNotaTop();
   }
   /* Una fila del top: puesto, foto, jugador, partido y línea · las barras de los últimos 10 · el acierto de la ventana elegida · modelo y ventaja.
-     Toda la fila es el botón que abre la tarjeta (el botón es el nombre, estirado sobre la fila). */
+     Toda la fila abre la tarjeta: el nombre es un enlace a la página del jugador estirado sobre la fila (con Ctrl o Cmd, otra pestaña). */
   function filaTop(x, i) {
     var g = x.g, s = x.s, c = color(s.c), a = T.acierto(s, x.v), p = partidoDe(g.gid) || {}, F = window.NbaFicha, lect = esc(lectura(g));
     return '<li class="tf c-' + c + '" data-k="' + esc(gkey(g)) + '" data-l="' + s.L + '">' +
       '<span class="tf-pos"><span class="sr-only">Puesto </span>' + (i + 1) + '</span>' + foto(g) +
-      '<div class="tf-txt"><div class="tf-nom"><button type="button" class="tf-abrir" aria-haspopup="dialog">' + esc(g.j) + '</button>' + (estadoVista(g).crudo ? chipEstado(g) : '') + '</div>' +
+      '<div class="tf-txt"><div class="tf-nom"><a class="tf-abrir" aria-haspopup="dialog" href="' + esc(U.hrefJugador(g.id, g.m, g.per, s.L)) + '">' + esc(g.j) + '</a>' + (estadoVista(g).crudo ? chipEstado(g) : '') + '</div>' +
         '<div class="tf-par">' + U.logoEquipo(g.eq, 16) + esc(g.eq) + ' ' + (g.loc ? 'vs' : '@') + ' ' + U.logoEquipo(g.riv, 16) + esc(g.riv) + (p.utc ? ' · ' + esc(hora(p.utc)) : '') + '</div>' +
         '<div class="tf-lin">Más de <b>' + fL(s.L) + '</b> ' + lect + ' ' + pillCuota(s.cu) + '</div></div>' +
       '<div class="tf-bar">' + (F ? F.barras(F.partidosDe(g, null, 10), s.L) : barras(g, s)) + '</div>' +
@@ -2207,6 +2207,17 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
     mostrar(r.vista, op);
   }
 
+  /* Desde dónde se abrió la tarjeta del jugador (S.origen = {id, lista, href, el}): esa fila o, si la lista se volvió a pintar, la que ocupa su lugar
+     (la misma línea; si no está, el mismo jugador). null si ya no hay ninguna a la vista. */
+  function filaOrigen() {
+    var o = S.origen; if (!o) return null;
+    if (o.el.isConnected && o.el.offsetParent) return o.el;
+    var enl = [].filter.call(document.querySelectorAll('#' + o.lista + ' a[href^="#/jugador/"]'), function (a) { return a.offsetParent; });
+    return enl.filter(function (a) { return a.getAttribute('href') === o.href; })[0] ||
+      enl.filter(function (a) { return String((U.leerRutaJugador(a.getAttribute('href').slice('#/jugador/'.length)) || {}).id) === o.id; })[0] || null;
+  }
+  /* Se cerró la tarjeta y lo que tenía el foco ya no existe: a su reemplazo o, si no quedó, al título de la sección. */
+  function focoOrigen() { enfocar(filaOrigen() || (S.origen && S.origen.lista === 'top-lista' && !$$('#top').hidden ? $('#h-top') : $('#h-partidos'))); }
   function mostrar(v, op) {
     op = op || {};
     if (S.vista && S.vista !== v) S.scroll[S.vista] = window.scrollY;      // recordar dónde quedó la vista que se va
@@ -2230,6 +2241,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
   function focoDeVuelta(v) {
     var id = S.jugador && S.jugador.id, vista = document.getElementById('vista-' + v);
     if (id == null || !vista) return null;
+    if (v === 'partidos' && S.origen && S.origen.id === String(id)) { var o = filaOrigen(); if (o) return o; }      // se llegó por su tarjeta: a la fila que se tocó
     var re = new RegExp('^#/jugador/' + id + '(\\?|$)'), enl = vista.querySelectorAll('a[href^="#/jugador/"]');
     for (var i = 0; i < enl.length; i++) if (re.test(enl[i].getAttribute('href')) && enl[i].offsetParent) return enl[i];
     return null;
@@ -2318,17 +2330,21 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
        clickFila. Con Ctrl, Cmd o Mayús (otra pestaña) y en un «menos de» sigue el enlace a su página. */
     $$('#vista-partidos').addEventListener('click', function (e) {
       if (!window.NbaFicha || e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;
-      if (window.getSelection && String(window.getSelection())) return;
       var t = e.target, g = null, L = null, r = null, top = t.closest('.tf');
       if (top) { g = S.porClave.get(top.dataset.k); L = +top.dataset.l; }
       else {
         var a = t.closest('#franja-top a[href^="#/jugador/"], #hoy5-lista [data-lado="mas"] a[href^="#/jugador/"], #bajas-lista a.nombre'), fila = a || t.closest('button, a, input, summary') ? null : t.closest('#bajas-lista .linea');
+        if (fila && window.getSelection && String(window.getSelection())) return;      // está seleccionando texto de la fila
         r = a ? a.getAttribute('href') : fila ? fila.dataset.href : null;
         r = r ? U.leerRutaJugador(r.slice('#/jugador/'.length)) : null;
         if (r) { g = S.porClave.get(r.id + '|' + r.m + '|' + r.per); L = r.L; }
       }
       if (!g) return;
-      var abre = top ? top.querySelector('.tf-abrir') : a || fila.querySelector('a.nombre'); if (abre) abre.focus({ preventScroll: true });   // al cerrar, el foco vuelve acá
+      var abre = top ? top.querySelector('.tf-abrir') : a || fila.querySelector('a.nombre');
+      if (abre) {                                                                     // al cerrar, el foco vuelve acá
+        abre.focus({ preventScroll: true });
+        S.origen = { el: abre, id: String(g.id), href: abre.getAttribute('href'), lista: abre.closest('#top-lista, #franja-top, #hoy5-lista, #bajas-lista').id };
+      }
       if (window.NbaFicha.abrir(g, L)) { e.preventDefault(); e.stopPropagation(); }
     }, true);
     enlazarTop();
@@ -2357,7 +2373,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NbaUtil;
   /* Lo que usan los módulos (resultados.js, jugador.js, tarjeta.js, seguimiento_vista.js, pantallas.js, filtros.js, ficha.js). */
   var APP = {
     S: S, U: U, esc: esc, fL: fL, fC: fC, fP: fP, color: color, lectura: lectura, diaMes: diaMes, hace: hace, hora: hora, LADO: LADO,
-    anunciar: anunciar, enfocar: enfocar, esMovil: esMovil, ir: ir, leer: leer, guardar: guardar, lista: lista,
+    anunciar: anunciar, enfocar: enfocar, focoOrigen: focoOrigen, esMovil: esMovil, ir: ir, leer: leer, guardar: guardar, lista: lista,
     estadoDe: estadoDe, partidoDe: partidoDe, nombreDe: nombreDe, pedirJSON: pedirJSON, badgeEstado: badgeEstado,
     // página del jugador (jugador.js) y enlaces desde otras secciones
     foto: foto, pillCuota: pillCuota, pillsCuota: pillsCuota, linkB365: linkB365, estadoVista: estadoVista, fueraOficial: lesDudoso, avisoPataLes: avisoPataLes, insignias: insignias, etiquetasHtml: etiquetas,
